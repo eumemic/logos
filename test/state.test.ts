@@ -1,0 +1,261 @@
+// States: written and read again they are the same, and what doesn't fit is refused, loudly.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { compile } from "../src/compile.ts";
+import { openSlowly } from "../src/software.ts";
+import { check, half, mark, Misfits, misfits, read, wide, write } from "../src/state.ts";
+import type { List, State } from "../src/state.ts";
+import { anything } from "./help.ts";
+
+const LAWS = `place
+  has grass
+  has ore[3] kept
+  has soup[word] holds 7
+  -> grass at 0.01
+cell
+  has energy
+  has load[2]
+  inherits teeth within -2 to 2
+  inherits coat angle
+  inherits legs whole within 0 to 6
+  inherits door word
+  remembers fear
+  remembers awake flag
+  remembers guest word
+  remembers home direction
+  each step
+    grass -> energy at 0.1 * grass
+    think with 3 units about grass, energy says turn, push[2]
+    speed = push[0] * direction(turn) + 0.1 * jitter()
+    fear = teeth + coat + legs + ones(door) + ones(guest) + sum(load) + length(home) + soup[door] + sum(ore)
+    awake = energy > 1
+  divides when energy > 1
+  dies when energy = 0
+`;
+const compiled = compile(LAWS, { side: 32 }),
+  some = () => anything(compiled, 50);
+
+test("numbers of 16 bits: there and back, all of them", () => {
+  for (let h = 0; h < 65536; h++) if (!Number.isNaN(wide(h))) assert.equal(half(wide(h)), h);
+  assert.ok(Number.isNaN(wide(half(NaN))));
+  assert.equal(half(65519), half(65504));
+  assert.equal(wide(half(65520)), Infinity);
+  assert.equal(wide(half(1 + 2 ** -11)), 1); // of two that are equally near, the even one
+  assert.equal(wide(half(1 + 3 * 2 ** -11)), 1 + 2 ** -9);
+});
+test("a file is the same after reading and writing", () => {
+  const file = write(some());
+  assert.deepEqual(write(read(file)), file);
+  assert.deepEqual(read(file.buffer), read(file));
+});
+test("a file begins as the format safetensors wants it, and each list where its numbers may begin", () => {
+  const file = write(some()),
+    long = new DataView(file.buffer).getUint32(0, true),
+    head = JSON.parse(new TextDecoder().decode(file.subarray(8, 8 + long)));
+  assert.equal(long % 8, 0);
+  let at = 0;
+  for (const [name, l] of Object.entries(head) as [string, any][]) {
+    if (name === "__metadata__") continue;
+    const bytes = ({ F32: 4, U32: 4, F16: 2, U16: 2, I16: 2, BOOL: 1 } as Record<string, number>)[l.dtype];
+    assert.equal(l.data_offsets[0], at, name);
+    assert.equal(at % bytes, 0, name);
+    at = l.data_offsets[1];
+  }
+  assert.equal(8 + long + at, file.length);
+  assert.deepEqual(head.__metadata__, { logos: "1", time: "0", seed: "1" });
+});
+test("a world goes on from a state as if nothing had happened", async () => {
+  const a = await openSlowly({ compiled, state: some(), seed: 4 });
+  a.step(21); // cells have been sorted since then
+  const file = write(await a.state()),
+    b = await openSlowly({ compiled, state: read(file) });
+  assert.deepEqual([b.time, b.seed], [21, 4]);
+  assert.deepEqual(write(await b.state()), file);
+  a.step(20);
+  b.step(20);
+  assert.equal(await mark(await a.state()), await mark(await b.state()));
+});
+test("the order of the cells makes no difference", async () => {
+  const state = some(),
+    turned: State = {
+      ...state,
+      lists: Object.fromEntries(
+        Object.entries(state.lists).map(([name, l]): [string, List] => {
+          if (!name.startsWith("cell.")) return [name, l];
+          const row = l.data.length / state.cells,
+            data = l.data.slice();
+          for (let i = 0; i < state.cells; i++) data.set(l.data.subarray(i * row, (i + 1) * row), (state.cells - 1 - i) * row);
+          return [name, { ...l, data }];
+        }),
+      ),
+    },
+    worlds = await Promise.all([state, turned].map((state) => openSlowly({ compiled, state, seed: 4 })));
+  for (const w of worlds) w.step(20);
+  const [a, b] = await Promise.all(worlds.map(async (w) => mark(await w.state())));
+  assert.equal(a, b);
+});
+test("another seed makes another world, the same one the same", async () => {
+  const marks = [];
+  for (const seed of [4, 4, 5]) {
+    const w = await openSlowly({ compiled, state: some(), seed });
+    w.step(5);
+    marks.push(await mark(await w.state()));
+  }
+  assert.equal(marks[0], marks[1]);
+  assert.notEqual(marks[0], marks[2]);
+});
+test("the mark of a state depends on every bit, but not on the seed", async () => {
+  const a = await mark(some());
+  assert.match(a, /^[0-9a-f]{16}$/);
+  assert.equal(await mark({ ...some(), seed: 99 }), a);
+  assert.notEqual(await mark({ ...some(), time: 1 }), a);
+  const b = some();
+  b.lists["place.grass"].data[17] += 2 ** -20;
+  assert.notEqual(await mark(b), a);
+});
+test("without a seed any will do", async () => {
+  const w = await openSlowly({ compiled, state: { ...some(), seed: null } });
+  assert.ok(Number.isInteger(w.seed));
+  assert.equal((await w.state()).seed, w.seed);
+});
+test("what may be left out", async () => {
+  const state = some();
+  for (const name of ["cell.speed", "cell.age", "cell.key", "cell.kin", "cell.net.units"]) delete state.lists[name];
+  assert.deepEqual(misfits(compiled, state), []);
+  const w = await openSlowly({ compiled, state }),
+    full = check(compiled, await w.state()),
+    keys = full.lists["cell.key"].data;
+  assert.equal(new Set(keys).size, 50);
+  assert.ok(full.lists["cell.age"].data.every((v) => v === 0));
+  assert.ok(new Set(full.lists["cell.kin"].data).size > 40);
+});
+test("a world without cells", async () => {
+  const w = await openSlowly({ compiled, state: anything(compiled, 0) });
+  w.step(3);
+  assert.equal(await w.count(), 0);
+  const back = read(write(await w.state()));
+  assert.deepEqual([back.cells, back.side, back.time], [0, 32, 3]);
+  assert.deepEqual(misfits(compiled, back), []);
+});
+test("an angle of 1 is one of 0", async () => {
+  const state = some();
+  state.lists["cell.coat"].data.fill(1);
+  const w = await openSlowly({ compiled, state });
+  assert.ok((await w.state()).lists["cell.coat"].data.every((v) => v === 0));
+});
+
+/** After this change a state has to be refused, and this has to be said. */
+function refused(what: string, change: (lists: Record<string, any>, state: State) => void, words: RegExp) {
+  test(`refused: ${what}`, async () => {
+    const state = some();
+    change(state.lists, state);
+    assert.throws(
+      () => check(compiled, state),
+      (e) => e instanceof Misfits && words.test(e.message) && (assert.equal(e.list.length, 1, e.message), true),
+    );
+    await assert.rejects(openSlowly({ compiled, state }), Misfits);
+  });
+}
+const resized = (l: List, shape: number[]) => ({
+  ...l,
+  shape,
+  data: l.data.slice(
+    0,
+    shape.reduce((a, b) => a * b, 1),
+  ),
+});
+refused("a list is missing", (l) => delete l["cell.load"], /`cell.load` is missing: F32, cells x 2/);
+refused("a list too many", (l) => (l["cell.luck"] = l["cell.fear"]), /`cell.luck` isn't in the laws/);
+refused(
+  "another name",
+  (l) => {
+    l["cell.laod"] = l["cell.load"];
+  },
+  /`cell.laod` isn't in the laws/,
+);
+refused("another shape", (l) => (l["cell.load"] = resized(l["cell.load"], [50, 1])), /should be F32, 50 x 2, and is F32, 50 x 1/);
+refused(
+  "another kind of numbers",
+  (l) => (l["cell.door"] = { ...l["cell.door"], kind: "I16", data: new Int16Array(50) }),
+  /`cell.door` should be U16, 50, and is I16, 50/,
+);
+refused(
+  "less than nothing",
+  (l) => (l["place.ore"].data[3 * 33 + 1] = -1),
+  /`place.ore` can't be below 0, and the square 1, 1 has -1/,
+);
+refused("no number", (l) => (l["cell.energy"].data[7] = NaN), /`cell.energy` can't be below 0, and cell 7 has NaN/);
+refused("an endless amount", (l) => (l["cell.energy"].data[7] = Infinity), /cell 7 has Infinity/);
+refused("no number in a memory", (l) => (l["cell.fear"].data[7] = NaN), /`cell.fear` has to be a number, and cell 7 has NaN/);
+refused(
+  "a gene outside of its bounds",
+  (l) => l["cell.teeth"].data.fill(3, 4, 6),
+  /within -2 to 2, and cell 4 has 3 \(2 such numbers\)/,
+);
+refused("a cell outside of the world", (l) => (l["cell.place"].data[2] = 32), /from 0 to below 32, and cell 1 has 32/);
+refused("a cell without a key", (l) => (l["cell.key"].data[2] = 0), /`cell.key` can't be below 1/);
+
+test("refused: a world of another size", () => {
+  const other = compile(LAWS, { side: 64 });
+  assert.match(misfits(other, some())[0], /32 squares along each side, and the laws were compiled for 64/);
+});
+test("refused: more cells than there is room for", () => {
+  const small = compile(`world\n  room = 0.02\n${LAWS}`, { side: 32 });
+  assert.match(misfits(small, some()).join("\n"), /There are 50 cells, and .* room for 20/);
+});
+test("refused: a state of other laws, with everything that is wrong", () => {
+  const other = compile(
+      LAWS.replace("has load[2]", "has coal[2]")
+        .replace("legs whole", "arms whole")
+        .replaceAll("legs", "arms")
+        .replace("sum(load)", "sum(coal)"),
+      { side: 32 },
+    ),
+    wrong = misfits(other, some());
+  assert.equal(wrong.length, 4, wrong.join("\n"));
+});
+
+/** A file that somebody has damaged. */
+function broken(what: string, change: (file: Uint8Array, head: any) => Uint8Array | object, words: RegExp) {
+  test(`refused: a file ${what}`, () => {
+    const file = write(some()),
+      long = new DataView(file.buffer).getUint32(0, true),
+      out = change(file, JSON.parse(new TextDecoder().decode(file.subarray(8, 8 + long))));
+    let bytes = out as Uint8Array;
+    if (!(out instanceof Uint8Array)) {
+      const text = new TextEncoder().encode(typeof out === "string" ? out : JSON.stringify(out));
+      bytes = new Uint8Array(8 + text.length + file.length - 8 - long);
+      new DataView(bytes.buffer).setUint32(0, text.length, true);
+      bytes.set(text, 8);
+      bytes.set(file.subarray(8 + long), 8 + text.length);
+    }
+    assert.throws(
+      () => read(bytes),
+      (e) => e instanceof Misfits && (assert.match(e.message, words), true),
+    );
+  });
+}
+broken("that is empty", () => new Uint8Array(0), /too short/);
+broken("of something else", () => new TextEncoder().encode("GIF89a and more of this kind"), /begins with the length of its head/);
+broken("that ends too early", (file) => file.slice(0, -10), /bytes, and the file has/);
+broken("with a head that is no JSON", () => "{ no" as any, /isn't JSON/);
+broken("whose head is a list", () => [], /has no lists/);
+broken(
+  "of a later version",
+  (_, head) => ((head.__metadata__.logos = "2"), head),
+  /version 2 of this format, and I know version 1/,
+);
+broken("with numbers of an unknown kind", (_, head) => ((head["cell.fear"].dtype = "F64"), head), /no numbers of the kind F64/);
+broken("with a shape that is no shape", (_, head) => ((head["cell.fear"].shape = [-1]), head), /its shape or its place/);
+broken(
+  "with a shape that doesn't fit its numbers",
+  (_, head) => ((head["cell.fear"].shape = [2 ** 40]), head),
+  /bytes, and the file has/,
+);
+broken(
+  "with places that lie outside",
+  (_, head) => ((head["cell.fear"].data_offsets = [1e9, 1e9 + 200]), head),
+  /bytes, and the file has/,
+);
+broken("with a time that is none", (_, head) => ((head.__metadata__.time = "soon"), head), /time is soon/);
+broken("with a list that is nothing", (_, head) => ((head["cell.fear"] = null), head), /its shape or its place/);

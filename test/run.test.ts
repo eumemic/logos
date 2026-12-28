@@ -1,0 +1,143 @@
+// Running worlds: steps, counting, room, chance, and what is said when something can't go on.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { compile } from "../src/compile.ts";
+import { openSlowly } from "../src/software.ts";
+import { start } from "../src/start.ts";
+import { mark } from "../src/state.ts";
+import { anything } from "./help.ts";
+import { world } from "./right.ts";
+
+test("one step after the other, or many at once: the same", async () => {
+  const compiled = compile(world({ step: "    speed = 0.3 * jitter()" }), { side: 32 }),
+    state = anything(compiled, 200),
+    [a, b] = await Promise.all([1, 2].map(() => openSlowly({ compiled, state })));
+  a.step(37);
+  for (let k = 0; k < 37; k++) b.step(1);
+  assert.deepEqual([a.time, b.time], [37, 37]);
+  assert.equal(await mark(await a.state()), await mark(await b.state()));
+  assert.equal(await a.count(), (await a.state()).cells);
+});
+test("there are never more cells than room, except for a few by chance", async () => {
+  const compiled = compile(world({ top: "world\n  room = 0.5", place: "  -> grass at 1", step: "    grass -> energy" }), {
+      side: 32,
+    }),
+    w = await openSlowly({ compiled, state: anything(compiled, 100) });
+  let most = 0;
+  for (let k = 0; k < 60; k++) {
+    w.step(1);
+    most = Math.max(most, await w.count());
+  }
+  assert.ok(
+    most > 500 && most <= compiled.about.most,
+    `${most} cells, room for ${compiled.about.room}, ${compiled.about.most} at most`,
+  );
+});
+test("if births find no place in memory, that is said, not hidden", async () => {
+  // All die after two steps, and leave places in memory that are only free after sorting
+  const laws = `world
+  room = 1
+place
+  has grass
+  -> grass at 1
+cell
+  has energy
+  each step
+    grass -> energy
+  divides when age = 0 or age = 1
+    energy -> child.energy at 0.5 * energy
+  dies when age > 0
+`,
+    compiled = compile(laws, { side: 32 }),
+    w = await openSlowly({ compiled, state: start(compiled, { cells: 900, cell: { energy: 1 } }) });
+  w.step(14);
+  await assert.rejects(w.count(), /found no place in memory/);
+  await assert.rejects(w.state(), /found no place in memory/);
+});
+test("without mutations genes stay as they are, whatever the laws say", async () => {
+  const compiled = compile(world({ top: "world\n  mutation = 90%", cell: "  inherits often changes 90%" }), { side: 32 }),
+    recipe = { cells: 100, cell: { energy: 3, teeth: 0.5, often: 0.25, door: 7, skin: 0.125 } },
+    state = start(compiled, recipe),
+    genes = ["cell.teeth", "cell.often", "cell.door", "cell.skin"];
+  for (const mutations of [false, true]) {
+    const w = await openSlowly({ compiled, state, mutations });
+    w.step(4);
+    const { lists, cells } = await w.state();
+    assert.ok(cells > 200);
+    for (const name of genes) assert.equal(new Set(lists[name].data).size === 1, !mutations, name);
+  }
+});
+test("genes change as often as the laws say", async () => {
+  // All energy goes to the daughter, who is born once, from the first cells
+  const compiled = compile(
+      world({
+        top: "world\n  room = 8\n  mutation = 10% by 0.1",
+        cell: "  inherits often changes 50%\n  inherits never changes 0%\n  inherits legs whole within 0 to 9\n  inherits lock word",
+        divides: "    energy -> child.energy at 0",
+      }),
+      { side: 32 },
+    ),
+    first = { teeth: 0.5, often: 0.25, never: 0.75, legs: 5, lock: 0, door: 0, skin: 0.5 },
+    w = await openSlowly({ compiled, state: start(compiled, { cells: 4000, cell: { energy: 1.5, ...first } }) });
+  w.step(1);
+  const { lists, cells } = await w.state(),
+    age = lists["cell.age"].data,
+    born = Array.from(age.keys()).filter((i) => age[i] === 0),
+    changed = (name: string) =>
+      born.filter((i) => lists[`cell.${name}`].data[i] !== first[name as keyof typeof first]).length / born.length,
+    near = (name: string, share: number) =>
+      assert.ok(Math.abs(changed(name) - share) < 0.03, `${name}: ${changed(name)}, not ${share}`);
+  assert.equal(cells, 8000);
+  assert.equal(born.length, 4000);
+  near("teeth", 0.1);
+  near("often", 0.5);
+  near("never", 0);
+  near("legs", 0.4); // whole numbers change four times as often, because they only go one step
+  near("lock", 0.1);
+  near("skin", 1); // angles drift
+  for (const i of born) {
+    assert.ok([4, 5, 6].includes(lists["cell.legs"].data[i]));
+    const lock = lists["cell.lock"].data[i];
+    assert.equal(lock & (lock - 1), 0); // one bit at most
+    assert.ok(Math.abs(lists["cell.teeth"].data[i] - 0.5) <= 0.1);
+  }
+});
+test("rows trade places in all genes that belong to them", async () => {
+  const compiled = compile(
+      world({
+        top: "world\n  room = 8\n  mutation = 0%\n  swap = 50%",
+        cell: "  inherits hunger[food]\n  inherits long[4]",
+        divides: "    energy -> child.energy at 0",
+      }),
+      { side: 32 },
+    ),
+    w = await openSlowly({
+      compiled,
+      state: start(compiled, {
+        cells: 2000,
+        cell: { energy: 1.5, taste: [1, 2, 3, 4], hunger: [5, 6, 7, 8], long: [1, 2, 3, 4] },
+      }),
+    });
+  w.step(1);
+  const { lists, cells } = await w.state(),
+    of = (name: string, i: number) => Array.from(lists[name].data.subarray(4 * i, 4 * i + 4));
+  let traded = 0;
+  for (let i = 0; i < cells; i++) {
+    const taste = of("cell.taste", i);
+    assert.deepEqual(of("cell.long", i), [1, 2, 3, 4]); // it has four numbers, too, but they belong to nothing
+    assert.deepEqual(
+      of("cell.hunger", i),
+      taste.map((v) => v + 4),
+    );
+    assert.deepEqual([...taste].sort(), [1, 2, 3, 4]);
+    const odd = taste.filter((v, k) => v !== k + 1).length;
+    assert.ok(odd === 0 || odd === 2);
+    if (odd) traded++;
+  }
+  assert.ok(Math.abs(traded / 2000 - 0.5) < 0.05, `${traded} of 2000`);
+});
+test("no pictures without a format", async () => {
+  const compiled = compile(world({}), { side: 32 }),
+    w = await openSlowly({ compiled, state: anything(compiled, 10) });
+  assert.throws(() => w.draw({ target: {} as GPUTextureView, width: 1, height: 1, x: 0, y: 0, zoom: 1 }), /without a format/);
+});
