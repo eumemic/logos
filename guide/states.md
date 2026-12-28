@@ -48,7 +48,7 @@ In the head, `__metadata__` can say three things, as texts: `logos` (the version
 
 ## What doesn't fit is refused
 
-A state is checked against the laws before a world begins. If a list is missing, if there is one that the laws don't know, if numbers have another kind or shape, lie outside of their bounds or are no numbers at all, or if there are more cells than room, the world isn't opened, and all that is wrong is told at once. Nothing is guessed, and nothing is left out silently.
+A state is checked against the laws before a world begins. If a list is missing, if there is one that the laws don't know, if numbers have another kind or shape, lie outside of their bounds or are no numbers at all, or if there are more cells than there can be, the world isn't opened, and all that is wrong is told at once. Nothing is guessed, and nothing is left out silently.
 
 So you can go on from the same state with changed laws, as long as the lists stay the same: with other knobs, other arrows, other conditions. If the laws declare something new, the state needs a list for it first; it is up to you what stands in it.
 

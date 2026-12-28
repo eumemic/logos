@@ -186,12 +186,17 @@ export function write(state: State): Uint8Array<ArrayBuffer> {
   }
   return out;
 }
+const isFileOf = (state: State, file: Uint8Array): boolean => {
+  const { bytes, long } = headOf(state);
+  return file.length === bytes.length + long && bytes.every((v, k) => v === file[k]);
+};
 /** The same state as Logos writes it, without a seed: equal states are equal files then. If the file is that already, it comes back as it is. */
 export function plain(file: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
-  const state = { ...read(file, { lazy: true }), seed: null },
-    { bytes, long } = headOf(state);
-  return file.length === bytes.length + long && bytes.every((v, k) => v === file[k]) ? file : write(state);
+  const state = { ...read(file, { lazy: true }), seed: null };
+  return isFileOf(state, file) ? file : write(state);
 }
+/** Whether a file is byte for byte what Logos writes for this state, with its seed if it has one: so nothing else is hidden in it. */
+export const isPlain = (file: Uint8Array): boolean => isFileOf(read(file, { lazy: true }), file);
 /** Reads such a file. Whether it fits to any laws, `check` says. `lazy`: takes the numbers of a list out of the file each time that somebody asks for them, which saves memory. */
 export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): State {
   const no = (why: string): never => {
@@ -317,6 +322,8 @@ function outside(l: List, f: Field, side: number): [first: number, many: number]
   }
   return [first, many];
 }
+/** Whether a world can have so many squares along each side. */
+export const isSide = (side: number): boolean => side >= 32 && side <= 4096 && Number.isInteger(Math.log2(side));
 /** Everything in which a state doesn't fit to laws that have been compiled for its size, 40 things at most; an empty list if it fits. */
 export function misfits(compiled: Compiled, state: State): string[] {
   return allMisfits(compiled, state).slice(0, 40);
@@ -326,7 +333,9 @@ function allMisfits({ form, about }: Compiled, state: State): string[] {
     { lists } = state,
     known = form.map((f) => f.name);
   if (state.side !== about.side)
-    wrong.push(`This state has ${state.side || "no"} squares along each side, and the laws were compiled for ${about.side}.`);
+    wrong.push(
+      `This state has ${state.side || "no"} squares along each side, and ${isSide(state.side) ? `the laws were compiled for ${about.side}` : "a world can have 32, 64, 128, 256, 512, 1024, 2048 or 4096"}.`,
+    );
   if (!lists["cell.place"])
     wrong.push("`cell.place` is missing: it says where each cell is, and how many there are (F32, cells x 2).");
   else if (state.cells > about.most)

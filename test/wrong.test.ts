@@ -233,6 +233,7 @@ wrong(
 );
 once("a line that is indented too far", { step: "    fear = 0\n      teeth2 = 1" }, "continues that one");
 once("tabs", { step: "\tfear = 0\n\tfear = 1" }, "not with tabs");
+once("tabs only here and there", { step: "    fear = 0\n\tteeth2 = 1\n  fear = 0 0" }, "not with tabs");
 
 // --- places
 wrong("a glow of cells", { show: "show\n  glow by others" }, "show what lies at places", "glow by");

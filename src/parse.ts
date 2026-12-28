@@ -210,6 +210,7 @@ function opens(t: Token[]): boolean {
   if (["world", "place", "cell", "show"].includes(a)) return words.length === 1 || words[1] === ":";
   return (a === "each" && b === "step") || a === "every" || a === "if" || a === "else" || a === "divides" || a === "dies";
 }
+const TABS = "Indent with spaces, not with tabs.";
 /** Puts lines together that belong together, and sorts them into blocks: [{ indent, tokens, block: [...] }]. */
 function lines(text: string, mistakes: Mistake[]): Line[] {
   const out: Line[] = [];
@@ -218,8 +219,7 @@ function lines(text: string, mistakes: Mistake[]): Line[] {
   text.split("\n").forEach((raw, line) => {
     const lead = raw.match(/^[ \t]*/)![0];
     let t: Token[];
-    if (lead.includes("\t") && raw.trim() && !tabs)
-      mistakes.push(new Mistake("Indent with spaces, not with tabs.", { line, from: 0, to: lead.length }));
+    if (lead.includes("\t") && raw.trim() && !tabs) mistakes.push(new Mistake(TABS, { line, from: 0, to: lead.length }));
     if (lead.includes("\t") && raw.trim()) tabs = true;
     try {
       t = tokens(raw, line);
@@ -242,6 +242,11 @@ function lines(text: string, mistakes: Mistake[]): Line[] {
     for (const x of t) if (x.kind === "sign") open += "([".includes(x.text) ? 1 : ")]".includes(x.text) ? -1 : 0;
     if (open < 0) open = 0;
   });
+  // How far a tab goes nobody can say, so what belongs to what isn't known either. Whatever else could be said would only confuse
+  if (tabs) {
+    mistakes.splice(0, mistakes.length, ...mistakes.filter((m) => m.message === TABS));
+    return [];
+  }
   const root: Line = { indent: -1, tokens: [], block: [] },
     path = [root];
   for (const l of out) {

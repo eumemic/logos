@@ -36,9 +36,9 @@ show
 
 Laws say nothing about how a world begins: how large it is, what lies where, and what the first cells are like stands in a [state](states.md). The same laws hold for every state that fits to them.
 
-Remarks begin with `#`. Blocks are made by indenting. A line that is indented further than the one before continues it.
+Remarks begin with `#`. Blocks are made by indenting with spaces. A line that is indented further than the one before continues it.
 
-`logos check FILE.logos` says what is wrong and in which line, and what a state of this world needs. More examples are in `worlds/`: 3290 (places with a law of their own: snow that melts and freezes), 3286 (hunters, shells and reefs), 3289 (a small net), 3291 (a soup of germs), 3267 (nests and carriers), 3266 (matter that is kept). [advice.md](advice.md) has numbers to begin with, and what others have learned while writing worlds.
+`logos check FILE.logos` says what is wrong and in which line, and what a state of this world needs. (What the words mean is only looked at once every line can be read, so more may come after the first mistakes are gone.) More examples are in `worlds/`: 3290 (places with a law of their own: snow that melts and freezes), 3286 (hunters, shells and reefs), 3289 (a small net), 3291 (a soup of germs), 3267 (nests and carriers), 3266 (matter that is kept). [advice.md](advice.md) has numbers to begin with, and what others have learned while writing worlds.
 
 ## Two kinds of things: places and cells
 

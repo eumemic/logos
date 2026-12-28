@@ -14,6 +14,7 @@ import { Carried, Gene, Net, Soup, XY, mul, node, num, Water } from "./graph.ts"
 import type { Num, NumKind, Rule } from "./graph.ts";
 import { strict } from "./exact.ts";
 import { bounds } from "./pairs.ts";
+import { isSide } from "./state.ts";
 import * as texts from "./texts.ts";
 import type { About, NetPlaces, Places } from "./compile.ts";
 
@@ -202,7 +203,7 @@ class Layout implements Places {
   constructor(world: WorldRule, rule: Rule) {
     this.side = world.side;
     this.squares = this.side ** 2;
-    if (this.side & (this.side - 1) || this.side < 32 || this.side > 4096)
+    if (!isSide(this.side))
       throw new Error(`The side of a world has to be a power of 2 from 32 to 4096, and this is ${this.side}.`);
     this.parts = new Map(world.parts.map((p) => [p.name, p]));
     this.countCells(world);

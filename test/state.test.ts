@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compile } from "../src/compile.ts";
 import { openSlowly } from "../src/software.ts";
-import { check, half, mark, Misfits, misfits, plain, read, wide, write } from "../src/state.ts";
+import { check, half, isPlain, mark, Misfits, misfits, plain, read, wide, write } from "../src/state.ts";
 import type { List, State } from "../src/state.ts";
 import { anything } from "./help.ts";
 
@@ -143,6 +143,7 @@ test("a file as Logos writes it, and the mark of a file", async () => {
   assert.equal(plain(file), file);
   assert.deepEqual(plain(write(state)), file); // the seed goes
   assert.deepEqual(plain(other), file);
+  assert.deepEqual([file, write(state), other].map(isPlain), [true, true, false]);
   assert.equal(await mark(other), await mark(state));
 });
 test("reading lazily gives the same", () => {
@@ -249,6 +250,7 @@ refused("a cell without a key", (l) => (l["cell.key"].data[2] = 0), /`cell.key` 
 test("refused: a world of another size", () => {
   const other = compile(LAWS, { side: 64 });
   assert.match(misfits(other, some())[0], /32 squares along each side, and the laws were compiled for 64/);
+  assert.match(misfits(other, { ...some(), side: 100 })[0], /100 squares along each side, and a world can have 32, 64, /);
 });
 test("refused: more cells than there is room for", () => {
   const small = compile(`world\n  room = 0.02\n${LAWS}`, { side: 32 });
