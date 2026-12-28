@@ -1,0 +1,59 @@
+// What the tests share: the worlds that come with this repository, small cases, and states to begin with.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import type { Compiled } from "../src/compile.ts";
+import { start } from "../src/start.ts";
+import type { Amount, Recipe } from "../src/start.ts";
+import type { State } from "../src/state.ts";
+import { RIGHT } from "./right.ts";
+
+const HERE = import.meta.dirname,
+  named = (folder: string) =>
+    readdirSync(folder)
+      .filter((f) => f.endsWith(".logos"))
+      .map((f) => f.slice(0, -6));
+/** The numbers of all worlds in ../worlds. */
+export const WORLDS = named(`${HERE}/../worlds`);
+/** Small texts in ./cases, each about something else. */
+export const CASES = named(`${HERE}/cases`);
+
+/** The laws of a world or of a case. */
+export const lawsOf = (name: string): string =>
+  readFileSync(WORLDS.includes(name) ? `${HERE}/../worlds/${name}.logos` : `${HERE}/cases/${name}.logos`, "utf8");
+/** How a world begins, as it is written beside its laws. */
+export async function recipeOf(name: string): Promise<Recipe & { rest?: number }> {
+  const file = `${HERE}/../worlds/${name}.start`;
+  return existsSync(`${file}.json`) ? JSON.parse(readFileSync(`${file}.json`, "utf8")) : (await import(`${file}.js`)).default;
+}
+/** A first state in which there is some of everything, for any laws. */
+export function anything(compiled: Compiled, cells: number, seed = 1): State {
+  const place: Record<string, Amount> = {},
+    cell: Record<string, Amount> = {};
+  for (const { name, kind, lies } of compiled.form) {
+    const own = name.slice(name.indexOf(".") + 1);
+    if ("water" in lies) place[own] = { from: 0, to: 2 };
+    if ("soup" in lies)
+      place[own] =
+        lies.of === "words"
+          ? ({ random }) => Array.from({ length: lies.soup.places }, (_, k) => (k < 5 ? 1 + Math.floor(65535 * random()) : 0))
+          : Array.from({ length: lies.soup.places }, (_, k) => (k < 5 ? 9000 : 0));
+    if ("cell" in lies && lies.cell === "energy") cell[own] = { from: 0.2, to: 2 };
+    if ("carried" in lies)
+      cell[own] = kind === "BOOL" ? { from: 0, to: 2 } : kind === "U16" ? { from: 0, to: 65535 } : { from: 0, to: 1 };
+  }
+  return start(compiled, { cells, seed, place, cell });
+}
+/** All texts that have to be right: the worlds, the cases, and what stands in right.ts. */
+export const ALL: [name: string, text: string][] = [
+  ...[...WORLDS, ...CASES].map((n): [string, string] => [n, lawsOf(n)]),
+  ...RIGHT,
+];
+/** A first state for one of these. A world begins as it always does, but with many cells on little ground, so that much happens. */
+export async function first(name: string, compiled: Compiled, cells: number): Promise<State> {
+  const many = Math.min(cells, compiled.about.room);
+  return WORLDS.includes(name) ? start(compiled, { ...(await recipeOf(name)), cells: many }) : anything(compiled, many);
+}
+/** With SHARE=2/3 only the second third of a list, so that a long test can be run in several parts at once. */
+export function share<T>(all: T[]): T[] {
+  const [k, n] = (process.env.SHARE ?? "1/1").split("/").map(Number);
+  return all.filter((_, i) => i % n === k - 1);
+}

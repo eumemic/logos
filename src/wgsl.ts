@@ -434,6 +434,8 @@ const WRITTEN: Record<string, Written> = {
   "&": infix,
   "|": infix,
   "^": infix,
+  "<<": (p, n) => `(${first(p, n)} << (${p.value(n.args[1])} & 31u))`,
+  ">>": (p, n) => `(${first(p, n)} >> (${p.value(n.args[1])} & 31u))`,
   "/": (p, n) => (low(n.args[1]) === 1 || (n.args[1].constant && n.args[1].data) ? infix(p, n) : call("over")(p, n)),
   "!": (p, n) => `${n.kind === "i" ? "~" : "!"}(${first(p, n)})`,
   min: call("min"),
@@ -461,7 +463,7 @@ const WRITTEN: Record<string, Written> = {
   table: (p, n) => `${p.shared.row(n.data)}[e]`,
   index: () => "f32(e)",
   tick: () => "f32(p.tick)",
-  rate: () => "p.rate",
+  rate: () => "max(p.rate, 0.0)", // it is -1 if there are to be no mistakes at all
   luck: (p, n) => `chance(${n.data}u${n.shape > 1 ? " + 1024u * e" : ""})`,
   every: (p, n) => `((p.tick + (pt.alive >> 4u)) % ${n.data}u == 0u)`,
   // what a cell has
@@ -901,6 +903,8 @@ const WRITTEN_FOUR: Record<string, Four> = {
   "&": infixFour("&"),
   "|": infixFour("|"),
   "^": infixFour("^"),
+  "<<": (a, b) => `(${a} << (${b} & vec4u(31u)))`,
+  ">>": (a, b) => `(${a} >> (${b} & vec4u(31u)))`,
   whole: callFour("vec4u"),
   real: callFour("vec4f"),
   atan2: (a, b) => `select(atan2(${a}, ${b}), vec4f(0.0), (${a} == vec4f(0.0)) & (${b} == vec4f(0.0)))`,
@@ -1219,7 +1223,7 @@ function storeAll(pass: Alone, layout: Layout, mine: Map<string, Num>, child: Ma
   const lines = (who: string, sets: Map<string, Num>) => [...sets].map(([name, v]) => store(layout, who, name, pass.value(v)));
   return [...lines("i", mine), ...lines("child", child)];
 }
-/** `who`: i is the mother. Genes are only stored in runs with mutations, because without them all copies are exact. */
+/** `who`: i is the mother. */
 function store(layout: Layout, who: string, name: string, value: string): string {
   if (name === "energy") return `  ${who === "i" ? "pt" : "c"}.energy = ${value};`;
   const part = layout.parts.get(name) as Gene | Carried,
@@ -1227,7 +1231,7 @@ function store(layout: Layout, who: string, name: string, value: string): string
     e = row ? " + e" : "",
     all = (line: string) => (row ? `for (var e = 0u; e < ${part.n}u; e++) { ${line} }` : line);
   if (part instanceof Carried) return `  ${all(`state[${layout.own(part, who)}${e}] = ${value};`)}`;
-  return `  if (p.rate > 0.0) { ${all(`${setGene(part)}(child, ${layout.genes.get(part)}u${e}, ${value});`)} }`;
+  return `  ${all(`${setGene(part)}(child, ${layout.genes.get(part)}u${e}, ${value});`)}`;
 }
 const setGene = (gene: Gene) => (gene.kind === "bits" ? "set_bits" : "set_gene");
 
@@ -1249,7 +1253,7 @@ function copies(world: WorldRule, layout: Layout, pass: Alone, genes: [Gene | Ne
       `${setGene(gene)}(child, ${at}u + e, ${mistake(gene, by, roll)}); }`
     );
   });
-  return ["  if (p.rate > 0.0) {", ...(trades ? [texts.trades(among)] : []), ...lines, "  }"].join("\n");
+  return ["  if (p.rate >= 0.0) {", ...(trades ? [texts.trades(among)] : []), ...lines, "  }"].join("\n");
 }
 /** The connections of a net, one after the other. Only those that change have to be written: all have been copied already. */
 function copyOfNet(many: number, at: number, by: string, k: number): string {
@@ -1266,7 +1270,7 @@ function mistake(gene: Gene, by: string, roll: (j: number) => string): string {
   if (kind === "count") return `select(v, clamp(v + select(-1.0, 1.0, ${roll(1)} < 0.5), ${limits}), ${happens})`;
   if (kind === "bits") return `select(v, v ^ (1u << u32(16.0 * ${roll(1)})), ${happens})`;
   const drifts = `fract(v + (${roll(1)} - 0.5) * 0.02 + select(0.0, ${roll(3)}, ${roll(2)} < ${lit(jump ?? 0.002)}))`;
-  return rate === null ? drifts : `select(v, ${drifts}, ${happens})`;
+  return `select(v, ${drifts}, ${rate === null ? "p.rate > 0.0" : happens})`;
 }
 /** How often a gene changes when it is copied: like the others, or as it says itself. Whole numbers do so more often: they only go one step at a time. */
 const howOften = ({ kind, rate }: Gene) => (rate !== null ? lit(rate) : kind === "count" ? "p.rate * 4.0" : "p.rate");

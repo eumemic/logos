@@ -561,11 +561,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
         fail(`${op} is for the bits of words.`, n.at, `For conditions write \`${op === "&" ? "and" : "or"}\`.`);
       const x = whole(number(a, n.a.at)),
         y = whole(number(b, n.b.at));
-      return op === "<<"
-        ? calc("&", calc("*", x, node("bit", [y], null, "i")), whole(0xffff))
-        : op === ">>"
-          ? whole(calc("floor", div(node("real", [x]), node("real", [node("bit", [y], null, "i")]))))
-          : calc(op, x, y);
+      return op === "<<" ? calc("&", calc("<<", x, y), whole(0xffff)) : calc(op, x, y); // a word has 16 bits
     }
     if (a instanceof XY && b instanceof XY && (op === "*" || op === "/"))
       fail(

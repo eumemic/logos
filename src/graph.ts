@@ -112,10 +112,10 @@ const FOLD: Record<string, (...x: any[]) => number | boolean> = {
   "!": (a) => !a,
 };
 const COMPARE = ["<", "<=", ">", ">=", "==", "!="],
-  WHOLE = ["+", "-", "*", "&", "|", "^", "!", "min", "max", ...COMPARE];
+  WHOLE = ["+", "-", "*", "&", "|", "^", "<<", ">>", "!", "min", "max", ...COMPARE];
 /** The kind of what comes out of an operation on numbers. */
 const kindOf = (op: string): NumKind =>
-  COMPARE.includes(op) || op === "&" || op === "|" || op === "!" ? "b" : op === "^" ? "i" : "f";
+  COMPARE.includes(op) || op === "&" || op === "|" || op === "!" ? "b" : ["^", "<<", ">>"].includes(op) ? "i" : "f";
 /** One calculation: + - * / min max abs exp exp2 sqrt log cos sin tanh sigmoid floor atan2, comparisons, and & | ! for true and false or for bits. What is known already is worked out at once. */
 export function calc(op: string, ...args: Value[]): Num {
   let a = args.map(num);

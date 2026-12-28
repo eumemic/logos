@@ -1,0 +1,211 @@
+// Small worlds, each with a few lines about something that the language can do. All of them have to be understood, to do what they mean, and to do the same on a card and on the processor.
+
+/** A small world around a few lines: what stands in front, in `place`, in `cell`, in a step, below `divides when`, and what is to be seen. */
+export interface Parts {
+  top?: string;
+  place?: string;
+  cell?: string;
+  step?: string;
+  divides?: string;
+  dies?: string;
+  show?: string;
+}
+export const world = ({ top, place, cell, step, divides, dies = "energy = 0", show }: Parts): string =>
+  [
+    "# World 1. A test",
+    top,
+    "place",
+    "  has grass fades 1%",
+    "  has food[4]",
+    "  has soup[word]",
+    "  -> grass at 0.01",
+    place,
+    "cell",
+    "  has energy",
+    "  inherits teeth",
+    "  inherits skin angle",
+    "  inherits door word",
+    "  inherits taste[food]",
+    "  remembers fear",
+    cell,
+    "  each step",
+    "    grass -> energy at 0.1 * grass",
+    step,
+    "  divides when energy > 1",
+    divides,
+    `  dies when ${dies}`,
+    show,
+  ]
+    .filter(Boolean)
+    .join("\n") + "\n";
+
+/** An amount that is worth nothing. */
+export const SIGNAL = "  has scent worth 0, fades 10%";
+/** A row of things that are worth more and more. */
+export const DEAR = "  has things[3] worth [1, 2, 3]";
+
+const PARTS: Record<string, Parts> = {
+  // --- arrows
+  "something kept, shared out": {
+    place: "  has ore kept",
+    cell: "  has load kept",
+    step: "    ore -> (0.5 * sigmoid(taste[0])) load + ore at 0.1 * ore",
+    dies: "energy = 0\n    load -> ore",
+  },
+  "a share and the rest": { step: "    grass -> energy + 40% food[1] at 0.1 * grass" },
+  "a row": { step: "    food -> energy + 40% food.next at 0.1 * share(sigmoid(taste)) * food" },
+  "two things used up together": { step: "    grass + food[0] -> 1 food[1] + energy at 0.1 * grass" },
+  "out of a soup": { step: "    soup[door] -> 1 soup[without(door, bit(3))] + energy at 0.5 * soup[door]" },
+  everything: { step: "    grass -> energy" },
+  "a row out of one thing": { step: "    energy -> food at 0.01 * softmax(taste)" },
+  "a label": { step: "    meal: food[0] -> energy at 0.1 * food[0]\n    fear = 0.9 * fear + meal" },
+  "labels everywhere": {
+    place:
+      "  has heat fades 10%\n  burnt: food[3] -> 50% heat at 0.1 * food[3]\n  -> heat at min(0.2 * burnt, 0.1)\n  has mark worth 0",
+    step: "    bite: other.energy -> energy at 0.1 * other.energy\n    food[0] -> energy at 0.1 * food[0] * max(1 - bite, 0)\n    if bite > 0.01\n      fear = 1",
+    divides: "    cost: energy -> nothing at 0.1\n    child.fear = cost",
+    dies: "energy = 0\n    rest: energy -> grass\n    -> mark at 0.1 * rest",
+  },
+  "something at another place": { step: "    energy -> grass(-2 * unit(speed)) at 0.01" },
+  "different worth": { place: "  has honey worth 5", step: "    honey -> energy at 0.1 * honey" },
+  "so much of each": { place: "  has smells[3] worth 0\n  -> food at 0.01", step: "    -> smells at 0.1 * sigmoid(teeth)" },
+  // --- worth
+  signals: {
+    place: SIGNAL,
+    step: "    -> scent at 0.1\n    energy -> scent at 0.01\n    scent -> nothing at 0.1 * scent",
+    dies: "energy = 0\n    -> scent at 1",
+    divides: "    -> scent at 1",
+  },
+  "a signal beside something of worth": { place: SIGNAL, step: "    grass -> energy + 40% scent at 0.1 * grass" },
+  "grass that grows out of itself, up to a limit": {
+    place:
+      SIGNAL +
+      "\n  has water fades 1%\n  -> water at 0.01\n  -> grass at 0.06 * max(grass, 0.01) * (1 - grass / 20)\n  -> food at 0.02 * water / (1 + water) * max(1 - sum(food), 0)\n  -> grass at min(0.1 * scent, 0.02)\n  -> scent at 5 * grass",
+  },
+  "the next thing in a row, which is worth more: there is less of it": {
+    place: DEAR,
+    step: "    things -> things.next at 0.1 * things",
+  },
+  "the one before, which is worth less": {
+    place: DEAR,
+    step: "    things -> things.before at 0.1 * things\n    things -> energy at 0.1 * things\n    energy -> things at 0.01 * [1, 2, 0]",
+  },
+  "a name that has to do with looks": {
+    cell: "  remembers colour",
+    step: "    colour = mix(colour, taste[0], 10%)",
+    show: "show\n  cells by colour",
+  },
+  kept: {
+    place: "  has lime kept",
+    cell: "  has shell kept",
+    step: "    lime -> shell at 0.1 * lime\n    shell -> lime at 0.01 * shell",
+    dies: "energy = 0\n    shell -> lime",
+  },
+  // --- others
+  "a bite": { step: "    other.energy -> 60% energy + grass at 0.1 * sigmoid(teeth) * fit(skin, other.skin) * other.energy" },
+  "a bite ahead": { step: "    other(unit(speed)).energy -> energy at 0.1 * sigmoid(teeth) * other.energy" },
+  sums: { step: "    fear = sum(other.energy) + others" },
+  "a sum of rows": { step: "    fear = sum(sum(taste * other.taste))" },
+  "few whole numbers": {
+    cell: "  class = clamp(floor(4 * energy), 0, 3)",
+    step: "    other.energy -> energy at if other.class < class then 0.1 * other.energy else 0",
+  },
+  "rows of mine and theirs": {
+    step: "    other.energy -> energy at 0.1 * sum(sigmoid(taste) * sigmoid(other.taste)) * other.energy",
+  },
+  "how much others have taken from me": {
+    step: "    other.energy -> energy at 0.1 * sigmoid(teeth) * other.energy\n    fear = mix(fear, lost(energy), 10%)\n    if lost(energy) > 0.01\n      energy -> food[1] at 0.5 * lost(energy)",
+    dies: "energy = 0 or lost(energy) > 0.5",
+  },
+  "nobody takes anything from me": { step: "    fear = lost(energy)" },
+  "a number for each of the others": {
+    step: "    bites = 0.1 * fit(teeth, other.skin)\n    strong = bites * other.energy\n    prey: other.energy -> energy at strong\n    fear = sum(bites) + prey",
+  },
+  // --- calculating
+  "a condition with everything": {
+    step: "    if energy > 1 and not (grass < 0.1 or 0 < fear < 1)\n      speed = (0, 0)\n    else if grass = 0\n      speed = 0.1 * jitter()\n    else\n      fear = 1",
+  },
+  "everything a cell knows": {
+    step: "    fear = tanh(age / 50) + others + time / 1000 + ones(door) + lowest(door) + highest(door) + speed.x + angle(speed) + mod(time, 7) + sign(teeth) + round(energy) + best(taste) + count(taste > 0) + max(taste) + min(taste)\n    speed = mix(speed, turned(toward(grass), 0.25), 10%) + limit(slope(sum(food), 3), 0.2) + (0.1, 0) * bell()",
+  },
+  "a function": {
+    cell: "  nice(d) = sum(taste * food(d))",
+    step: "    speed = (nice((1, 0)) - nice((-1, 0))) * direction(skin)",
+  },
+  "two amounts": { cell: "  has hunger", step: "    energy -> hunger at 0.01" },
+  "a slope of something calculated": { step: "    speed = tanh(slope(sum(taste * food), 2))" },
+  "a slope of what was worked out before": { step: "    all = sum(food)\n    speed = toward(all)" },
+  "a formula at another place": { place: "  rich = grass / (1 + grass)", step: "    fear = rich(1, 0)" },
+  "names like functions, and x": {
+    cell: "  inherits angle angle",
+    step: "    slope = 0.1 * grass\n    x = slope + angle\n    fear = x + angle(speed)",
+  },
+  "words and bits": {
+    cell: "  remembers guest word",
+    step: "    guest = xor(door, bit(16 * random())) & 0xff | door << 2\n    fear = ones(guest) + lowest(guest >> 4) / 16 + (if guest = door then 1 else 0)",
+  },
+  "shifted bits at places": {
+    place:
+      "  has seen[4] worth 0, fades 100%\n  -> seen at ones(((0..3) * 5 << 2 | 3) >> (0..3)) / 8 + (floor(7 * grass) & 3) / 8",
+  },
+  "whole results": {
+    step: "    fear = (if (6 * age + 6) / 3 = 2 * age + 2 then 1 else 0) + mod(time, 3) + floor(time / 7) + sqrt((age + 3)^2) + 41 * age / 41",
+  },
+  "rows within rows": {
+    step: "    three = [taste[0], taste[floor(4 * random())], food[2]]\n    fear = sum(three.next - three.before) + max(taste * (0..3)) + (if count(taste > food) > 0 then 1 else 0)",
+  },
+  // --- places
+  "if at places": {
+    place:
+      "  has heat fades 10%, spreads 40%, worth 0.1\n  if food[0] > 1 and heat > 1\n    burning = 0.5 * food[0]\n    food[0] -> heat at burning\n  else if time = 7\n    -> heat at 3\n  every 100 steps\n    if chance(0.1%)\n      -> heat at 30",
+  },
+  "conditions about rows": {
+    place: "  -> food at if food > 0.5 and not food > 1 or food = 0 then 0.01 else 0.001 * max(1 - food, 0)",
+  },
+  "laws of places": {
+    place:
+      "  has seeds spreads 10%\n  seeds -> grass at 0.01 * seeds\n  rich = 0.5 + 0.5 * sin(2 * pi * x / side)\n  -> seeds at 0.01 * rich",
+  },
+  "a wind": {
+    place: "  grass -> grass(1, 0) at 0.1 * grass\n  food[0] -> food[1](0, -2) at 0.1 * max(food[0] - smooth(grass), 0)",
+  },
+  "water that runs downhill": {
+    place:
+      "  has height kept\n  has water kept\n  down(x_, y_) = 0.1 * max(height + water - height(x_, y_) - water(x_, y_), 0)\n  water -> water(1, 0) at down(1, 0)\n  water -> water(-1, 0) at down(-1, 0)",
+  },
+  "an angle that is remembered": { cell: "  remembers coat angle", step: "    coat = 0.5", show: "show\n  cells by coat" },
+  "rows whose places are exchanged": { top: "world\n  swap = 2%", cell: "  inherits hunger[food] within -4 to 1" },
+  // --- genes, memory, division
+  "all kinds of genes": {
+    cell: "  inherits legs whole within 0 to 5\n  inherits a within 0 to 1\n  inherits b by 0.1\n  inherits c changes 1%\n  inherits d[3] angle\n  inherits e[food] word changes 2%",
+    step: "    fear = legs + a + b + c + d[1] + ones(e[2])",
+  },
+  "all kinds of memory": {
+    cell: "  remembers awake flag\n  remembers home direction\n  remembers guest word\n  remembers habit[food]\n  remembers way angle\n  remembers doors[3] word",
+    step: "    awake = energy > 1\n    home = home + speed\n    guest = door\n    habit = mix(habit, food, 1%)\n    way = if awake then 0.5 else way\n    doors = [door, doors[0], guest]",
+  },
+  "a daughter": {
+    divides:
+      "    energy -> child.energy at 0.3 * energy\n    child.fear = 1\n    child.door = xor(door, bit(2))\n    fear = 0\n    away = 2 * direction(skin)",
+  },
+  "a daughter's genes, set": {
+    top: "world\n  mutation = 0%",
+    cell: "  inherits legs whole within 0 to 5",
+    divides:
+      "    child.legs = legs + 9 * random()\n    child.teeth = 2 * teeth\n    child.skin = if chance(50%) then skin + 0.5 else skin",
+  },
+  "nothing changes but what the laws say": {
+    top: "world\n  mutation = 0%",
+    cell: "  inherits often changes 90%",
+    divides: "    child.taste = taste.next",
+  },
+  // --- nets
+  "a net": {
+    step: "    think with 8 units\n      about grass, slope(grass), taste, energy, 1\n      says turn, push, tone[food]\n    speed = sigmoid(push) * direction(turn)\n    fear = best(tone)",
+  },
+  "a net now and then": {
+    step: "    every 2 steps\n      think with 4 units about grass, energy says push\n    speed = push * direction(skin)",
+  },
+};
+/** All of them: what it is about, and its text. */
+export const RIGHT = Object.entries(PARTS).map(([what, parts]): [string, string] => [what, world(parts)]);

@@ -59,12 +59,15 @@ fn S${n}(x: ${T}) -> ${T} { return bitcast<${T}>(bitcast<${U}>(x) | ${n === 1 ? 
 fn P${n}(x: ${T}) -> ${T} { let y = S${n}(x); return select(y, ${c("0.0")}, abs(y) < ${c("1e-30")}); }
 fn B${n}(x: ${T}) -> ${T} { return select(bitcast<${T}>(bitcast<${U}>(x) & ${u("0xfffff000")}), ${c("0.0")}, abs(x) < ${c("1e-20")}); }
 fn K${n}(x: ${T}) -> ${T} { return select(x, ${c("0.0")}, abs(x) < ${c("1e-30")}); }
-fn rcp${n}(b: ${T}) -> ${T} { let u = bitcast<${U}>(b); var y = bitcast<${T}>((${u("0x7EF311C3")} - (u & ${u("0x7fffffff")})) | (u & ${u("0x80000000")}));
-  y = S${n}(y * S${n}(${c("2.0")} - S${n}(b * y))); y = S${n}(y * S${n}(${c("2.0")} - S${n}(b * y))); y = S${n}(y * S${n}(${c("2.0")} - S${n}(b * y))); return y; }
-fn div${n}(a: ${T}, b: ${T}) -> ${T} { return P${n}(a * rcp${n}(b)); }
-fn sqrt${n}(x_: ${T}) -> ${T} { let x = max(x_, ${c("1e-30")}); let h = S${n}(x * ${c("0.5")}); var y = bitcast<${T}>(${u("0x5f3759df")} - (bitcast<${U}>(x) >> ${u(1)}));
-  y = S${n}(y * S${n}(${c("1.5")} - S${n}(h * S${n}(y * y)))); y = S${n}(y * S${n}(${c("1.5")} - S${n}(h * S${n}(y * y)))); y = S${n}(y * S${n}(${c("1.5")} - S${n}(h * S${n}(y * y))));
-  return select(S${n}(x * y), ${c("0.0")}, x_ < ${c("1e-30")}); }
+fn H${n}(x: ${T}) -> ${T} { return bitcast<${T}>(bitcast<${U}>(x) & ${u("0xfffff000")}); }
+fn div${n}(a_: ${T}, b: ${T}) -> ${T} { let tiny = abs(a_) < ${c("1e-10")}; let a = select(a_, a_ * ${c("1099511627776.0")}, tiny); let u = bitcast<${U}>(b);
+  var y = bitcast<${T}>((${u("0x7EF311C3")} - (u & ${u("0x7fffffff")})) | (u & ${u("0x80000000")})); y = S${n}(y * S${n}(${c("2.00128007")} - S${n}(b * y))); y = S${n}(y * S${n}(${c("2.00000095")} - S${n}(b * y)));
+  let h = H${n}(S${n}(a * y)); let k = H${n}(b); let r = S${n}(S${n}(a - h * k) - h * S${n}(b - k)); return P${n}(S${n}(h + S${n}(r * y)) * select(${c("1.0")}, ${c("9.094947e-13")}, tiny)); }
+fn by${n}(x: ${T}, k: ${T}, y: ${T}) -> ${T} { let h = H${n}(S${n}(x * y)); return P${n}(h + S${n}(S${n}(x - h * k) * y)); }
+fn sqrt${n}(x_: ${T}) -> ${T} { let tiny = x_ < ${c("1e-10")}; let x = S${n}(max(x_, ${c("1e-30")}) * select(${c("1.0")}, ${c("1099511627776.0")}, tiny)); let g = x * ${c("0.5")};
+  var y = bitcast<${T}>(${u("0x5f3759df")} - (bitcast<${U}>(x) >> ${u(1)})); y = S${n}(y * S${n}(${c("1.5")} - S${n}(g * S${n}(y * y)))); y = S${n}(y * S${n}(${c("1.5")} - S${n}(g * S${n}(y * y))));
+  let s = S${n}(x * y); let h = H${n}(s); let l = S${n}(s - h); let r = S${n}(S${n}(S${n}(x - h * h) - ${c("2.0")} * h * l) - l * l);
+  return select(S${n}(S${n}(s + S${n}(r * (${c("0.5")} * y))) * select(${c("1.0")}, ${c("9.536743e-07")}, tiny)), ${c("0.0")}, x_ < ${c("1e-30")}); }
 fn exp2_${n}(x_: ${T}) -> ${T} { let x = clamp(x_, ${c("-99.0")}, ${c("120.0")}); let k = round(x); let f = S${n}(x - k);
   let v = ${horner("f", ["0.000154750922", "0.00134003116", "0.00961800846", "0.0555032764", "0.240226513", "0.693147206", "1.0"])};
   return S${n}(v * bitcast<${T}>((${I}(k) + ${i(127)}) << ${u(23)})); }
@@ -176,6 +179,8 @@ export function strict(code: string): string {
       c !== undefined &&
       Math.abs(c) <= 2 ** 52 &&
       [Math.abs(c)].some((v) => v >= 1 && Number.isInteger(v) && (BigInt(v) & (BigInt(v) - 1n)) === 0n);
+  /** Does it have 12 bits at most? */
+  const short = (c: number) => (new Uint32Array(Float32Array.of(c).buffer)[0] & 0xfff) === 0;
   const binary = (a: Part, op: string, b: Part): Part => {
     if (["==", "!=", "<", ">", "<=", ">="].includes(op))
       return { x: `(${a.x} ${op} ${b.x})`, t: a.t in VEC || b.t in VEC ? "boolvec" : "bool" };
@@ -207,7 +212,13 @@ export function strict(code: string): string {
       return { x: P(T, plain.x), t: T };
     }
     if (op === "/") {
-      if (b.c !== undefined) return binary(a, "*", { x: number(1 / b.c), t: "num", c: Math.fround(1 / b.c) });
+      if (b.c !== undefined && (power(b.c) || power(1 / b.c)))
+        return binary(a, "*", { x: number(1 / b.c), t: "num", c: Math.fround(1 / b.c) });
+      if (b.c !== undefined && Math.abs(b.c) >= 1 && short(b.c))
+        return {
+          x: `by${FLOATS[T]}(${as(a, T)}, ${as({ x: number(b.c), t: "num" }, T)}, ${as({ x: number(1 / b.c), t: "num" }, T)})`,
+          t: T,
+        };
       return { x: `div${FLOATS[T]}(${as(a, T)}, ${as(b, T)})`, t: T };
     }
     if (op === "%") fail("% of numbers that aren't whole");

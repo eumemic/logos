@@ -93,6 +93,7 @@ const addu = each((a, b) => (a + b) >>> 0), subu = each((a, b) => (a - b) >>> 0)
 const addi = each((a, b) => (a + b) | 0), subi = each((a, b) => (a - b) | 0), muli = each((a, b) => Math.imul(a, b)), divi = each((a, b) => b ? Math.trunc(a / b) | 0 : a), modi = each((a, b) => b ? (a % b) | 0 : 0);
 const andu = each((a, b) => (a & b) >>> 0), oru = each((a, b) => (a | b) >>> 0), xoru = each((a, b) => (a ^ b) >>> 0), shlu = each((a, b) => (a << (b & 31)) >>> 0), shru = each((a, b) => a >>> (b & 31));
 const andi = each((a, b) => a & b), ori = each((a, b) => a | b), xori = each((a, b) => a ^ b), shli = each((a, b) => a << (b & 31)), shri = each((a, b) => a >> (b & 31));
+const andb = each((a, b) => a && b), orb = each((a, b) => a || b);
 const lt = each((a, b) => a < b), le = each((a, b) => a <= b), gt = each((a, b) => a > b), ge = each((a, b) => a >= b), eq = each((a, b) => a === b), ne = each((a, b) => a !== b);
 const neg = un((a) => -a), not = un((a) => !a), invu = un((a) => ~a >>> 0), invi = un((a) => ~a);
 const toF = un(F), toU = un((x) => x > 0 ? Math.min(Math.trunc(x), 4294967040) : 0), toI = un((x) => x !== x ? 0 : Math.max(-2147483648, Math.min(2147483520, Math.trunc(x))) | 0), i2u = un((x) => x >>> 0), u2i = un((x) => x | 0);
@@ -332,7 +333,10 @@ export function translate(code: string, { way = "keep", loose = false, races = f
                 : fail(`${op} of numbers without a type`);
       return { x: String(c), t: a.t === "num" || b.t === "num" ? "num" : "int", c };
     }
-    if (base(y) === "bool") return { x: `(${l} ${op} ${r} ? true : false)`, t: "bool" };
+    if (base(y) === "bool")
+      return wide > 1
+        ? { x: `${NAMES[op]}b(${l}, ${r})`, t: vec(wide, "bool") }
+        : { x: `(${l} ${op} ${r} ? true : false)`, t: "bool" };
     const w = letter(y),
       t_ = wide > 1 ? vec(wide, base(y)) : y;
     if (wide > 1)

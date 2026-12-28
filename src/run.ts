@@ -45,7 +45,7 @@ export interface Options {
   state: State;
   /** What all chance is drawn from; if it is missing, that of the state, or any. */
   seed?: number | null;
-  /** false: genes are copied without mistakes. */
+  /** false: genes are copied without mistakes, whatever the laws say about them. */
   mutations?: boolean;
   /** The format of the pictures that it is to draw, if any. */
   format?: GPUTextureFormat | null;
@@ -64,7 +64,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   const settings = Uint32Array.from(about.settings),
     STRIDE = 256 * Math.ceil(settings.byteLength / 256);
   settings[1] = luck;
-  if (!mutations) settings[2] = 0;
+  if (!mutations) settings[2] = 0xbf800000; // -1
   const buffer = (size: number, usage: number) => device.createBuffer({ size, usage }),
     inUse = U.STORAGE | U.COPY_DST | U.COPY_SRC,
     size = (name: string) => (name === "settings" ? (AHEAD + 1) * STRIDE : about.sizes[name]),
