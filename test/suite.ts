@@ -36,10 +36,14 @@ export function apart(a: State, b: State): string[] {
   return out;
 }
 
+/** What should come out in this version of Logos: { "3290": [after 1 step, after 10 ...] }. */
+export interface Marks {
+  version: number;
+  worlds: Record<string, string[]>;
+}
 export interface Suite {
   worlds: Known[];
-  /** What should come out: { "3290": [after 1 step, after 10 ...] }. */
-  marks: Record<string, string[]>;
+  marks: Marks;
   /** A new device each time. */
   device: () => Promise<GPUDevice>;
   /** Hears the results, line by line, and what is going on just now. */
@@ -94,7 +98,7 @@ export async function suite({
     for (const [k, step] of STEPS.entries()) {
       await w.go(step - w.world.time);
       const got = await mark(await w.world.state()),
-        right = marks[one.name]?.[k];
+        right = marks.worlds[one.name]?.[k];
       if (got === right) same++;
       else {
         other++;

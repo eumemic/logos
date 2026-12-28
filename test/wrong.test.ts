@@ -344,6 +344,20 @@ test("only a soup at places: a message with its line", () => {
     e = said(text);
   assert.equal(e?.list[0].at.line, 1, e?.message);
 });
+test("laws that would keep the compiler busy for hours are refused at once", () => {
+  const twice = (n: number) => Array.from({ length: n }, (_, k) => `  a${k + 1} = a${k} + a${k}`).join("\n"),
+    calls = (n: number) => Array.from({ length: n }, (_, k) => `  f${k + 1}(v) = f${k}(v) + f${k}(v + 1)`).join("\n");
+  for (const place of [
+    `  a0 = x\n${twice(60)}\n  -> grass at tanh(a60)`,
+    `  f0(v) = v\n${calls(60)}\n  -> grass at tanh(f60(x))`,
+  ]) {
+    const from = performance.now(),
+      e = said(world({ place }));
+    assert.match(e!.message, /Too much has to be worked out/);
+    assert.equal(e!.list.length, 1, e!.message);
+    assert.ok(performance.now() - from < 2000);
+  }
+});
 test("nothing that is written in laws gets into a program", () => {
   const odd = "Zq9 */ fn evil",
     { files } = compile(`# ${odd}\n` + world({ cell: "  remembers strangename", step: "    strangename = 1 # Zq9" }), {

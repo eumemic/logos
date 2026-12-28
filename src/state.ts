@@ -108,11 +108,25 @@ export function wide(h: number): number {
   return h & 0x8000 ? -x : x;
 }
 
+/** Many of them at once. */
+function halves(all: ArrayLike<number>): Uint16Array<ArrayBuffer> {
+  const out = new Uint16Array(all.length);
+  for (let i = 0; i < out.length; i++) out[i] = half(all[i]);
+  return out;
+}
+let table: Float32Array | null = null; // what each number of 16 bits is worth
+function wides(all: Uint16Array): Float32Array<ArrayBuffer> {
+  table ??= Float32Array.from({ length: 65536 }, (_, h) => wide(h));
+  const out = new Float32Array(all.length);
+  for (let i = 0; i < out.length; i++) out[i] = table[all[i]];
+  return out;
+}
+
 // ---------- files
 
 const VERSION = "1";
-/** A state as a file. */
-export function write(state: State): Uint8Array<ArrayBuffer> {
+/** The beginning of a file: how long its head is, and the head; and where each list begins behind it. */
+function headOf(state: State): { bytes: Uint8Array<ArrayBuffer>; from: Record<string, number>; long: number } {
   const names = Object.keys(state.lists).sort(
       (a, b) => BYTES[state.lists[b].kind] - BYTES[state.lists[a].kind] || (a < b ? -1 : 1), // large numbers first, so that each begins where it may
     ),
@@ -129,20 +143,32 @@ export function write(state: State): Uint8Array<ArrayBuffer> {
     head[name] = { dtype: kind, shape, data_offsets: [(from[name] = at), end] };
     at = end;
   }
-  let text = JSON.stringify(head);
-  text = text.padEnd(8 * Math.ceil(text.length / 8));
-  const out = new Uint8Array(8 + text.length + at);
-  new DataView(out.buffer).setUint32(0, text.length, true);
-  out.set(new TextEncoder().encode(text), 8);
-  for (const name of names) {
+  const text = new TextEncoder().encode(JSON.stringify(head)),
+    bytes = new Uint8Array(8 + 8 * Math.ceil(text.length / 8)).fill(32, 8); // spaces behind it, so that the numbers begin at a multiple of 8
+  bytes.set(text, 8);
+  new DataView(bytes.buffer).setUint32(0, bytes.length - 8, true);
+  return { bytes, from, long: at };
+}
+/** A state as a file. */
+export function write(state: State): Uint8Array<ArrayBuffer> {
+  const { bytes, from, long } = headOf(state),
+    out = new Uint8Array(bytes.length + long);
+  out.set(bytes);
+  for (const name of Object.keys(from)) {
     const { kind, data } = state.lists[name],
-      raw = kind === "F16" ? Uint16Array.from(data, half) : data;
-    out.set(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength), 8 + text.length + from[name]);
+      raw = kind === "F16" ? halves(data) : data;
+    out.set(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength), bytes.length + from[name]);
   }
   return out;
 }
-/** Reads such a file. Whether it fits to any laws, `check` says. */
-export function read(file: Uint8Array | ArrayBuffer): State {
+/** The same state as Logos writes it, without a seed: equal states are equal files then. If the file is that already, it comes back as it is. */
+export function plain(file: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
+  const state = { ...read(file, { lazy: true }), seed: null },
+    { bytes, long } = headOf(state);
+  return file.length === bytes.length + long && bytes.every((v, k) => v === file[k]) ? file : write(state);
+}
+/** Reads such a file. Whether it fits to any laws, `check` says. `lazy`: takes the numbers of a list out of the file each time that somebody asks for them, which saves memory. */
+export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): State {
   const no = (why: string): never => {
     throw new Misfits([`This is no state: ${why}.`]);
   };
@@ -185,12 +211,20 @@ export function read(file: Uint8Array | ArrayBuffer): State {
       );
       continue;
     }
-    const raw = bytes.slice(8 + long + from, 8 + long + to).buffer;
-    lists[name] = {
-      kind,
-      shape,
-      data: kind === "F16" ? Float32Array.from(new Uint16Array(raw), wide) : new ARRAYS[kind](raw),
+    // The numbers are only taken out when somebody asks for them: states can be large, and whoever goes through one list after the other never needs all at once
+    const take = (): Data => {
+      const raw = bytes.slice(8 + long + from, 8 + long + to).buffer;
+      return kind === "F16" ? wides(new Uint16Array(raw)) : new ARRAYS[kind](raw);
     };
+    lists[name] = lazy
+      ? {
+          kind,
+          shape,
+          get data() {
+            return take();
+          },
+        }
+      : { kind, shape, data: take() };
   }
   const number = (name: string, most: number): number | null => {
     if (about[name] === undefined) return null;
@@ -439,9 +473,9 @@ export function fromCard(
   }
   return out;
 }
-/** A fingerprint of a state: 16 digits that depend on every bit of it, and on nothing else. The seed doesn't belong to it. */
-export async function mark(state: State): Promise<string> {
-  const bytes = write({ ...state, seed: null }),
-    sum = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+/** A fingerprint of a state: 16 digits that depend on every bit of it, and on nothing else. The seed doesn't belong to it. Also for a file. */
+export async function mark(state: State | Uint8Array<ArrayBuffer>): Promise<string> {
+  const file = state instanceof Uint8Array ? plain(state) : write({ ...state, seed: null }),
+    sum = new Uint8Array(await crypto.subtle.digest("SHA-256", file));
   return [...sum.subarray(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

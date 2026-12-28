@@ -47,6 +47,8 @@ export class Mistakes extends Error {
     this.list = list;
   }
 }
+/** So many expressions are worked out at most: the worlds that there are needed a few hundred, and without a limit twenty short lines could keep the compiler busy for hours. */
+const ENOUGH = 200_000;
 class Skip extends Error {} // something that depends on a mistake that has been reported already
 const COUNT = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
   amount = (n: number, what: string) => `${COUNT[n] ?? n} ${what}${n === 1 ? "" : "s"}`;
@@ -253,7 +255,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
     ids = new WeakMap<object, number>(),
     lucky = new Map<string, number>(),
     knobs: Record<string, [number, number, number]> = {};
-  let idCount = 0;
+  let idCount = 0,
+    worked = 0; // how many expressions have been worked out
   const fail: Fail = (text, at, hint = "") => {
       throw new Mistake(text, at ?? { line: 0, from: 0, to: 1 }, hint);
     },
@@ -462,6 +465,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
 
   /** What an expression stands for: a Num (a number, a row, true or false) or an XY (a direction). */
   function ev(n: Expr, env: Env): Num | XY {
+    if (++worked === ENOUGH)
+      fail(
+        "Too much has to be worked out for these laws.",
+        n.at,
+        "Formulas that use other formulas several times double with each one. Give what lies in between a name below `each step`, or in the law of places: there it is worked out only once.",
+      );
+    if (worked > ENOUGH) throw new Skip(); // that has been said
     switch (n.t) {
       case "number":
         return n.bits ? whole(n.v) : num(n.v);

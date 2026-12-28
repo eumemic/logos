@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compile } from "../src/compile.ts";
 import { openSlowly } from "../src/software.ts";
-import { check, half, mark, Misfits, misfits, read, wide, write } from "../src/state.ts";
+import { check, half, mark, Misfits, misfits, plain, read, wide, write } from "../src/state.ts";
 import type { List, State } from "../src/state.ts";
 import { anything } from "./help.ts";
 
@@ -113,6 +113,35 @@ test("the mark of a state depends on every bit, but not on the seed", async () =
   const b = some();
   b.lists["place.grass"].data[17] += 2 ** -20;
   assert.notEqual(await mark(b), a);
+});
+test("a file as Logos writes it, and the mark of a file", async () => {
+  const state = some(),
+    file = write({ ...state, seed: null });
+  assert.equal(plain(file), file);
+  assert.deepEqual(plain(write(state)), file); // the seed goes
+  // As another program might write it: other lists first, and no spaces behind the head
+  const lists = Object.fromEntries(Object.entries(state.lists).reverse()),
+    parts = Object.entries(lists).map(([name, l]) => [name, l, write({ ...state, seed: null, lists: { [name]: l } })] as const);
+  let at = 0;
+  const head: Record<string, unknown> = { __metadata__: { seed: "7" } },
+    data = parts.map(([name, { kind, shape }, one]) => {
+      const raw = one.subarray(8 + new DataView(one.buffer).getUint32(0, true));
+      head[name] = { shape, dtype: kind, data_offsets: [at, (at += raw.length)] };
+      return raw;
+    }),
+    text = new TextEncoder().encode(JSON.stringify(head)),
+    other = new Uint8Array(8 + text.length + at);
+  new DataView(other.buffer).setUint32(0, text.length, true);
+  other.set(text, 8);
+  data.reduce((to, raw) => (other.set(raw, to), to + raw.length), 8 + text.length);
+  assert.deepEqual(plain(other), file);
+  assert.equal(await mark(other), await mark(state));
+});
+test("reading lazily gives the same", () => {
+  const file = write(some()),
+    lazy = read(file, { lazy: true });
+  assert.deepEqual(misfits(compiled, lazy), []);
+  assert.deepEqual(write(lazy), file);
 });
 test("without a seed any will do", async () => {
   const w = await openSlowly({ compiled, state: { ...some(), seed: null } });

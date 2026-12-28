@@ -1,7 +1,7 @@
 // Runs the test (suite.ts) in a browser. If the page has a `data-report`, it tells that address what came of it, so that nobody has to copy anything.
 // ?worlds=3290,3281: only these. ?pace=: doesn't measure how fast worlds are.
 import { suite } from "../suite.ts";
-import type { Known } from "../suite.ts";
+import type { Known, Marks } from "../suite.ts";
 
 const { report = "", version = "" } = document.documentElement.dataset,
   asked = new URLSearchParams(location.search),
@@ -71,7 +71,7 @@ try {
       (r) =>
         r.json() as Promise<{
           worlds: (Omit<Known, "recipe"> & { recipe: Known["recipe"] | string })[];
-          marks: Record<string, string[]>;
+          marks: Marks;
         }>,
     ),
     known = await Promise.all(

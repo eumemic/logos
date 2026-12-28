@@ -38,14 +38,13 @@ export function resized<T extends Recipe>(recipe: T, side: number): T {
   return { ...recipe, side, cells };
 }
 
-/** Luck that depends on the seed, the name of a list and the place in it, and on nothing else. */
-function drawer(seed: number, name: string) {
+/** Luck that depends on the seed, the name of a list, the place in it and how often somebody has asked, and on nothing else: a number from 0 to 1. */
+function drawer(seed: number, name: string): (place: number, time: number) => number {
   let base = hash((seed ^ 0x73746172) >>> 0);
   for (const c of name) base = hash((base ^ c.charCodeAt(0)) >>> 0);
-  return (k: number) => {
-    const luck = hash((hash(k) ^ base) >>> 0);
-    let n = 0;
-    return () => (hash((luck ^ Math.imul(++n, 0x9e3779b1)) >>> 0) >>> 8) / 2 ** 24;
+  return (place, time) => {
+    const luck = hash((hash(place) ^ base) >>> 0);
+    return (hash((luck ^ Math.imul(time, 0x9e3779b1)) >>> 0) >>> 8) / 2 ** 24;
   };
 }
 /** What genes and nets begin with, if nothing is said about them. */
@@ -150,7 +149,9 @@ export function start(
       return { f, row, how: "how" in what ? what.how : 0 };
     });
   if (wrong.length) throw new Misfits(wrong);
-  const known: Record<string, number | number[]>[] = Array.from({ length: cells }, () => ({}));
+  /** What has been said about cells so far: the name of a list, and what it says about one of them. */
+  const said: [name: string, of: (cell: number) => number | number[]][] = [],
+    known = (i: number) => Object.fromEntries(said.map(([name, of]) => [name, of(i)]));
   for (const { f, row, how } of todo) {
     const old: List | undefined = places?.lists[f.name];
     if (says[f.name] === undefined && isPlace(f) && old) {
@@ -163,26 +164,30 @@ export function start(
       luck = drawer(seed, f.name),
       whole = WHOLE.includes(f.kind);
     state.lists[f.name] = { kind: f.kind, shape, data };
-    for (let i = 0; i < many; i++) {
-      const random = luck(i),
-        v =
-          typeof how === "function"
-            ? how({
-                random,
-                x: (i % about.side) + 0.5 - about.side / 2,
-                y: Math.floor(i / about.side) + 0.5 - about.side / 2,
-                side: about.side,
-                cell: known[i] ?? {},
-              })
-            : how;
-      if (Array.isArray(v) && v.length !== row) throw new Misfits([(understood(f, v, row) as { wrong: string }).wrong]);
-      for (let k = 0; k < row; k++) {
-        const part = Array.isArray(v) ? v[k] : v,
-          x = typeof part === "object" ? part.from + (part.to - part.from + (whole ? 1 : 0)) * random() : Number(part);
+    if (typeof how === "number" || typeof how === "boolean") data.fill(whole ? Math.floor(Number(how)) : Number(how));
+    for (let i = 0; i < many && typeof how === "object"; i++)
+      for (let k = 0, asked = 0; k < row; k++) {
+        const part = Array.isArray(how) ? how[k] : how,
+          x = typeof part === "object" ? part.from + (part.to - part.from + (whole ? 1 : 0)) * luck(i, ++asked) : Number(part);
         data[i * row + k] = whole ? Math.floor(x) : x;
       }
-      if (!isPlace(f)) known[i][f.name.slice(5)] = row === 1 ? data[i] : Array.from(data.subarray(i * row, (i + 1) * row));
+    const one = (i: number) => (row === 1 ? data[i] : Array.from(data.subarray(i * row, (i + 1) * row)));
+    for (let i = 0; i < many && typeof how === "function"; i++) {
+      let asked = 0;
+      const v = how({
+        random: () => luck(i, ++asked),
+        x: (i % about.side) + 0.5 - about.side / 2,
+        y: Math.floor(i / about.side) + 0.5 - about.side / 2,
+        side: about.side,
+        cell: isPlace(f) ? {} : known(i),
+      });
+      if (Array.isArray(v) && v.length !== row) throw new Misfits([(understood(f, v, row) as { wrong: string }).wrong]);
+      for (let k = 0; k < row; k++) {
+        const x = Number(Array.isArray(v) ? v[k] : v);
+        data[i * row + k] = whole ? Math.floor(x) : x;
+      }
     }
+    if (!isPlace(f)) said.push([f.name.slice(5), one]);
   }
   return check(compiled, state);
 }
