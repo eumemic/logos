@@ -7,25 +7,16 @@ import { compile } from "../../src/compile.ts";
 import { openHere } from "../../src/here.ts";
 import { openSlowly } from "../../src/software.ts";
 import { mark } from "../../src/state.ts";
-import type { State } from "../../src/state.ts";
-import { ALL, first, share } from "../help.ts";
+import { ALL, first, share, WORLDS } from "../help.ts";
+import { apart } from "../suite.ts";
 
 v8.setFlagsFromString("--max-optimized-bytecode-size=10000000"); // or the longest programs stay slow on the processor
 
-/** In which lists two states differ, and where first. */
-function apart(a: State, b: State): string[] {
-  const out = a.cells === b.cells ? [] : [`${a.cells} cells on the card, ${b.cells} on the processor`];
-  for (const [name, { data }] of Object.entries(a.lists)) {
-    const other = b.lists[name].data,
-      odd = data.findIndex((v, k) => v !== other[k]);
-    if (odd >= 0) out.push(`${name}, number ${odd}: ${data[odd]} on the card, ${other[odd]} on the processor`);
-  }
-  return out;
-}
 for (const [name, text] of share(ALL))
   test(`${name}: the card computes the same as the processor`, async () => {
-    const compiled = compile(text, { side: 64 }),
-      state = await first(name, compiled, 1000),
+    const side = WORLDS.includes(name) ? 64 : 32,
+      compiled = compile(text, { side }),
+      state = await first(name, compiled, side ** 2 / 4),
       card = await openHere({ compiled, state, seed: 7, pictures: true }),
       processor = await openSlowly({ compiled, state, seed: 7, races: true });
     for (const many of [1, 2, 7, 20]) {

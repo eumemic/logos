@@ -23,4 +23,6 @@ That makes worlds up to 18% slower, most of them by a few percent.
 
 ## Where that has been tested
 
-The same worlds, step by step, with the same results: Apple M-series (Chrome's and Safari's compilers and wgpu's), iPhone, NVIDIA A5000 (Vulkan, with both compilers), a Pixel 10a, and a card made of software in which every calculation is defined to the last bit (`src/software.ts`). `npm run test:card` compares your own card with that one, for all worlds in this repository and for about seventy small texts.
+`test/marks.json` holds what comes out of all worlds in this repository after 1, 10, 100 and 300 steps. The same comes out on an Apple M4 with three different compilers (Chrome's, Safari's and wgpu's), and on a card made of software, in which every calculation is defined to the last bit (`src/software.ts`). An iPhone, a Pixel 10a and an NVIDIA A5000 agreed with them in the version before this one, which had another division.
+
+`npm run test:card` compares your own card with the one made of software. `npm run page` shows a page that does the same in any browser.
