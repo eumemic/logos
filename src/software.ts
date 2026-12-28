@@ -972,6 +972,10 @@ const NUMBERS = {
   GPUShaderStage: { COMPUTE: 4 },
   GPUMapMode: { READ: 1 },
 };
+/** Gives those numbers to programs that find none. */
+export function wake(): void {
+  for (const [name, numbers] of Object.entries(NUMBERS)) (globalThis as any)[name] ??= numbers;
+}
 /** Opens a world on the processor. Slow, and the same as on every card. */
 export async function openSlowly({
   compiled,
@@ -980,6 +984,6 @@ export async function openSlowly({
   mutations = true,
   ...way
 }: { compiled: Compiled; state: State; seed?: number | null; mutations?: boolean } & Way): Promise<World> {
-  for (const [name, numbers] of Object.entries(NUMBERS)) (globalThis as any)[name] ??= numbers;
+  wake();
   return open({ device: device(way), compiled, state, seed, mutations });
 }

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" data-report="" data-version="here">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Logos: the same everywhere?</title>
+  <style>
+    body {
+      font: 17px/1.5 system-ui;
+      margin: 20px auto;
+      padding: 0 20px;
+      max-width: 800px;
+      color-scheme: light dark;
+    }
+    #now {
+      font-size: 22px;
+      font-weight: 600;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 12px;
+      opacity: 0.75;
+    }
+  </style>
+  <h1>Do all devices compute the same?</h1>
+  <p id="now" role="status">Starting…</p>
+  <p id="sent">Please keep this page open and in front.</p>
+  <pre id="out"></pre>
+  <script type="module" src="./test/page/page.js"></script>
+</html>
