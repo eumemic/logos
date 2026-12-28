@@ -1,0 +1,19 @@
+# World 2. Each by itself, but with all kinds of calculations.
+world
+  room = 2
+place
+  has a[6]  fades 5%, spreads 20%
+  has b     fades 3%, spreads 40%
+  has c     fades 2%
+  -> a   at min(0.01 * sqrt(a) + 0.001 * log(1 + a) + (if a > 0.5 and not a > 1 then 0.01 else 0.001 * max(0, 1 - a)), 0.5)
+  -> b   at 0.01 * tanh(b + 0.1) / (b + 0.01) + 0.005 * sigmoid(sin(x / 9)) + 0.0001 * mod(y, 7)
+  -> c   at min(min(0.01 * 2^(-c), 0.02) + 0.001 * floor(c * 3) + 0.0001 * abs(x - y) / side + (if mod(time, 10) < 1 then 0.1 else 0), 0.5)
+cell
+  has energy
+  each step
+    b -> energy at 0.2 * b
+    a -> energy at 0.1 * a
+    energy -> c at 0.01
+    speed = 0.3 * jitter()
+  divides when energy > 1
+  dies when energy = 0

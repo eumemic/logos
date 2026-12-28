@@ -1,0 +1,46 @@
+# World 3265. Walls of bones that grow where strangers meet, and keep them apart.
+#
+# Food grows in the light, the same everywhere. Every cell has an inherited mark, an angle. Cells whose marks differ wound each other when they come close, those that are alike don't. Whoever dies of its wounds leaves as bones what energy it had.
+# Bones crumble slowly, and where enough of them lie cells turn back. Cells also gnaw at them, and live on what they gnaw off. How hard a cell hits strangers is inherited, and costs energy all the time.
+
+knob bright = 0.01 from 0.001 to 0.05       # how much food grows on a square in a step
+knob upkeep = 0.01 from 0.002 to 0.1
+knob hurt   = 0.2  from 0.01 to 5           # the wounds in a step from a stranger with the opposite mark who hits as hard as it can; wounds of 1 kill
+knob heal   = 6%   from 1% to 50%           # the share of its wounds that heals in a step
+knob gnaw   = 2%   from 0% to 25%           # the share of the bones on its square that a cell eats in a step
+knob wall   = 0.5  from 0.1 to 5            # cells turn back from a square with so many bones on it
+knob pace   = 0.3  from 0.01 to 1           # how fast cells go, in squares a step
+
+world
+  room = 2
+  mutation = 3% by 0.2
+
+place
+  has food   fades 1%, spreads 20%
+  has bones  fades 0.1%
+  -> food    at bright
+
+cell
+  has energy
+  inherits mark angle
+  inherits fierce  within 0 to 1 by 1       # how hard it hits
+  remembers wounds
+
+  each step
+    # All on its square and the four beside it hit it: those with its own mark not at all, those with the opposite one most
+    hits(d) = sum(other(d).fierce * (1 - fit(mark, other.mark)))
+    wounds = (1 - heal) * wounds + hurt * (hits((0, 0)) + hits((1, 0)) + hits((0, 1)) + hits((-1, 0)) + hits((0, -1)))
+    food -> energy     at min(0.25 * food, 0.06)
+    bones -> energy    at gnaw * bones
+    energy -> nothing  at upkeep * (1 + 0.5 * fierce)
+    way = pace * unit(unit(speed) + 0.7 * jitter())
+    speed = if bones(way) < wall then way else -0.5 * way
+
+  divides when energy > 1
+    child.wounds = 0
+  dies when energy = 0 or wounds > 1
+    energy -> bones
+
+show
+  cells by mark, fierce
+  places by bones

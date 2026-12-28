@@ -1,0 +1,48 @@
+# World 3289. Four kinds, each has a food of its own, and the smell of each is poison to the other three.
+#
+# Four foods grow evenly everywhere, and each kind can eat only one of them. All cells smell, and the smell of strangers uses up their strength, the more the stronger it is. So one can only live among one's own kind, and where two kinds meet, the denser crowd drives the other one back.
+# But where a kind has lived for long its food is scarce, and the other three pile up untouched. A daughter is of her mother's kind, very rarely of another one: then she is born into plenty, but all around her is poison.
+# A small net smells friends, strangers and food. It decides whether a cell goes to its own, at the strangers or away from them, or after the food, and whether it runs or saves its strength.
+
+knob bright  = 0.005  from 0.001 to 0.05     # how much of each food grows on a square in a step, where there is none
+knob gulp    = 0.15   from 0.005 to 0.5      # the most that a cell can eat in a step
+knob upkeep  = 0.01   from 0.002 to 0.1
+knob poison  = 0.15   from 0 to 1            # what the smell of strangers costs in a step, where there is as much of it as half a cell on every square gives off
+knob fast    = 0.2    from 0.02 to 2         # the highest speed, in squares a step
+knob run     = 0.2    from 0 to 2            # what running costs, times the speed squared
+
+k = 0..3                                      # the four kinds
+
+world
+  room = 2.5
+  mutation = 5% by 0.3
+
+place
+  has food[4]
+  has smell[4]  worth 0, fades 5%, spreads 200%
+  -> food       at bright * (1 - food)
+
+cell
+  has energy
+  inherits kind  whole within 0 to 3 changes 0.05%
+  own = if k == kind then 1 else 0
+  friends = sum(own * smell)
+  strangers = sum((1 - own) * smell)
+  mine = sum(own * food)
+
+  each step
+    think with 8 units
+      about log(0.01 + friends), log(0.01 + strangers), log(0.01 + mine), energy, 1
+      says to_friends, to_strangers, to_food, haste
+    food -> energy       at own * min(0.25 * food, gulp)
+    energy -> nothing    at upkeep + poison * strangers + run * dot(speed, speed)
+    -> smell             at 0.1 * own
+    way = to_friends * toward(friends) + to_strangers * toward(strangers) + to_food * toward(mine) + 0.5 * jitter()
+    speed = fast * sigmoid(haste) * unit(way)
+
+  divides when energy > 1
+  dies when energy < upkeep
+
+show
+  cells by own, energy
+  places by smell

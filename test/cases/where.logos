@@ -1,0 +1,28 @@
+# World 9103. Whether a cell divides depends on where it is: on the square where it has lived, or on the one to which it has just moved?
+
+world
+  room = 2
+
+place
+  has grass  kept
+  has dust   kept
+  dust -> grass at 0.02 * dust * (1 + sin(0.9 * x) * sin(1.1 * y))
+
+cell
+  has energy  kept
+  remembers a, b
+  each step
+    grass -> energy at 10% * grass
+    energy -> dust at 2% * energy
+    speed = 2 * direction(random())
+    think with 8 units
+      about tanh(grass), energy, 1
+      says a, b
+  divides when energy > 0.2 and grass > 0.5 and chance(5%)
+    energy -> child.energy at 50% * energy
+  dies when energy < 0.01
+    energy -> dust
+
+show
+  cells by kin
+  places by grass

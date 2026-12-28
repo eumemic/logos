@@ -1,0 +1,45 @@
+# World 3290. Snow that cells can thaw only together, and a few warm springs where they wait for that.
+#
+# Snow falls everywhere. It melts by itself where it is warm, twice as warm four times as fast, and water freezes again by itself. Here and there a spring keeps a small round of land warm.
+# Cells drink water, and all that they burn becomes heat. One alone starves in the snow; many together melt it before them, and leave bare ground behind.
+
+knob falls  = 0.002  from 0.0002 to 0.01    # how much snow falls on a square in a step
+knob deep   = 4      from 1 to 20           # how much of it can lie there
+knob warmth = 14     from 2 to 100          # how much heat comes of 1 energy
+knob cools  = 12%    from 2% to 50%         # the share of the heat that is gone after a step
+knob turns  = 10%    from 1% to 50%         # the share of the water that freezes in a step, and of the snow that melts at a heat of 1
+knob spring = 0.4    from 0 to 2            # how much heat comes out of a spring in a step, on each of its squares
+knob apart  = 64     from 32 to 256         # so many squares lie from one spring to the next
+
+world
+  room = 4
+
+place
+  has snow
+  has water  spreads 20%
+  has heat   fades cools, spreads 400%, worth 1 / warmth
+  far = length((mod(x + side / 2, apart) - apart / 2, mod(y + side / 2, apart) - apart / 2))
+  -> snow          at falls * (1 - snow / deep)
+  -> heat          at if far < 3.5 then spring else 0
+  snow -> water    at turns * heat^2 * snow
+  water -> snow    at turns * water
+
+cell
+  has energy
+  inherits pace  within 0 to 2
+  inherits to_heat, to_water, to_snow
+  haste = 0.007 * 2^pace                     # the share of its energy that it burns in a step; the more it burns the more it can drink
+
+  each step
+    water -> energy  at min(0.25 * water, 4 * haste)
+    energy -> heat   at haste * energy
+    pull = to_heat * slope(heat) + to_water * slope(water) + to_snow * slope(snow)
+    speed = 0.2 * tanh(4 * pull) + 0.05 * jitter()
+
+  divides when energy > 1
+  dies when energy < 0.03
+
+show
+  cells by pace
+  places by snow
+  glow by heat / 4

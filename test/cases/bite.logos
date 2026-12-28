@@ -1,0 +1,14 @@
+# World 1. Cells that take energy from each other. Nothing comes from anywhere, nothing gets lost.
+world
+  room = 2
+place
+  has scent fades 10%
+cell
+  has energy
+  inherits teeth angle
+  inherits skin angle
+  each step
+    other.energy -> energy at 30% * fit(teeth, other.skin) * other.energy
+    speed = 0.2 * jitter()
+  divides when energy > 1000000
+  dies when energy < 0

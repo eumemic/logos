@@ -1,0 +1,16 @@
+{
+  "side": 512,
+  "cells": 8000,
+  "rest": 150,
+  "place": {
+    "grass": 1
+  },
+  "cell": {
+    "energy": 1,
+    "heap": {
+      "from": 0,
+      "to": 2
+    },
+    "out": true
+  }
+}

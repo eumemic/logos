@@ -1,0 +1,55 @@
+# World 3283. Cells that drum: their food is locked up in hard shells, which only open where many drum together, and the empty shells pile up until the place is worth little.
+#
+# Who drums uses up its strength, and it comes back slowly. Who drums alone gets nearly nothing for it, and who swims can't drum. The more empty shells lie on a square, the fewer full ones anybody finds there.
+# A small net hears sound and feels how many shells could be found, and it feels its own strength. It decides how hard to drum, where to turn, and how hard to swim. No rule knows about groups.
+
+knob bright = 0.005 from 0.001 to 0.03      # how much food grows on a square in a step, where the land is good
+knob loud   = 0.03  from 0.005 to 1         # where there is so much sound, shells open half as well as they can
+knob rests  = 2%    from 0.5% to 20%        # which part of its missing strength comes back in a step
+knob litter = 1.6   from 0.05 to 5          # where there are so many empty shells, a cell finds half of the full ones
+knob upkeep = 0.005 from 0.001 to 0.05
+knob swim   = 0.004 from 0 to 0.05          # what swimming with all its strength costs
+
+world
+  room = 1.5
+  mutation = 5% by 0.3
+
+place
+  has food    fades 0.2%, spreads 20%
+  has shells  worth 0, fades 0.3%, spreads 2%
+  has sound   worth 0, fades 50%, spreads 80%
+  u = 2 * pi / 128
+  rich = clamp(1.2 + 0.6 * (sin(u * (x + y)) + sin(u * (2 * y - x) + 1) + sin(u * (2 * x - y) + 2)), 0, 1)      # there are barren patches
+  found = food / (1 + (shells / litter)^2)
+  -> food     at bright * rich
+
+cell
+  has energy
+  remembers way, strength                   # its heading in full turns, and its strength
+  remembers push, drum                      # what its net has said last
+  effort = sigmoid(3 * push)
+  beat   = 0.3 * sigmoid(5 * drum) * (1 - effort) * strength
+  left   = 2.5 * direction(way + 0.12)
+  right  = 2.5 * direction(way - 0.12)
+  hears(d) = tanh(5 * smooth(sound(d)))
+  feels(d) = tanh(2 * smooth(found(d)))
+
+  each step
+    meal: food -> energy   at beat * sound^2 / (sound^2 + loud^2) * found
+    -> shells              at meal
+    -> sound               at beat
+    energy -> nothing      at upkeep + swim * effort^2
+    think with 8 units
+      about hears((0, 0)), hears(left) + hears(right), 3 * (hears(left) - hears(right)), feels((0, 0)), 3 * (feels(left) - feels(right)), strength, energy, 1
+      says turn, push, drum
+    strength = strength - beat + rests * (1 - strength)
+    way = way + 0.1 * tanh(turn) + 0.01 * bell()
+    speed = 0.3 * effort * direction(way)
+
+  divides when energy >= 1
+    child.way = random()
+  dies when energy = 0
+
+show
+  cells by kin, 5 * beat
+  places by food, shells

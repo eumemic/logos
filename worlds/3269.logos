@@ -1,0 +1,45 @@
+# World 3269. Cells graze best among their own colour, and are robbed by those whose colour is a quarter turn ahead.
+#
+# Grass grows in even light. The more it smells of a cell's own colour, the better the cell grazes. On each square energy goes over from cell to cell: whoever is a quarter turn ahead on the circle of colours wins.
+# So there is no best colour. A cell inherits its colour, and how much it is drawn to its own colour, to those that it can rob, to those that can rob it, and to its opposites, near by and far away.
+
+knob bright = 0.015 from 0.002 to 0.05
+knob upkeep = 0.01  from 0.002 to 0.05
+knob rob    = 0.3   from 0.02 to 0.9        # which part of its energy a cell can lose to others in a step
+knob enough = 0.6   from 0.05 to 2          # how much it has to smell of a cell's own colour so that it grazes as well as it can
+knob swim   = 0.05  from 0 to 0.2
+
+world
+  room = 2
+  mutation = 5% by 0.4
+
+place
+  has grass    fades 0.5%, spreads 8%
+  has near[4]  worth 0, fades 30%, spreads 40%       # the smell of four colours, a quarter turn apart
+  has far[4]   worth 0, fades 3%, spreads 80%        # the same, reaching farther
+  -> grass     at bright
+
+cell
+  has energy
+  inherits hue angle
+  inherits nose[near], eyes[near]           # how much it is drawn to its own colour, to the one a quarter turn ahead, the opposite one, and the one behind: near by, and far away
+  own = max(cos(2 * pi * (hue - (0..3) / 4)), 0)
+  # what the likes of a cell mean for the four smells
+  ahead(k) = max(cos(2 * pi * (hue + (k - (0..3)) / 4)), 0)
+  drawn(likes) = likes[0] * ahead(0) + likes[1] * ahead(1) + likes[2] * ahead(2) + likes[3] * ahead(3)
+
+  each step
+    grass -> energy          at 0.3 * grass * clamp(sum(own * near) / enough, 0.05, 1)
+    other.energy -> energy   at rob * energy * fit(hue, other.hue + 1/4) * other.energy / (1 + energy)
+    energy -> nothing        at upkeep + swim * dot(speed, speed)
+    -> near                  at 0.1 * own
+    -> far                   at 0.1 * own
+    pull = 8 * (sum(drawn(nose) * slope(near)) + sum(drawn(eyes) * slope(far))) / (0.02 + sum(near) + sum(far))
+    speed = 0.5 * tanh(pull) + 0.05 * jitter()
+
+  divides when energy > 1
+  dies when energy = 0
+
+show
+  cells by hue
+  places by grass

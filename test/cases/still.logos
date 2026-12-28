@@ -1,0 +1,24 @@
+# World 1. Directions that don't exist, and other edges of calculation.
+world
+  room = 2
+place
+  has a fades 1%
+cell
+  has energy
+  inherits g
+  remembers r1
+  remembers r2
+  remembers r3
+  remembers r4
+  remembers r5
+  remembers r6
+  each step
+    r1 = angle(speed)
+    r2 = angle((0, 0 * g))
+    r3 = lowest(whole(0 * g))
+    r4 = highest(whole(1 + 0 * g))
+    r5 = length(unit(speed)) + 1 / (0 * g)
+    r6 = angle((-1, 0 * g)) + mod(-1 + 0 * g, 3)
+    speed = (0, 0)
+  divides when energy > 100
+  dies when energy < 0

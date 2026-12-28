@@ -1,0 +1,27 @@
+# World 9102. Rows that the wind carries away, each substance fading at its own rate, while cells eat them and give something back.
+
+world
+  room = 2
+
+place
+  has smell[5]  fades [1%, 5%, 0%, 20%, 3%], spreads [10%, 0%, 40%, 20%, 5%]
+  has dust      fades 2%
+  -> smell[1] at 0.02 * (1 + sin(0.2 * x) * cos(0.1 * y))
+  smell -> smell(2, -1) at 0.15 * smell
+  smell[2] -> smell[3](-3, 0) at 0.2 * max(smell[2] - smell[4](0, 2), 0)
+  drift: dust -> dust(0, 1) at 0.3 * dust * clamp(smell[0] - smell[0](0, 1) + 0.5, 0, 1)
+  dust -> smell.next at 0.01 * dust * softmax(smell)
+
+cell
+  has energy
+  inherits taste[smell]
+  each step
+    smell -> 0.5 energy + 0.5 dust at 10% * sigmoid(taste) * smell
+    energy -> smell at 0.02 * softmax(taste)
+    speed = 0.5 * unit(slope(dust)) + 0.2 * jitter()
+  divides when energy > 2 and chance(20%)
+  dies when energy < 0.05
+
+show
+  cells by kin
+  places by dust, smell[2]

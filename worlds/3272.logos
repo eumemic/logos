@@ -1,0 +1,47 @@
+# World 3272. Cells eat better the more it smells of their own kind, and what they leave of their food is food for the next kind.
+#
+# Light lets food 0 grow everywhere. Whoever eats a food keeps a part of it, and the rest is the next food. A cell alone starves, even where nobody has eaten yet: the more it smells of its own kind around it, the better it eats.
+# A kind is a place on a circle, and this also says which foods the cell eats. It inherits this place, and how much it is drawn to its own kind and to all others, near by and far away, and to its food.
+
+knob bright = 0.017 from 0.001 to 0.05
+knob upkeep = 0.008 from 0.001 to 0.05
+knob enough = 1     from 0.05 to 5          # how much it has to smell of a cell's own kind so that it eats half as well as it can
+knob eat    = 20%   from 2% to 25%
+knob keep   = 35%   from 10% to 90%
+knob floats = 36%   from 0% to 80%          # how fast food goes over to the squares around: where it is slow, crowds have to move
+knob swim   = 0.02  from 0 to 0.5
+
+world
+  room = 2
+  mutation = 5% by 0.4
+
+place
+  has food[4]  fades 0.3%, spreads floats
+  has near[4]  worth 0, fades 20%, spreads 60%       # the smell of kinds: four places on the circle
+  has far[4]   worth 0, fades 3%, spreads 80%        # the same, reaching farther
+  -> food[0]   at bright
+
+cell
+  has energy
+  inherits kind angle
+  inherits green                            # how much it is drawn to its food
+  inherits likes[4]                         # how much it is drawn to its own kind and to all together near by, then the same far away
+  mine = max(cos(2 * pi * (kind - (0..3) / 4)), 0)
+
+  each step
+    company = sum(mine * near) / enough
+    food -> keep energy + (1 - keep) food.next   at eat * mine * food * company^2 / (1 + company^2)
+    energy -> nothing                            at upkeep + swim * dot(speed, speed)
+    -> near                                      at 0.1 * mine
+    -> far                                       at 0.1 * mine
+    crowd = sum((likes[0] * mine + likes[1]) * slope(near) + (likes[2] * mine + likes[3]) * slope(far)) / (0.02 + sum(near) + sum(far))
+    wish = 8 * crowd + 4 * green * slope(sum(mine * food)) / (0.05 + sum(mine * food))
+    speed = 0.5 * tanh(wish) + 0.05 * jitter()
+
+  divides when energy > 1
+    away = 0.7 * direction(random())
+  dies when energy = 0
+
+show
+  cells by kind
+  places by food

@@ -1,0 +1,29 @@
+# World 9105. What lies at places at the beginning depends on the place and on chance.
+
+world
+  room = 2
+
+place
+  has grass    kept
+  has rock     kept
+  has food[5]  fades 1%
+  has salt[3]  fades 2%
+  has dust     fades 1%
+  has hill
+  has twin[2]
+  -> dust      at 0.1
+  -> salt[1]   at 0.02
+
+cell
+  has energy  kept
+  each step
+    grass -> energy at 5% * grass
+    energy -> grass at 5% * energy
+    speed = 0.2 * jitter()
+  divides when energy > 2
+  dies when energy = 0
+    energy -> grass
+
+show
+  cells by kin
+  places by grass, hill, rock

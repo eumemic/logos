@@ -1,0 +1,53 @@
+# World 3284. Cells that never move: they grow over dry land, keep each other moist, and die where they have eaten everything.
+#
+# On the land lies food, which grows only where there is some already. Where it is dry living costs a lot. Cells can give off moisture, which costs energy and helps all around. On a square there is room for one cell.
+# A cell points in some direction, and feels in front, to the left and to the right how much food there is and whether somebody stands there. Its small net decides how far to turn, whether to divide now or to wait, how much the daughter gets,
+# and how much moisture to give off. A daughter begins one square ahead. No rule knows about bodies, or who is whose daughter.
+
+knob grow    = 0.03  from 0.002 to 0.1      # how fast food grows out of itself
+knob bite    = 8%    from 2% to 25%         # which part of the food on its square a cell eats in a step
+knob stubble = 0.05  from 0 to 0.5          # food this short can't be eaten
+knob dry     = 0.025 from 0.005 to 0.2      # what a cell needs to live, in a step, where it is quite dry
+knob wet     = 3     from 0.5 to 20         # with so much moisture around it it needs half of that
+knob sweat   = 0.004 from 0 to 0.05         # what it costs to give off moisture
+knob body    = 0.1   from 0 to 0.5          # what the body of a daughter costs
+
+world
+  room = 1.5
+  mutation = 5% by 0.3
+
+place
+  has food      spreads 3.2%
+  has moisture  worth 0, fades 10%, spreads 60%
+  has taken     worth 0, fades 100%                  # how many cells stood there in the last step
+  u = 2 * pi / 128
+  rich = clamp(1.2 + 0.6 * (sin(u * (2 * x + y)) + sin(u * (3 * y - x) + 1) + sin(u * (3 * x - 2 * y) + 2)), 0, 1)      # how much food can lie on a square
+  -> food       at grow * food * (rich - food) + 0.00002 * rich
+
+cell
+  has energy
+  remembers way                             # where it points, in full turns
+  remembers divide, give, moist             # what its net has said last
+  ahead = 1.4 * direction(way)
+  left  = 1.4 * direction(way + 0.125)
+  right = 1.4 * direction(way - 0.125)
+
+  each step
+    food -> energy     at bite * max(food - stubble, 0)
+    energy -> nothing  at dry / (1 + (moisture / wet)^2) + sweat * sigmoid(4 * moist)
+    -> moisture        at sigmoid(4 * moist)
+    -> taken           at 1
+    think with 8 units
+      about food, food(ahead), food(left), food(right), taken(ahead), taken(left), taken(right), moisture / 5, energy, 1
+      says turn, divide, give, moist
+    way = way + 0.1 * tanh(turn)
+
+  divides when divide > 0 and energy > 0.3 and taken(ahead) < 0.5
+    away = ahead
+    energy -> nothing       at body
+    energy -> child.energy  at (0.1 + 0.8 * sigmoid(2 * give)) * (energy - body)
+  dies when energy = 0
+
+show
+  cells by kin, sigmoid(4 * moist)
+  places by food, moisture

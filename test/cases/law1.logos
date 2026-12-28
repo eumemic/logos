@@ -1,0 +1,25 @@
+# World 1. Laws of places that depend on each other, on luck, on what is near and on where the square is.
+world
+  room = 2
+place
+  has grass
+  has seeds[5]     fades [1%, 2%, 3%, 0, 100%], spreads 40%
+  has fire         fades 30%, spreads 80%
+  has lake         kept, spreads 10%
+  dry = 1 / (1 + lake)
+  rich = 0.5 + 0.5 * sin(2 * pi * x / side) * cos(y / 5)
+  grass -> fire            at grass * clamp(fire - 0.2, 0, 1) * dry
+  -> grass                 at min(0.01 * rich * (1 - grass) + 0.001 * grass(1, 0), 0.5)
+  -> fire                  at if random() < 0.001 then 1 else 0
+  seeds -> 50% seeds.next + grass   at 0.05 * seeds
+  -> seeds[0]              at min(0.01 * sqrt(max(seeds) + fire) * tanh(sum(seeds)), 0.5)
+cell
+  has energy
+  each step
+    grass -> energy at 0.2 * grass
+    seeds -> energy at 0.1 * seeds
+    energy -> 60% fire + lake at 0.01
+    energy -> seeds[3] at 0.01
+    speed = 0.3 * jitter()
+  divides when energy > 1
+  dies when energy = 0 or fire > 0.9

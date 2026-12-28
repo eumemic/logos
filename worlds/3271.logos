@@ -1,0 +1,59 @@
+# World 3271. Cells leave tracks of their smell, graze best on ground that smells of themselves, and bite those whose smell fits their teeth.
+#
+# Grass grows in even light. A cell always swims forward and leaves a track of its smell, a mixture of four, that lasts long. It feels three places ahead of it and turns to where it likes best what is there.
+# What a cell has of teeth it lacks for grazing, and teeth fit one mixture of smells. All of this is inherited.
+
+knob bright = 0.006 from 0.001 to 0.05
+knob upkeep = 0.008 from 0.001 to 0.05
+knob enough = 8     from 0.1 to 50          # how much the ground has to smell of a cell itself so that it grazes as well as it can
+knob bite   = 30%   from 5% to 95%          # which part of its energy a cell can lose in a step
+knob lasts  = 1%    from 0.1% to 20%        # how fast tracks vanish
+knob swim   = 0.01  from 0 to 0.1
+
+world
+  room = 2
+  mutation = 5% by 0.4
+  swap = 1%
+
+place
+  has grass     fades 0.2%, spreads 4%
+  has track[4]  worth 0, fades lasts, spreads 4%
+  -> grass      at bright
+
+cell
+  has energy
+  inherits smell[track], teeth[track], likes[track]
+  inherits hunts            # how much of it is teeth
+  inherits green, reach, turns, pace
+  remembers way  # where it is heading, 0 to 1 for a full turn
+
+  hunter = sigmoid(4 * hunts)
+  smells = softmax(3 * smell)
+  bites  = softmax(3 * teeth) * hunter
+  far    = 1 + 4 * sigmoid(reach)
+  nice(turn) = sum(likes * track(far * direction(way + turn))) + green * grass(far * direction(way + turn))
+
+  each step
+    grass -> energy                       at 0.25 * (1 - hunter) * grass * clamp(sum(smells * track) / enough, 0.05, 1)
+    other.energy -> 50% energy + grass    at bite * sum(bites * other.smells) * other.energy
+    -> track                              at 0.1 * smells
+    fast = sigmoid(pace)
+    energy -> nothing                     at upkeep + swim * fast^2
+
+    ahead = nice(0)
+    left = nice(-0.12)
+    right = nice(0.12)
+    turn = 0.12 * sigmoid(turns)
+    if ahead < left or ahead < right
+      way = way + (if left > right then -turn else turn)
+    way = way + 0.01 * bell()
+    speed = fast * direction(way)
+
+  divides when energy > 1
+    child.way = way + 0.5
+    away = -0.5 * direction(way)
+  dies when energy = 0
+
+show
+  cells by smells, hunter
+  places by track, grass

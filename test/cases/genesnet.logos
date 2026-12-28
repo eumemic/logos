@@ -1,0 +1,33 @@
+# World 2. Genes of all kinds, with rates of their own.
+world
+  room = 2
+  mutation = 5% by 0.3
+place
+  has grass  spreads 40%
+  -> grass   at 0.05
+cell
+  has energy
+  has load[3]
+  inherits usual
+  inherits row[4]
+  inherits often changes 30%
+  inherits never changes 0% by 0.5
+  inherits legs whole within 0 to 5
+  inherits arms whole within 0 to 5 changes 20%
+  inherits skin angle
+  inherits door word
+  inherits many[3] word
+  inherits mood
+  remembers way
+  remembers guest word
+  each step
+    grass -> energy at 0.3 * grass
+    energy -> load[1] at 0.01
+    energy -> nothing at 0.02 + 0 * (usual + sum(row) + often + never + legs + arms + skin + ones(door) + sum(ones(many)) + mood)
+    think with 20 units about energy, grass, load, 1 says turn, tone[7]
+    speed = 0.3 * direction(way + 0.001 * tanh(turn) + 0.0001 * sum(tone))
+  divides when energy > 1
+    child.way = way + 0.25
+    energy -> grass at 0.05
+    load[1] -> grass at 0.01
+  dies when energy = 0

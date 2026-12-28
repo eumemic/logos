@@ -1,0 +1,20 @@
+# World 2. A net, and words that float.
+world
+  room = 2
+place
+  has light      fades 1%, spreads 24%
+  has soup[word] fades 1%, spreads 50%
+  -> light       at 0.03
+cell
+  has energy
+  inherits door word
+  inherits key_ word
+  each step
+    think with 6 units about soup[door], soup[key_], besides(soup, door), light, energy, 1 says turn, eats, makes
+    light -> energy + 1 soup[door] at 0.2 * sigmoid(eats) * light
+    soup[key_] -> energy at 0.3 * sigmoid(makes) * soup[key_]
+    energy -> soup[xor(door, bit(3))] at 0.02
+    speed = 0.4 * direction(turn)
+  divides when energy > 0.9
+    energy -> soup[key_] at 0.1
+  dies when energy = 0

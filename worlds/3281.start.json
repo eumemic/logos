@@ -1,0 +1,10 @@
+{
+  "side": 512,
+  "cells": 20000,
+  "place": {
+    "grass": 1
+  },
+  "cell": {
+    "energy": 0.6
+  }
+}

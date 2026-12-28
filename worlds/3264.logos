@@ -1,0 +1,58 @@
+# World 3264. Cells that digest, step by step, under a lamp.
+#
+# A molecule is a word of 16 bits. A bit that is set holds energy, and the later it is taken off, the more. Light is the word with all bits set; a lamp in the middle brings it everywhere, less of it the farther away.
+# A cell has up to 16 enzymes. Each fits one word and takes one bit off it: the cell gets the energy of that bit, and the rest floats on. A cell uses only one of its enzymes, for life: the one with the most to do where it is born.
+# What living costs turns to heat. Each bit comes off best at its own heat, and cells go to where it is right for their work. All molecules that a cell has no enzyme for harm it. Nothing here knows about bodies.
+
+all = 0xffff
+ease(bit_, heat_) = exp(-((heat_ - 8 - 4 * bit_) / 4)^2)      # how well the bit at this place comes off
+
+world
+  room = 1.5
+  mutation = 0.3%
+
+place
+  has soup[word]  fades 0.05%, spreads 50%, worth 63 * ones(word) - 2 * ones(word)^2
+  has light       fades 0.05%, spreads 50%, worth 496      # the word with all bits
+  has heat        fades 0.3%, spreads 5%
+  -> light        at min(0.0015 / (1 + (x^2 + y^2) / 160^2), 1 - light)
+
+cell
+  has energy
+  inherits takes[16] word  # for each enzyme the bit that it takes off,
+  inherits fits[16] word  # and the word that it fits, without this bit
+  remembers job
+
+  off = takes[job]
+  food = fits[job] | off
+  rest_ = without(food, off)
+  best_heat = 8 + 4 * lowest(off)
+
+  each step
+    works = off != 0
+    well = if works then ease(lowest(off), heat) else 0
+    light -> 1 soup[rest_] + energy        at if food = all then well * light else 0
+    soup[food] -> 1 soup[rest_] + energy   at well * soup[food]
+    energy -> heat                         at 0.038 * (1 + 4 * besides(soup, fits | takes))
+    way = if works then (if best_heat > smooth(heat) then 0.25 else -0.25) else 0
+    speed = way * toward(heat) + 0.25 * jitter()
+
+  divides when energy >= 3
+    # Now and then an enzyme fits another word, takes another bit, becomes a copy of another one that takes another bit, or gets lost.
+    away = 0.3 * jitter()
+    some = random(16) < mutation
+    how = floor(28 * random(16))
+    other_ = floor(16 * random(16))
+    fits_ = if how >= 20 then fits[other_] else fits
+    takes_ = if how >= 20 then takes[other_] else takes
+    lost = how >= 24 or takes_ = 0
+    child.fits  = if some then (if lost then 0 else if how >= 16 then fits_ else xor(fits, bit(how))) else fits
+    child.takes = if some then (if lost then 0 else if how >= 16 then bit(16 * random(16)) else takes) else takes
+    foods = child.fits | child.takes
+    there = if foods = all then light(away) else soup(away)[foods]
+    child.job = best(if child.takes = 0 then 0 else there * (65 - 4 * ones(foods)) * ease(lowest(child.takes), heat(away)), job)
+  dies when energy = 0
+
+show
+  cells by lowest(off) / 15
+  places by heat, light

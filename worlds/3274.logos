@@ -1,0 +1,48 @@
+# World 3274. Every cell has a door, and germs that fit it come in and live on the cell until it bursts.
+#
+# Grass grows in the light. The door is a word of 16 bits; the nearer it is to the word of the grass, the better the grass goes in. Germs are words, too. One that is the same as the door of a cell comes in and grows at the cost of the cell;
+# when nothing is left the cell bursts and lets all of them out, now and then with one bit changed. At first there are none, but very rarely a cell that starves falls apart into some that fit its own door. The best door is good only until too many have it.
+
+knob bright = 0.008 from 0.002 to 0.03
+knob upkeep = 0.01  from 0.003 to 0.05
+knob eat    = 10%   from 1% to 50%
+knob worse  = 10%   from 0% to 20%          # how much worse a cell eats for each bit of its door that is wrong for grass
+knob grow   = 6%    from 1% to 30%          # how much the germs in a cell grow in a step
+knob slip   = 5%    from 0% to 50%          # how often the germs of a cell that bursts have another bit
+knob begin  = 1e-4  from 0 to 0.1           # how often a cell that starves falls apart into germs
+
+grass_word = 0b0101010101010101
+
+world
+  room = 1.5
+  mutation = 1%
+
+place
+  has grass        spreads 8%
+  has germs[word]  fades 0.5%, spreads 50%
+  -> grass         at bright * (1 - grass)
+
+cell
+  has energy
+  has ill                                   # how many germs are in it
+  has body  # what is left of it when it has starved
+  inherits door word
+
+  each step
+    grass -> energy     at eat * max(1 - worse * ones(xor(door, grass_word)), 0) * grass
+    germs[door] -> ill  at 50% * germs[door]
+    energy -> ill       at grow * ill
+    energy -> nothing   at upkeep
+    speed = 0.05 * jitter()
+
+  divides when energy > 1
+    energy -> child.body  at 0.02
+    away = 0.6 * direction(random())
+  dies when energy = 0
+    ill -> germs[if chance(slip) then xor(door, bit(16 * random())) else door]
+    if ill < 0.01 and chance(begin)
+      body -> germs[door]
+
+show
+  cells by xor(door, grass_word), ill
+  places by grass

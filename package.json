@@ -1,0 +1,28 @@
+{
+  "name": "logos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A language for worlds of artificial life, and the program that runs them on graphics cards",
+  "exports": {
+    ".": "./dist/index.js",
+    "./node": "./dist/node.js"
+  },
+  "bin": {
+    "logos": "./bin/logos.js"
+  },
+  "dependencies": {
+    "webgpu": "0.6.2"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "tsc",
+    "format": "prettier --write src test bin"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@webgpu/types": "0.1.74",
+    "@types/node": "26.6.12",
+    "prettier": "3.10.3"
+  }
+}

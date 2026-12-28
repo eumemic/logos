@@ -1,0 +1,48 @@
+# World 3266. Shells of 16 kinds that lie about until somebody comes who can open them.
+#
+# Food grows in the light. Besides it everybody needs lime, and there is only so much of it. At first it is all chalk, which everybody can open. A cell makes its shell of a kind of lime that it has inherited; bit by bit the shell crumbles, and stays on the ground.
+# It can open this kind and one more. Any other is in the way: living among it costs much more, and it takes long to grind it down to chalk. So whoever builds of a new kind, but can still open the old one, can drive the others out.
+
+knob bright  = 0.01 from 0.002 to 0.05      # how much food grows on a square in a step
+knob upkeep  = 0.01 from 0.002 to 0.1
+knob wear    = 1%   from 0.1% to 10%        # the share of its shell that a cell loses in a step
+knob strange = 12   from 0 to 50            # how much dearer life is on a square with so much lime that one can't open
+knob grind   = 2%   from 0% to 25%          # the share of such lime that a cell grinds to chalk in a step
+
+kind = 0..15                                 # 0 is chalk
+
+world
+  room = 2
+  mutation = 0.1%
+
+place
+  has food      fades 0.5%, spreads 40%
+  has lime[16]  kept
+  -> food       at bright
+
+cell
+  has energy
+  has shell   kept
+  inherits builds, opens  whole within 0 to 15                  # what it makes its shell of, and what else it can open
+  usable = kind == 0 or kind == builds or kind == opens
+
+  each step
+    lime -> shell          at if usable and shell < 1.2 then 0.25 * lime else 0
+    lime -> lime[0]        at if usable then 0 else grind * lime
+    shell -> lime[builds]  at wear * shell
+    food -> energy         at min(0.25 * food, min(0.05, 2 - energy))
+    energy -> nothing      at upkeep * (1 + strange * sum(if usable then 0 else lime))
+    speed = 0.04 * jitter()
+
+  divides when energy > 1 and shell > 1
+    # Now and then a daughter can open another second kind, by chance, or makes her shell of the second kind and opens the first
+    turns = chance(mutation)
+    child.builds = if turns then opens else builds
+    child.opens = if turns then builds else if chance(mutation) then 16 * random() else opens
+    away = 0.9 * direction(random())
+  dies when energy = 0 or shell < 0.2
+    shell -> lime[builds]
+
+show
+  cells by builds
+  places by lime

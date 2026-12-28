@@ -1,0 +1,20 @@
+# World 9106. Now and then something falls on a square, by chance. How is it spread when the first cells come?
+
+world
+  room = 2
+
+place
+  has dust  kept
+  -> dust   at if random() < 1% then 1 else 0
+
+cell
+  has energy  kept
+  each step
+    speed = 0.1 * jitter()
+  divides when energy > 2
+  dies when energy = 0
+    energy -> dust
+
+show
+  cells by kin
+  places by dust

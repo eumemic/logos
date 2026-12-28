@@ -1,0 +1,43 @@
+# World 3273. The kind of a cell is a place on a circle, and everybody lives off those who are a third of the circle ahead.
+#
+# Grass grows in the light. Where cells meet on a square, each tears something out of the others: most out of those whose kind lies a third of the circle ahead of its own, nearly nothing out of its like.
+# Cells smell which kinds are near. A full one swims to its like, a hungry one to its prey. So the hunter of one is the prey of another, and the best place is always a little behind the many.
+
+knob bright = 0.02 from 0.002 to 0.05
+knob upkeep = 0.01 from 0.003 to 0.05
+knob eats   = 10%  from 1% to 50%
+knob grip   = 60%  from 0% to 100%          # which part of itself a cell can lose in a step
+knob good   = 70%  from 0% to 100%          # which part of that becomes flesh of the hunter
+knob swim   = 0.2  from 0 to 1
+
+sides = (0..3) / 4                          # the circle, seen from four sides
+
+world
+  room = 2
+  mutation = 5% by 0.1
+
+place
+  has grass     spreads 24%
+  has smell[4]  worth 0, fades 15%, spreads 160%
+  -> grass      at bright * (1 - grass)
+
+cell
+  has energy
+  inherits kind angle
+
+  each step
+    grass -> energy                          at eats * grass
+    other.energy -> good energy + (1 - good) grass
+        at grip * energy * fit(kind + 1/3, other.kind)^2 * other.energy
+    energy -> nothing                        at upkeep
+    -> smell                                 at energy * max(cos(2 * pi * (kind - sides)), 0)
+    wanted = kind + (1 - min(energy, 1)) / 3       # from its own kind (full) to that of its prey (hungry)
+    speed = 0.05 * jitter() + swim * tanh(5 * slope(sum(cos(2 * pi * (wanted - sides)) * smell), 1.5))
+
+  divides when energy > 1
+    away = 0.7 * direction(random())
+  dies when energy = 0
+
+show
+  cells by kind
+  places by grass

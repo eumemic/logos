@@ -1,0 +1,360 @@
+// The functions and values that every world may use. `like`: how one writes it, `says`: what it is; the guide and the messages take their words from here.
+import { bounds } from "./pairs.js";
+import {
+  add,
+  best,
+  calc,
+  clamp,
+  div,
+  dot,
+  each,
+  length,
+  min,
+  max,
+  mix,
+  most,
+  mul,
+  node,
+  num,
+  Num,
+  ones,
+  shifted,
+  softmax,
+  sub,
+  sum,
+  turned,
+  unit,
+  where,
+  whole,
+  XY,
+} from "./graph.ts";
+
+export const TURN = 2 * Math.PI;
+/** What functions of other languages are called here, or what to write instead. */
+export const ELSEWHERE = {
+  normalize: "unit",
+  normalized: "unit",
+  norm: "length",
+  magnitude: "length",
+  len: "length",
+  hypot: "length",
+  rand: "random",
+  uniform: "random",
+  randn: "bell",
+  gauss: "bell",
+  gaussian: "bell",
+  normal: "bell",
+  lerp: "mix",
+  clip: "clamp",
+  grad: "slope",
+  gradient: "slope",
+  int: "floor",
+  trunc: "floor",
+  argmax: "best",
+  atan2: "angle",
+  rotate: "turned",
+  rotated: "turned",
+  normalize_row: "share",
+  mean: "The mean of a row is its sum divided by how many it has: sum(food) / 4. The mean of all others: sum(other.energy) / max(others, 1).",
+  average:
+    "The mean of a row is its sum divided by how many it has: sum(food) / 4. The mean of all others: sum(other.energy) / max(others, 1).",
+  pow: "Powers are written with ^: x^2",
+  square: "Powers are written with ^: x^2",
+  any: "count(row > 0) > 0",
+  all: "count(row > 0) = 4, if the row has 4 numbers",
+  ceil: "-floor(-x)",
+  fract: "x - floor(x)",
+  relu: "max(x, 0)",
+  step: "if x > 0 then 1 else 0",
+  heaviside: "if x > 0 then 1 else 0",
+  distance: "length(v - w)",
+  neighbors: "`others` says how many other cells are on the square.",
+  neighbours: "`others` says how many other cells are on the square.",
+};
+/** e to the power of x, but never so large that the graphics card loses it. */
+const exp = (x) => calc("exp", bounds(x)[1] <= 60 ? x : min(x, 60)),
+  exp2 = (x) => calc("exp2", bounds(x)[1] <= 90 ? x : min(x, 90));
+/** x to the power of y. Small whole powers are multiplied out. */
+export function power(x, y) {
+  const n = y.constant ? Number(y.data) : null;
+  if (n === 0) return num(1);
+  if (Number.isInteger(n) && Math.abs(n) <= 8) {
+    let out = x;
+    for (let k = 1; k < Math.abs(n); k++) out = calc("*", out, x);
+    return n < 0 ? calc("/", 1, out) : out;
+  }
+  if (n === 0.5) return calc("sqrt", x);
+  return x.constant && Number(x.data) === 2 ? exp2(y) : exp(calc("*", y, calc("log", x)));
+}
+const one = (op) => ({ args: [1, 1], f: ([x]) => calc(op, x) }),
+  angleOf = (v) => {
+    const a = div(calc("atan2", v.y, v.x), TURN);
+    return where(calc("<", a, 0), add(a, 1), a);
+  };
+const many = (op, name) => ({
+  args: [1, 9],
+  pairs: true,
+  f: (v, c) => {
+    if (v.length > 1) return v.reduce((a, b) => op(a, b));
+    if (!(v[0] instanceof Num) || v[0].shape === 1) c.fail(`${name}() compares two numbers or more, or the numbers of a row.`);
+    return name === "max" ? most(v[0]) : mul(-1, most(mul(-1, v[0])));
+  },
+});
+const isRow = (v, c, f) => (v instanceof Num && v.shape > 1 ? v : c.fail(`${f}() is for rows, and this is ${c.kind(v)}.`));
+
+/** args: how many at least and at most. pairs: it also takes directions. f(values, c): c.fail(text, hint), c.kind(value), c.luck(n) a new random number, c.flow for things that lie at places. */
+export const functions = {
+  min: { ...many(min, "min"), like: "min(a, b, ...)", says: "the smallest; of a single row its smallest number" },
+  max: { ...many(max, "max"), like: "max(a, b, ...)", says: "the largest; of a single row its largest number" },
+  clamp: {
+    args: [3, 3],
+    f: ([x, a, b]) => clamp(x, a, b),
+    like: "clamp(x, low, high)",
+    says: "x, but not below low and not above high",
+  },
+  mix: {
+    args: [3, 3],
+    pairs: true,
+    f: ([a, b, t]) => mix(a, b, t),
+    like: "mix(a, b, t)",
+    says: "a if t is 0, b if t is 1, and in between; numbers or directions",
+  },
+  abs: { ...one("abs"), like: "abs(x)", says: "x without its sign" },
+  sqrt: { ...one("sqrt"), like: "sqrt(x)", says: "the square root, 0 for x below 0" },
+  exp: { args: [1, 1], f: ([x]) => exp(x), like: "exp(x)", says: "e to the power of x" },
+  log: { ...one("log"), like: "log(x)", says: "the natural logarithm" },
+  sin: { ...one("sin"), like: "sin(x)", says: "x in radians" },
+  cos: { ...one("cos"), like: "cos(x)", says: "x in radians" },
+  tanh: {
+    args: [1, 1],
+    pairs: true,
+    f: ([x]) => {
+      if (!(x instanceof XY)) return calc("tanh", x);
+      const n = length(x);
+      return mul(x, div(calc("tanh", n), max(n, 1e-9)));
+    },
+    like: "tanh(x)",
+    says: "from -1 to 1, for any x; of a direction: the same direction, never longer than 1",
+  },
+  sigmoid: { ...one("sigmoid"), like: "sigmoid(x)", says: "from 0 to 1, for any x; 0.5 at 0" },
+  floor: { ...one("floor"), like: "floor(x)", says: "the next whole number below" },
+  round: { args: [1, 1], f: ([x]) => calc("floor", add(x, 0.5)), like: "round(x)", says: "the nearest whole number" },
+  mod: {
+    args: [2, 2],
+    f: ([a, b]) => sub(a, mul(b, calc("floor", div(a, b)))),
+    like: "mod(a, b)",
+    says: "what is left when a is divided by b",
+  },
+  sign: {
+    args: [1, 1],
+    f: ([x]) => where(calc(">", x, 0), 1, where(calc("<", x, 0), -1, 0)),
+    like: "sign(x)",
+    says: "1, -1 or 0",
+  },
+  sum: {
+    args: [1, 1],
+    pairs: true,
+    f: ([v], c) => (v instanceof XY ? sum(v) : sum(isRow(v, c, "sum"))),
+    like: "sum(row)",
+    says: "all numbers of a row together; sum(other.energy): of all other cells on the square",
+  },
+  count: {
+    args: [1, 1],
+    f: ([v], c) => sum(isRow(v, c, "count")),
+    like: "count(taste > 0)",
+    says: "for how many of a row it is true",
+  },
+  best: {
+    args: [1, 2],
+    f: ([v, other], c) => node("real", [best(isRow(v, c, "best"), other ?? 0)]),
+    like: "best(row)",
+    says: "the place of the largest number in a row; best(row, 5): 5 if none is above 0 (without that, 0)",
+  },
+  share: {
+    args: [1, 1],
+    f: ([v], c) => {
+      isRow(v, c, "share");
+      return div(v, max(sum(v), 1e-9));
+    },
+    like: "share(row)",
+    says: "each number as a share of all together",
+  },
+  softmax: {
+    args: [1, 1],
+    f: ([v], c) => softmax(isRow(v, c, "softmax")),
+    like: "softmax(row)",
+    says: "shares that are 1 together, the larger the larger a number is",
+  },
+  length: {
+    args: [1, 1],
+    pairs: true,
+    f: ([v], c) => (v instanceof XY ? length(v) : c.fail(`length() is for directions, and this is ${c.kind(v)}.`)),
+    like: "length(v)",
+    says: "how long a direction is",
+  },
+  limit: {
+    args: [2, 2],
+    pairs: true,
+    f: ([v, m], c) =>
+      v instanceof XY
+        ? mul(v, min(1, div(m, max(length(v), 1e-9))))
+        : c.fail(`limit() is for directions, and this is ${c.kind(v)}.`, "For numbers there is clamp(x, low, high)."),
+    like: "limit(v, most)",
+    says: "the same direction, but not longer than most",
+  },
+  unit: {
+    args: [1, 1],
+    pairs: true,
+    f: ([v], c) => (v instanceof XY ? unit(v) : c.fail(`unit() is for directions, and this is ${c.kind(v)}.`)),
+    like: "unit(v)",
+    says: "the same direction with the length 1 (or none, if it has none)",
+  },
+  dot: {
+    args: [2, 2],
+    pairs: true,
+    f: ([a, b], c) => (a instanceof XY && b instanceof XY ? dot(a, b) : c.fail("dot() is for two directions.")),
+    like: "dot(v, w)",
+    says: "how far one goes along the other; dot(v, v) is the length squared",
+  },
+  cross: {
+    args: [2, 2],
+    pairs: true,
+    f: ([a, b], c) =>
+      a instanceof XY && b instanceof XY ? sub(mul(a.x, b.y), mul(a.y, b.x)) : c.fail("cross() is for two directions."),
+    like: "cross(v, w)",
+    says: "above 0 if w lies to the one side of v, below if to the other",
+  },
+  direction: {
+    args: [1, 1],
+    f: ([a]) => turned(mul(TURN, a)),
+    like: "direction(angle)",
+    says: "of length 1; angles go from 0 to 1 for a full turn",
+  },
+  angle: {
+    args: [1, 1],
+    pairs: true,
+    f: ([v], c) => (v instanceof XY ? angleOf(v) : c.fail("angle() is for directions.")),
+    like: "angle(v)",
+    says: "the angle of a direction, from 0 to 1",
+  },
+  turned: {
+    args: [2, 2],
+    pairs: true,
+    f: ([v, a], c) => {
+      if (!(v instanceof XY)) c.fail("turned() is for directions: turned(speed, 0.25)");
+      const t = turned(mul(TURN, a));
+      return new XY(sub(mul(v.x, t.x), mul(v.y, t.y)), add(mul(v.x, t.y), mul(v.y, t.x)));
+    },
+    like: "turned(v, angle)",
+    says: "a direction, turned by an angle (0.25: a quarter)",
+  },
+  slope: {
+    args: [1, 2],
+    lies: true,
+    like: "slope(grass)",
+    says: "the direction in which there is more of it, the longer the steeper; for anything that depends on places. slope(grass, 3) compares places 3 squares away",
+  },
+  toward: { args: [1, 2], lies: true, like: "toward(grass)", says: "the same with the length 1" },
+  smooth: {
+    args: [1, 1],
+    lies: true,
+    like: "smooth(grass)",
+    says: "what lies at places, worked out from the four nearest squares instead of only one; slope and toward do that by themselves",
+  },
+  random: {
+    args: [0, 1],
+    f: ([n], c) => {
+      if (!n) return c.luck(1);
+      if (!n.constant || !(n.data >= 2 && n.data <= 128))
+        c.fail("random(4) is a row of 4 numbers: the number has to be known, from 2 to 128.");
+      return c.luck(n.data);
+    },
+    like: "random()",
+    says: "a number from 0 to 1, each time another one; random(4): a row of 4",
+  },
+  chance: { args: [1, 1], f: ([p], c) => calc("<", c.luck(p.shape), p), like: "chance(10%)", says: "true in so many cases" },
+  bell: {
+    args: [0, 0],
+    f: (_, c) => mul(calc("sqrt", mul(-2, calc("log", sub(1, c.luck(1))))), calc("cos", mul(TURN, c.luck(1)))),
+    like: "bell()",
+    says: "a random number around 0, mostly between -1 and 1 (normally distributed)",
+  },
+  jitter: {
+    args: [0, 0],
+    f: (_, c) => {
+      const r = calc("sqrt", mul(-2, calc("log", sub(1, c.luck(1))))),
+        a = mul(TURN, c.luck(1));
+      return new XY(mul(r, calc("cos", a)), mul(r, calc("sin", a)));
+    },
+    like: "jitter()",
+    says: "a random direction, mostly shorter than 2",
+  },
+  fit: {
+    args: [2, 2],
+    f: ([a, b]) => add(0.5, mul(0.5, calc("cos", mul(TURN, sub(a, b))))),
+    like: "fit(a, b)",
+    says: "how well two angles fit: 1 if they are the same, 0 if they are opposite",
+  },
+  whole: {
+    args: [1, 1],
+    f: ([x]) => whole(x),
+    like: "whole(x)",
+    says: "x as a word of bits, what is behind the point is cut off",
+  },
+  ones: { args: [1, 1], f: ([w]) => node("real", [ones(w)]), like: "ones(word)", says: "how many of its bits are set" },
+  lowest: {
+    args: [1, 1],
+    f: ([w]) => node("real", [node("lowest", [whole(w)], null, "i")]),
+    like: "lowest(word)",
+    says: "the place of the lowest bit that is set (0 to 15; 32 if there is none)",
+  },
+  highest: {
+    args: [1, 1],
+    f: ([w]) => node("real", [node("highest", [whole(w)], null, "i")]),
+    like: "highest(word)",
+    says: "the place of the highest bit that is set (32 if there is none)",
+  },
+  bit: {
+    args: [1, 1],
+    f: ([k]) => node("bit", [whole(k)], null, "i"),
+    like: "bit(k)",
+    says: "the word in which only the bit at place k is set (0 to 15)",
+  },
+  xor: {
+    args: [2, 2],
+    f: ([a, b]) => calc("^", whole(a), whole(b)),
+    like: "xor(word, word)",
+    says: "the bits in which two words differ; xor(w, bit(k)) turns one over",
+  },
+  without: {
+    args: [2, 2],
+    f: ([a, b]) => calc("&", whole(a), calc("!", whole(b))),
+    like: "without(word, bits)",
+    says: "a word without these bits",
+  },
+  lost: {
+    args: [1, 1],
+    loses: true,
+    like: "lost(energy)",
+    says: "how much of it others have taken from the cell in this step",
+  },
+  besides: {
+    args: [2, 2],
+    soup: true,
+    like: "besides(soup, words)",
+    says: "how much there is of everything in a soup except these words",
+  },
+};
+export { each, shifted };
+/** What is there without being declared. */
+export const values = {
+  speed: "how a cell moves: a direction, squares a step (at most 8); it is kept until something else is said",
+  age: "how many steps a cell has lived",
+  others: "how many other cells are on the same square",
+  time: "how many steps the world has made",
+  side: "how many squares the world has along each side (half as many in the small version)",
+  x: "in `place`: how far right of the middle of the world, in squares",
+  y: "in `place`: how far below the middle, in squares",
+  pi: "3.14159",
+  mutation: "how often a gene changes when it is copied (0 in a run without mutations)",
+};

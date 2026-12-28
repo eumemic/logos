@@ -1,0 +1,33 @@
+# World 9104. A net, first cells that begin by chance, and the best of a row.
+
+world
+  room = 2
+
+place
+  has food[5]  fades 1%, spreads 10%
+  -> food at 0.01
+
+cell
+  has energy
+  has store
+  inherits taste[food]
+  remembers way
+  remembers mood[3]
+  remembers a, b[food], favourite
+  each step
+    favourite = best(b * food)
+    think with 8 units
+      about tanh(food), energy, way, mood, 1
+      says a, b[food]
+    food -> 0.8 energy at 20% * sigmoid(taste + b) * food
+    food[best(food)] -> store at 0.01 * food[best(food)]
+    store -> energy at 0.05 * store
+    way = way + 0.01 * tanh(a)
+    speed = 0.3 * direction(way)
+    energy -> nothing at 0.03
+  divides when energy > 1.5
+  dies when energy = 0
+
+show
+  cells by favourite
+  places by food[0]

@@ -1,0 +1,15 @@
+# World 3. The light of a single thing uses rows, so it can't be worked out for four squares at once.
+world
+  room = 2
+place
+  has b     fades 3%, spreads 40%
+  -> b   at 0.01 * sum(sigmoid((0..4) - 5 * b)) + 0.001 * best([1, 2, 3] * b)
+cell
+  has energy
+  each step
+    b -> energy at 0.2 * b
+    energy -> nothing at 0.01
+  divides when energy > 1
+    energy -> b at 0.1
+    away = direction(random())
+  dies when energy = 0

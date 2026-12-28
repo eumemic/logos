@@ -1,0 +1,23 @@
+{
+  "side": 512,
+  "cells": 400,
+  "rest": 200,
+  "place": {
+    "grass": 0.5
+  },
+  "cell": {
+    "energy": 0.6,
+    "teeth": {
+      "from": 0,
+      "to": 0.3
+    },
+    "thick": {
+      "from": 0,
+      "to": 0.5
+    },
+    "pace": {
+      "from": 0.1,
+      "to": 0.5
+    }
+  }
+}

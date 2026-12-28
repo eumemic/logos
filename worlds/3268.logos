@@ -1,0 +1,49 @@
+# World 3268. Plants that shed dry leaves, fires that run through them, and seeds that sleep in the ground until there is room again.
+#
+# Plants stand still and live on what grows in the light. Part of it becomes dry leaves, which last much longer than the plant. Now and then lightning strikes. Where it is hot enough dry leaves burn, and that heats the squares around:
+# a fire goes as far as there are enough of them, and kills every plant on its way. Every daughter is a seed at first. It sleeps, needs little, and sprouts where there is as much food as it has inherited to wait for.
+# The deeper it has fallen the more heat it bears: half as many seeds bear twice the heat. From these few the burnt land is settled anew.
+
+knob bright  = 0.01  from 0.001 to 0.05     # how much food grows on an empty square in a step
+knob upkeep  = 0.012 from 0.002 to 0.1      # what the fastest life costs in a step; the slowest costs half as much
+knob dry     = 30%   from 1% to 90%         # the share of its food that becomes dry leaves
+knob deep    = 0.2   from 0.01 to 1         # the share of all seeds that bear more than a heat of 1; a tenth of these bear 10, and so on
+knob strikes = 3e-7  from 0 to 1e-4         # how likely a plant is to be struck by lightning in a step
+
+world
+  room = 4
+  mutation = 5% by 0.2
+
+place
+  has food    spreads 16%
+  has leaves  fades 0.03%
+  has heat    worth 0, fades 15%, spreads 160%        # leaves catch fire at a heat of 1
+  -> food     at bright * (1 - food)
+
+cell
+  has energy
+  inherits haste  within 0 to 1           # how fast it lives: how much food it can take, and what living costs it
+  inherits waits  within 0 to 1       # a seed sprouts where there is more food than this
+  remembers seed flag
+  remembers depth
+
+  each step
+    seed = seed and food < waits
+    if heat > 1                             # where it is hot enough the dry leaves below it burn
+      leaves -> 10 heat      at 0.5 * leaves
+    if not seed
+      food -> energy + dry leaves   at min(0.25 * food, 0.02 + 0.1 * haste)
+      if chance(strikes)
+        -> heat              at 30
+    energy -> nothing        at upkeep * (if seed then 0.05 else 0.5 + 0.5 * haste)
+
+  divides when energy > 1
+    child.seed = yes
+    child.depth = deep / random()
+    away = 2.5 * random() * direction(random())
+  dies when energy = 0 or heat > (if seed then max(depth, 1) else 1)
+
+show
+  cells by kin, seed
+  places by food, leaves
+  glow by heat

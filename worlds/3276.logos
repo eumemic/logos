@@ -1,0 +1,39 @@
+# World 3276. Cells that poison each other, and live on what leaks out of the poisoned.
+#
+# Food grows in the light. There are eight poisons. A cell can make each of them, and can be proof against each of them; both cost energy. A poison makes all cells leak that aren't proof against it, also those who made it,
+# and what leaks out is food for whoever stands there. So it pays to poison as long as there are others who aren't proof, to be proof as long as there is poison, and to do without both where nobody poisons any more.
+
+knob bright = 0.012  from 0.002 to 0.05
+knob upkeep = 0.01   from 0.003 to 0.05
+knob eat    = 10%    from 1% to 50%
+knob make   = 0.0015 from 0 to 0.01         # what it costs to make a poison
+knob resist = 0.0008 from 0 to 0.01         # what it costs to be proof against one
+knob harm   = 4      from 0 to 10           # how fast a cell leaks, for each unit of poison
+
+world
+  room = 2
+  mutation = 2% by 2
+
+place
+  has food       spreads 40%
+  has poison[8]  worth 0, fades 5%, spreads 48%
+  -> food        at bright * (1 - food)
+
+cell
+  has energy
+  inherits makes[poison], proof[poison]       # above 0: yes
+
+  each step
+    food -> energy     at eat * food
+    energy -> food     at energy * (1 - exp(-harm * sum(if proof > 0 then 0 else poison)))
+    energy -> nothing  at upkeep + make * count(makes > 0) + resist * count(proof > 0)
+    -> poison          at if makes > 0 then 0.05 else 0
+    speed = 0.08 * jitter()
+
+  divides when energy > 1
+    away = 0.7 * direction(random())
+  dies when energy = 0
+
+show
+  cells by if makes > 0 then 1 else if proof > 0 then 0.3 else 0
+  places by poison, food

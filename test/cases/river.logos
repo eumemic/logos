@@ -1,0 +1,31 @@
+# World 9011. Rivers: rain falls on hills, runs down, and dries up slowly. Plants grow where it is wet.
+
+knob rain = 0.004 from 0 to 0.1
+knob dries = 1% from 0 to 10%
+
+world
+  room = 2
+
+place
+  hill = 2 * sin(2 * pi * x / 128) * cos(2 * pi * y / 64) + sin(2 * pi * (x + 2 * y) / 128)
+  has water  fades dries
+  level = hill + water
+  flow(x_, y_) = min(0.2 * max(level - level(x_, y_), 0), 0.24 * water)
+  -> water               at rain
+  water -> water(1, 0)   at flow(1, 0)
+  water -> water(-1, 0)  at flow(-1, 0)
+  water -> water(0, 1)   at flow(0, 1)
+  water -> water(0, -1)  at flow(0, -1)
+
+cell
+  has energy
+  each step
+    water -> energy    at min(5% * water, 0.03)
+    energy -> nothing  at 0.01
+    speed = 0.1 * jitter()
+  divides when energy > 1
+  dies when energy = 0
+
+show
+  cells by kin
+  places by water

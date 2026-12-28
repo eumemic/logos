@@ -1,0 +1,28 @@
+# World 1. Two nets, one with a gate for its senses and a gene for its size, one that only thinks now and then.
+world
+  room = 2
+  mutation = 5% by 0.3
+place
+  has food[5]  fades 1%, spreads 24%
+  has stone    fades 1%
+  -> food      at 0.03 * (0.9 + 0.01 * (0..4))
+cell
+  has energy
+  inherits taste[food]
+  inherits holds[19]
+  inherits size whole within 1 to 9
+  remembers way
+  remembers mood[3]
+  remembers calm
+  each step
+    think with size of 9 units
+      about slope(food), taste * food, energy, 1, 0.5 * speed through holds >= 0
+      says turn, tone[5], push
+    every 3 steps
+      think with 5 units about tone, sum(food), mood says mood[3], calm, extra[2]
+    food -> energy + 30% food.before at 0.2 * softmax(taste + tone) * food
+    way = way + 0.05 * tanh(turn) + 0.01 * tanh(calm) + 0.001 * extra[1]
+    energy -> stone at 0.02 + 0.001 * sigmoid(sum(mood))
+    speed = 0.4 * sigmoid(push) * direction(way)
+  divides when energy > 1.5
+  dies when energy = 0

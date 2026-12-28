@@ -1,0 +1,37 @@
+# World 1. Choosing from rows that were calculated, the largest, long rows, words, many sums and totals.
+world
+  room = 2
+place
+  has food[7]  fades 1%, spreads 24%
+  has stone    fades 1%
+  -> food      at 0.03 * (0.9 + 0.01 * (0..6))
+cell
+  has energy
+  has load[5]
+  inherits taste[food]
+  inherits door word
+  inherits doors[6] word
+  inherits long[40]
+  inherits class whole within 0 to 3
+  remembers way
+  remembers liked
+  each step
+    all = taste * food
+    liked = best(all, 5) + best(-1 * all) + all[floor(7 * random())] + (all.next)[floor(3 * random())]
+    keys = xor(doors, door)
+    odd = ones(keys[floor(6 * way)]) + lowest(door) + highest(doors[2]) + sum(ones(keys)) + (if (all > 0.1)[3] then 1 else 0)
+    food -> energy + 30% food.before at 0.2 * share(sigmoid(taste)) * food
+    stone(1, 0) -> load[2] at 0.05 * stone(1, 0)
+    load -> stone at 0.1 * load
+    think with 5 units about tanh(all), taste * long[0..6], long, energy, slope(food), odd / 50 says turn, tone[5], push
+    way = way + 0.05 * tanh(turn) + 0.001 * sum(long * long) + 0.01 * tone[floor(5 * random())]
+    other.energy -> energy at if other.class < class then 0.1 * other.energy else 0
+    energy -> nothing at 0.01 + 0.0001 * abs(liked) + 0.001 * others + 0.00001 * sum(other.class) * max(tone)
+    speed = 0.4 * sigmoid(push) * direction(way)
+  divides when energy > 1.5
+    child.way = way + 0.5
+    energy -> stone at 0.1
+  dies when energy = 0
+    load -> stone
+show
+  cells by door

@@ -1,0 +1,21 @@
+# World 1. Two foods trade places in all genes that have a number for each.
+world
+  room = 2
+  mutation = 0.0001% by 0.3
+  swap = 20%
+place
+  has food[5]  fades 1%, spreads 24%
+  has stone[3] fades 1%
+  -> food      at 0.06 * (0.9 + 0.01 * (0..4))
+cell
+  has energy
+  inherits taste[food]
+  inherits nose[food]
+  inherits other_[stone]
+  inherits one
+  each step
+    food -> energy at 0.4 * softmax(taste + nose) * food
+    energy -> nothing at 0.01 + 0.0001 * sum(other_ * stone)
+    speed = 0.4 * toward(sum(nose * food)) * sigmoid(one)
+  divides when energy > 1.2
+  dies when energy = 0

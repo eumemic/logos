@@ -1,0 +1,14 @@
+{
+  "side": 512,
+  "cells": 5000,
+  "place": {
+    "snow": 2
+  },
+  "cell": {
+    "energy": 0.6,
+    "pace": {
+      "from": 0,
+      "to": 2
+    }
+  }
+}

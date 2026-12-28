@@ -1,0 +1,330 @@
+// What a rule works out, as a graph. The rule of a world is gone through once, with stand-ins instead of numbers. What comes out is the calculation itself, and wgsl.js turns that into programs for graphics cards.
+//
+// A Num is a number that is only known while the world runs, or a row of them (`shape`: how many). `kind`: "f" a number, "i" a whole number of which one can use single bits, "b" true or false. `op` and `args` say how it comes about,
+// `data` what else belongs to it. The same calculation is always the same Num, so nothing is worked out twice, and two Nums can be compared with ===.
+
+/** "f": a number, "i": a whole number of which one can use single bits, "b": true or false. */
+export type NumKind = "f" | "i" | "b";
+/** Whatever can stand for a number. */
+export type Value = Num | number | boolean | number[];
+type Two = Value | XY;
+
+let made = new Map<string, Num>(),
+  things = new WeakMap<object, number>(),
+  count = 0;
+/** Forgets everything. To be called before each world. */
+export function afresh() {
+  made = new Map();
+}
+
+export class Num {
+  op: string;
+  args: Num[];
+  shape: number;
+  kind: NumKind;
+  // What it is depends on op: the value of a constant, a row of numbers, the water that is looked at ...
+  data: any;
+  id: number;
+  constructor(op: string, args: Num[], shape: number, kind: NumKind, data: any, id: number) {
+    this.op = op;
+    this.args = args;
+    this.shape = shape;
+    this.kind = kind;
+    this.data = data;
+    this.id = id;
+  }
+  get constant(): boolean {
+    return this.op === "const";
+  }
+}
+const keyOf = (d: any): string =>
+  d === null || typeof d !== "object"
+    ? typeof d + String(d)
+    : Array.isArray(d)
+      ? `[${d.map(keyOf)}]`
+      : `#${things.get(d) ?? (things.set(d, ++count), count)}`;
+/** The Num with these properties. If no shape is given, it is that of the arguments. */
+export function node(op: string, args: Num[] = [], shape: number | null = null, kind: NumKind = "f", data: any = null): Num {
+  const key = `${op} ${args.map((a) => a.id)} ${keyOf(data)} ${kind} ${shape}`,
+    old = made.get(key);
+  if (old) return old;
+  if (shape === null) {
+    const wide = new Set(args.map((a) => a.shape).filter((s) => s !== 1));
+    if (wide.size > 1) throw new Error(`These rows have different lengths: ${[...wide].sort((a, b) => a - b).join(" and ")}`);
+    shape = wide.size ? [...wide][0] : 1;
+  }
+  const n = new Num(op, args, shape, kind, data, made.size);
+  made.set(key, n);
+  return n;
+}
+
+/** Whatever it is as a Num: numbers, true and false, arrays of numbers. */
+export function num(v: Value): Num {
+  if (v instanceof Num) return v;
+  if (typeof v === "boolean") return node("const", [], null, "b", v);
+  if (typeof v === "number") return node("const", [], null, "f", v);
+  if (Array.isArray(v)) return node("table", [], v.length, "f", v.map(Number));
+  throw new Error(`${v} is not a number.`);
+}
+/** A whole number: what is behind the point is cut off. */
+export function whole(v: Value): Num {
+  v = num(v);
+  return v.kind === "i"
+    ? v
+    : v.constant
+      ? node("const", [], null, "i", Math.trunc(Number(v.data)))
+      : node("whole", [v], null, "i");
+}
+export function real(v: Value): Num {
+  v = num(v);
+  return v.kind !== "i" ? v : v.constant ? num(Number(v.data)) : node("real", [v]);
+}
+
+/** How many bits of a whole number are set. */
+export const ones = (v: Value): Num => node("ones", [whole(v)], null, "i");
+
+const FOLD: Record<string, (...x: any[]) => number | boolean> = {
+  "+": (a, b) => a + b,
+  "-": (a, b) => a - b,
+  "*": (a, b) => a * b,
+  "/": (a, b) => (b ? a / b : a > 0 ? 1e30 : -1e30),
+  min: Math.min,
+  max: Math.max,
+  abs: Math.abs,
+  exp: Math.exp,
+  exp2: (a) => 2 ** a,
+  sqrt: (a) => Math.sqrt(Math.max(a, 0)),
+  log: (a) => Math.log(Math.max(a, 1e-30)),
+  cos: Math.cos,
+  sin: Math.sin,
+  tanh: Math.tanh,
+  sigmoid: (a) => 1 / (1 + Math.exp(-a)),
+  "<": (a, b) => a < b,
+  "<=": (a, b) => a <= b,
+  ">": (a, b) => a > b,
+  ">=": (a, b) => a >= b,
+  "==": (a, b) => a === b,
+  "!=": (a, b) => a !== b,
+  "&": (a, b) => a && b,
+  "|": (a, b) => a || b,
+  "!": (a) => !a,
+};
+const COMPARE = ["<", "<=", ">", ">=", "==", "!="],
+  WHOLE = ["+", "-", "*", "&", "|", "^", "!", "min", "max", ...COMPARE];
+/** The kind of what comes out of an operation on numbers. */
+const kindOf = (op: string): NumKind =>
+  COMPARE.includes(op) || op === "&" || op === "|" || op === "!" ? "b" : op === "^" ? "i" : "f";
+/** One calculation: + - * / min max abs exp exp2 sqrt log cos sin tanh sigmoid floor atan2, comparisons, and & | ! for true and false or for bits. What is known already is worked out at once. */
+export function calc(op: string, ...args: Value[]): Num {
+  let a = args.map(num);
+  if (a.some((x) => x.kind === "i")) {
+    // whole numbers stay whole among themselves and with constants
+    if (
+      WHOLE.includes(op) &&
+      a.every((x) => x.kind === "i" || (x.constant && x.kind === "f" && x.data === Math.trunc(x.data) && x.data >= 0))
+    )
+      return node(op, a.map(whole), null, COMPARE.includes(op) ? "b" : "i");
+    a = a.map(real);
+  }
+  if (FOLD[op] && a.every((x) => x.constant)) return num(FOLD[op](...a.map((x) => x.data)));
+  const is = (x: Num, v: number) => x.constant && Number(x.data) === v;
+  if (op === "*" && (is(a[0], 0) || is(a[1], 0))) return num(0);
+  if ((op === "*" && is(a[0], 1)) || (op === "+" && is(a[0], 0))) return a[1];
+  if (((op === "*" || op === "/") && is(a[1], 1)) || ((op === "+" || op === "-") && is(a[1], 0))) return a[0];
+  return node(op, a, null, kindOf(op));
+}
+
+/** Two numbers that belong together, or two rows of them: a direction, a speed, a distance. */
+export class XY {
+  x: Num;
+  y: Num;
+  constructor(x: Value, y: Value) {
+    this.x = num(x);
+    this.y = num(y);
+  }
+}
+/** The same operation for x and y. */
+const both = (op: string, a: Two, b?: Two): XY => {
+  const p = a instanceof XY ? a : new XY(a, a),
+    q = b === undefined ? undefined : b instanceof XY ? b : new XY(b, b);
+  return q ? new XY(calc(op, p.x, q.x), calc(op, p.y, q.y)) : new XY(calc(op, p.x), calc(op, p.y));
+};
+/** An operation on numbers or on pairs of them. */
+export function does(op: string, a: Value, b?: Value): Num;
+export function does(op: string, a: XY, b?: Two): XY;
+export function does(op: string, a: Two, b: XY): XY;
+export function does(op: string, a: Two, b?: Two): Num | XY;
+export function does(op: string, a: Two, b?: Two): Num | XY {
+  return a instanceof XY || b instanceof XY ? both(op, a, b) : b === undefined ? calc(op, a) : calc(op, a, b);
+}
+interface Does {
+  (a: Value, b: Value): Num;
+  (a: XY, b: Two): XY;
+  (a: Two, b: XY): XY;
+  (a: Two, b: Two): Num | XY;
+}
+const doing = (op: string): Does => ((a: Two, b: Two) => does(op, a, b)) as Does;
+export const add = doing("+"),
+  sub = doing("-"),
+  mul = doing("*"),
+  div = doing("/"),
+  min = doing("min"),
+  max = doing("max");
+export const clamp = (v: Value, low: Value, high: Value): Num => min(max(v, low), high);
+export function mix(a: Value, b: Value, t: Value): Num;
+export function mix(a: Two, b: Two, t: Value): Num | XY;
+export function mix(a: Two, b: Two, t: Value): Num | XY {
+  return add(a, mul(sub(b, a), t));
+}
+/** a wherever `yes` holds, b elsewhere. */
+export function where(yes: Value, a: Value, b: Value): Num;
+export function where(yes: Value, a: Two, b: Two): Num | XY;
+export function where(yes: Value, a: Two, b: Two): Num | XY {
+  if (a instanceof XY || b instanceof XY) {
+    const [p, q] = [a, b].map((v) => (v instanceof XY ? v : new XY(v, v)));
+    return new XY(where(yes, p.x, q.x), where(yes, p.y, q.y));
+  }
+  const c = num(yes);
+  let [x, y] = [num(a), num(b)];
+  if (x.kind === "i" || y.kind === "i")
+    [x, y] = [x, y].every((v) => v.kind === "i" || v.constant) ? [whole(x), whole(y)] : [real(x), real(y)];
+  if (c.constant) return c.data ? x : y;
+  return x === y ? x : node("where", [c, x, y], null, x.kind);
+}
+export const dot = (a: XY, b: XY): Num => add(mul(a.x, b.x), mul(a.y, b.y)),
+  length = (v: XY): Num => calc("sqrt", dot(v, v));
+/** The direction of v, or nothing if it is shorter than `least`. */
+export const unit = (v: XY, least = 1e-6): XY => {
+  const n = length(v);
+  return where(calc(">", n, least), div(v, max(n, least)), 0) as XY;
+};
+/** The direction of an angle, in radians. */
+export const turned = (angle: Value): XY => new XY(calc("cos", angle), calc("sin", angle));
+
+/** The numbers 0, 1, 2 ... n - 1, as a row. */
+export const each = (n: number): Num => node("index", [], n);
+/** All numbers of a row together. */
+export function sum(row: Value): Num;
+export function sum(row: Two): Num | XY;
+export function sum(row: Two): Num | XY {
+  return row instanceof XY ? new XY(sum(row.x), sum(row.y)) : node("sum", [num(row)], 1);
+}
+/** The largest number of a row. */
+export const most = (row: Value): Num => node("most", [num(row)], 1);
+/** The place of the largest number in a row, or `otherwise` if none of them is more than nothing. */
+export const best = (row: Value, otherwise: Value): Num => node("which", [real(row), whole(otherwise)], 1, "i");
+/** The same row `by` places further (1: each gets the number of the one before it; -1: of the one after it), with `edge` where there is none. */
+export const shifted = (row: Value, by: number, edge: Value = 0): Num =>
+  node("shift", [num(row), num(edge)], num(row).shape, "f", -by);
+/** Shares that are the larger the larger a number is, and 1 together. */
+export function softmax(row: Value): Num {
+  const top = node("most", [num(row)], 1),
+    e = calc("exp", sub(row, top));
+  return div(e, max(sum(e), 1e-30));
+}
+// --- what a world is made of. wgsl.js says at its top how these are put together.
+const row = (v: number | number[], n: number): number[] => (Array.isArray(v) ? v.map(Number) : Array(n).fill(Number(v)));
+/** Amounts that every square has: `n` of them. `fade` of each is gone after a step, `spread` goes over to the squares around, `rounds` times a step. `light(there, x, y)`: how much there is after what comes from outside, given what is there
+ *  and how far the square is from the middle of the world. `kept`: which of them are never made nor lost: what is given of these is rounded by chance. */
+export class Water {
+  name: string;
+  n: number;
+  fade: number[];
+  spread: number[];
+  rounds: number;
+  light: ((there: Num, x?: Num, y?: Num) => Num) | null;
+  kept: number[];
+  constructor(o: { name: string; n?: number; fade?: number | number[]; spread?: number | number[]; kept?: number[] }) {
+    this.name = o.name;
+    this.n = o.n ?? 1;
+    this.fade = row(o.fade ?? 0, this.n);
+    this.spread = row(o.spread ?? 0, this.n);
+    this.rounds = 1;
+    this.light = null;
+    this.kept = [...(o.kept ?? [])];
+  }
+}
+/** Very many possible amounts: each is a word of 16 bits, and on a square there is room for `places` different ones. */
+export class Soup {
+  name: string;
+  places: number;
+  fade: number;
+  stir: number;
+  constructor(o: { name: string; places?: number; fade?: number; stir?: number }) {
+    this.name = o.name;
+    this.places = o.places ?? 15;
+    this.fade = o.fade ?? 0;
+    this.stir = o.stir ?? 0.5;
+  }
+}
+/** Something inherited: a number, or `n` of them. `kind`: "number" changes by a little now and then when it is copied (by `size`, if not like the others, between `low` and `high`), "angle" (0 to 1) drifts, "count" goes up or down by one, "bits" only
+ *  changes one bit. `of`: there is one for each substance, so substances can trade places in it. `rate`: how often it changes when it is copied, if not like the others. `jump`: how often an angle is drawn anew. */
+export class Gene {
+  name: string;
+  n: number;
+  kind: "number" | "angle" | "count" | "bits";
+  low: number;
+  high: number;
+  of: boolean;
+  size: number | null;
+  rate: number | null;
+  jump: number | null;
+  constructor(o: Partial<Omit<Gene, "name">> & { name: string }) {
+    this.name = o.name;
+    this.n = o.n ?? 1;
+    this.kind = o.kind ?? "number";
+    this.low = o.low ?? -8;
+    this.high = o.high ?? 8;
+    this.of = o.of ?? false;
+    this.size = o.size ?? null;
+    this.rate = o.rate ?? null;
+    this.jump = o.jump ?? null;
+  }
+}
+/** What a cell has at a time: a number, or `n` of them. */
+export class Carried {
+  name: string;
+  n: number;
+  /** Is it an amount, or true or false? Otherwise a number. */
+  amount = false;
+  truth = false;
+  constructor(o: { name: string; n?: number }) {
+    this.name = o.name;
+    this.n = o.n ?? 1;
+  }
+}
+/** A small net with memory. `senses`: how many inputs, `units`: how many units at most, `says`: { output: how many numbers it has }. `size`: a gene that says how many units a cell has, `held`: a gene for each sense, only senses with 0 or more there
+ *  reach the net. */
+export class Net {
+  name: string;
+  senses: number;
+  units: number;
+  says: Record<string, number>;
+  size: Gene | null;
+  held: Gene | null;
+  constructor(o: {
+    name: string;
+    senses: number;
+    units: number;
+    says: Record<string, number>;
+    size?: Gene | null;
+    held?: Gene | null;
+  }) {
+    this.name = o.name;
+    this.senses = o.senses;
+    this.units = o.units;
+    this.says = { ...o.says };
+    this.size = o.size ?? null;
+    this.held = o.held ?? null;
+  }
+}
+/** What a rule does with the world around: `takes` (Nums "caught"), `gives` [water, how much, XY or null], `totals` [how much, XY or null], `nets` (Nums "net"), `dies` (a Num), `scoops` (Nums "scoop"), `pours` [soup, word, how much]. */
+export class Rule {
+  takes: Num[] = [];
+  gives: [to: Water, much: Num, at: XY | null][] = [];
+  totals: [much: Num, at: XY | null][] = [];
+  nets: Num[] = [];
+  dies: Num = num(false);
+  scoops: Num[] = [];
+  pours: [soup: Soup, word: Num, much: Num][] = [];
+}

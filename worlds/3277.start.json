@@ -1,0 +1,11 @@
+{
+  "side": 512,
+  "cells": 80000,
+  "rest": 50,
+  "place": {
+    "matter": 0.17
+  },
+  "cell": {
+    "energy": 0.6
+  }
+}

@@ -1,0 +1,43 @@
+# World 3277. Seven substances that turn into each other in a circle, and cells that live where one of them eats into another.
+#
+# There is a fixed amount of seven kinds of matter. A cell makes one kind out of any of the three that follow it in the circle, but only where some of its own kind is there already: it helps to make more of itself.
+# All that is turned needs light, and light is all that cells live on: nobody can live inside of a region of one kind, only at its borders. A little of what is made goes astray and becomes the next kind.
+
+knob bright = 0.02  from 0.004 to 0.06
+knob upkeep = 0.02  from 0.004 to 0.06
+knob pace   = 0.3   from 0.05 to 2          # which share of what is there a cell can turn in a step
+knob help   = 0.2   from 0.02 to 1          # how much of its own kind has to be there for half of that pace
+knob blur   = 20%   from 0% to 80%          # how fast matter spreads by itself
+knob astray = 1%    from 0% to 10%          # which part of what is made becomes the next kind instead
+
+world
+  room = 2
+  mutation = 2% by 0.4
+
+place
+  has matter[7]  kept, spreads blur
+  has light      fades 1%, spreads 80%
+  -> light       at bright
+
+cell
+  has energy
+  inherits makes angle
+  inherits to_prey, to_own, to_others, to_light
+  own = floor(7 * makes)                    # the kind that it makes
+  behind = mod((0..6) - own, 7)             # how far each kind is behind its own in the circle
+  prey = behind >= 1 and behind <= 3
+
+  each step
+    helper = matter[own]
+    matter + light -> (1 - astray) matter[own] + astray matter[mod(own + 1, 7)] + energy
+        at if prey then pace * helper / (helper + help) * matter else 0
+    energy -> nothing at upkeep
+    likes = if prey then to_prey else if behind = 0 then to_own else to_others
+    speed = 0.5 * tanh(2 * sum(likes * slope(matter)) + 2 * to_light * slope(light)) + 0.15 * jitter()
+
+  divides when energy > 1
+  dies when energy = 0
+
+show
+  cells by makes
+  places by matter

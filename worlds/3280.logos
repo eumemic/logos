@@ -1,0 +1,38 @@
+# World 3280. Eight poisons, and cells that make some of them and can stand some of them.
+#
+# All cells live on the same even light. Each may let out any of eight poisons, and may be able to stand any of them; both are inherited, and both cost energy. A poison harms everybody who can't stand it, also the one who makes it.
+
+knob bright = 0.015 from 0.002 to 0.06
+knob upkeep = 0.01  from 0.002 to 0.05
+knob make   = 5%    from 0% to 100%         # what it costs to make a poison, in parts of the upkeep
+knob stand  = 30%   from 0% to 50%          # what it costs to be able to stand one
+knob harm   = 0.2   from 0.005 to 2         # how much energy one unit of a poison takes away in a step
+
+world
+  room = 1.5
+  mutation = 0.4% by 1.2
+
+place
+  has light      fades 5%, spreads 40%
+  has poison[8]  worth 0, fades 5%, spreads 32%
+  -> light       at bright
+
+cell
+  has energy
+  inherits makes[poison]   within -1 to 1      # above 0: it makes this poison
+  inherits stands[poison]  within -1 to 1                     # above 0: it can stand it
+
+  each step
+    light -> energy    at 0.2 * light
+    energy -> nothing  at upkeep * (1 + make * count(makes > 0) + stand * count(stands > 0))
+    energy -> nothing  at harm * sum(if stands > 0 then 0 else poison)
+    -> poison          at if makes > 0 then 0.05 else 0
+    speed = 0.1 * jitter()
+
+  divides when energy > 1
+    away = 0.7 * direction(random())
+  dies when energy = 0
+
+show
+  cells by makes > 0
+  places by poison

@@ -1,0 +1,10 @@
+{
+  "side": 256,
+  "cells": 500,
+  "place": {
+    "food": 1
+  },
+  "cell": {
+    "energy": 0.6
+  }
+}

@@ -1,0 +1,116 @@
+// From the laws of a world to programs for the graphics card. Works in a page, in Node and wherever else JavaScript runs.
+import { Mistake } from "./parse.js";
+import { Mistakes, read } from "./laws.js";
+import { write } from "./wgsl.js";
+import type { Carried, Gene, Net, Water } from "./graph.ts";
+import type { Field } from "./state.ts";
+export { Mistakes };
+
+/** What run.ts has to know about a world. */
+export interface About {
+  /** What the card has to offer. */
+  needs: Record<string, number>;
+  /** How many bytes it takes there. */
+  memory: number;
+  side: number;
+  /** For how many cells there is room, how many there can be at most (a few more, by chance), and how many places there are for them in memory. */
+  room: number;
+  most: number;
+  cells: number;
+  /** How many words of 32 bits the genes of a cell take, and how many numbers it carries. */
+  words: number;
+  state: number;
+  /** In how many rounds amounts spread. */
+  rounds: number;
+  /** In how many rounds cells say what they want. */
+  asks: number;
+  /** Bytes. */
+  sizes: Record<string, number>;
+  buffers: string[];
+  /** In which file each pass is. */
+  passes: Record<string, string>;
+  row: number;
+  fours: boolean;
+  ground: boolean;
+  radius: number;
+  settings: number[];
+  knobs: Record<string, [now: number, low: number, high: number]>;
+  floats: number;
+  soup?: { places: number; each: number };
+}
+/** Where the parts of a net lie among the genes. */
+export interface NetPlaces {
+  from: number;
+  wide: number;
+  bias: number;
+  each: number;
+  outputs: { name: string; first: number; many: number; at: number }[];
+}
+/** Where everything lies in memory. */
+export interface Places {
+  waters: Map<Water, { at: number; wide: number; index: number }>;
+  genes: Map<Gene | Net, number>;
+  carried: Map<Carried | Net, number>;
+  nets: Map<Net, NetPlaces>;
+}
+/** Something that the laws declare. */
+export interface Thing {
+  name: string;
+  what: "place" | "amount" | "gene" | "memory";
+  n: number;
+  word: boolean;
+  parts: string[];
+}
+export interface Compiled {
+  name: string;
+  side: number;
+  /** The programs, in WGSL. */
+  files: Record<string, string>;
+  about: About;
+  /** Which lists a state of this world has. */
+  form: Field[];
+  places: Places;
+  /** What may be a slip. */
+  notes: string[];
+  /** The first lines of the text. */
+  remarks: string[];
+  things: Thing[];
+  /** Lines about what lies at its places. */
+  facts(): string[];
+}
+export interface CompileOptions {
+  name?: string;
+  /** How many squares the world has along each side: a power of 2. */
+  side?: number;
+  /** Other values for knobs. */
+  set?: Record<string, number | string>;
+  /** Without the sources of the places. */
+  dark?: boolean;
+}
+
+/** Compiles laws for a world of this size, or throws Mistakes. */
+export function compile(text: string, { name = "world", side = 512, dark = false, set = {} }: CompileOptions = {}): Compiled {
+  const { world, form, notes, remarks, things, spots, facts } = read(text, { name, side, dark, set }) as any;
+  let written: Pick<Compiled, "files" | "about" | "places">;
+  try {
+    written = write(world) as any;
+  } catch (e) {
+    // What the writer can't do (yet) is told like any other mistake, with the line that it is about
+    const why = (e as Error).message,
+      about = /net|units/i.test(why) ? "net" : /soup/i.test(why) ? "soup" : /room|side/i.test(why) ? "room" : null,
+      gap = /^This can't be used here|^A row of|^A number in this world/.test(why);
+    if (!about && !gap) throw e;
+    throw new Mistakes(
+      [
+        new Mistake(
+          why,
+          (about && spots[about]) ?? { line: 0, from: 0, to: 1 },
+          gap ? "This is a gap in the compiler, not your mistake. Write it in another way." : "",
+        ),
+      ],
+      text,
+      "",
+    );
+  }
+  return { name, side, ...written, form, notes, remarks, things, facts };
+}

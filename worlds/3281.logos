@@ -1,0 +1,49 @@
+# World 3281. Grazers in cold water: a cell alone pays dearly for its warmth, and many together soon have eaten the meadow bare and must move on.
+#
+# Grass grows only where there is some already. Warmth is all that living and swimming have burnt; where it is warm, living costs less. A cell has a heading and two feelers in front of it. With them its small net feels grass and warmth,
+# and it decides how far to turn, and how much of its strength goes into swimming: that is missing in eating. No rule knows about herds.
+
+knob grow    = 0.01  from 0.002 to 0.1      # how fast grass grows out of itself
+knob cold    = 0.065 from 0.01 to 0.15      # what a cell burns in one step in cold water
+knob warm    = 0.15  from 0.005 to 0.5      # where it is this warm it burns half as much
+knob swim    = 0.01  from 0.001 to 0.05     # what swimming with all its strength costs on top
+knob bite    = 15%   from 2% to 25%         # which part of the grass on its square a cell eats that doesn't swim
+knob stubble = 0.08  from 0 to 0.5          # grass this short can't be eaten
+
+world
+  room = 0.4
+  mutation = 5% by 0.3
+
+place
+  has grass   spreads 0.4%
+  has warmth  fades 5%, spreads 60%
+  u = 2 * pi / 256
+  rich = clamp(1 + 0.5 * (sin(u * (x + 2 * y)) + sin(u * (3 * x - y) + 1) + sin(2 * u * (y - x) + 2)), 0, 1)      # how high grass can grow at a place
+  -> grass    at grow * grass * (rich - grass) + 0.00002
+
+cell
+  has energy
+  remembers way                             # its heading in full turns
+  remembers push                            # what its net has said last
+  effort = sigmoid(3 * push)
+  left   = 2.5 * direction(way + 0.12)
+  right  = 2.5 * direction(way - 0.12)
+  feels(d) = tanh(warmth(d) / 0.2)
+
+  each step
+    grass -> energy    at bite * (1 - effort) * max(grass - stubble, 0)
+    energy -> warmth   at cold / (1 + (warmth / warm)^2) + swim * effort^2
+    think with 8 units
+      about grass, grass(left) + grass(right), 3 * (grass(left) - grass(right)), feels((0, 0)), feels(left) + feels(right), 3 * (feels(left) - feels(right)), energy, 1
+      says turn, push
+    way = way + 0.1 * tanh(turn) + 0.01 * bell()
+    speed = 0.6 * effort * direction(way)
+
+  divides when energy >= 1
+    child.way = way + 0.1 * bell()
+  dies when energy = 0
+
+show
+  cells by effort
+  places by grass
+  glow by 2 * warmth

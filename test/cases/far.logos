@@ -1,0 +1,23 @@
+# World 9101. Places that give far away and look far to the other side.
+
+world
+  room = 2
+
+place
+  has grass  kept
+  has seeds  fades 5%
+  -> seeds at 0.02 * (1 + sin(0.3 * x)) * (1 + cos(0.7 * y))
+  grass -> grass(6, 0)  at 20% * max(grass - 0.7 * seeds(-6, 0), 0)
+  grass -> grass(0, -7) at 10% * max(grass - 0.5 * seeds(0, 6), 0)
+
+cell
+  has energy  kept
+  each step
+    speed = 0.1 * jitter()
+  divides when energy > 2
+  dies when energy = 0
+    energy -> grass
+
+show
+  cells by kin
+  places by grass

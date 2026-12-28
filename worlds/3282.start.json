@@ -1,0 +1,10 @@
+{
+  "side": 512,
+  "cells": 40000,
+  "place": {
+    "wood": 1
+  },
+  "cell": {
+    "energy": 0.6
+  }
+}

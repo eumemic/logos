@@ -1,0 +1,44 @@
+# World 3291. Nations and their plagues: whoever can live on a germ carries it to those whom it kills.
+#
+# Every cell has a lock, and for every lock there is a germ. A germ turns the cells that it fits into more of itself; to all others it does nothing.
+# Every cell can also eat one germ, not its own, and always sheds a little of it. So it is harmless to most of its neighbours, and the plague to a few, whose land it takes and on whose germs it lives.
+# Rarely a daughter has a lock that differs in one bit. Then she can eat the germ of her mother's lock: every new kind begins as the plague of the old one.
+
+knob bright  = 0.01   from 0.002 to 0.05    # how much food grows on a square in a step
+knob upkeep  = 0.01   from 0.002 to 0.1
+knob fierce  = 20%    from 1% to 100%       # the share of its energy that a cell loses in a step to 1 of the germs that fit it
+knob sheds   = 0.0005 from 0 to 0.01        # how much a cell sheds in a step of the germs that it can eat
+knob escapes = 0.001% from 0% to 1%         # how often a daughter has another lock
+knob bits    = 5      from 2 to 15          # so many bits of a lock can differ: with 5 there are 32 locks
+
+world
+  room = 2.5
+
+place
+  has food         fades 1%, spreads 24%
+  has germs[word]  fades 1.5%, spreads 3%
+  -> food          at bright
+
+cell
+  has energy
+  inherits lock  word      changes 0%
+  inherits eats  word changes 0%
+
+  each step
+    food -> energy             at min(0.2 * food, 0.05)
+    germs[eats] -> 70% energy  at 0.2 * germs[eats]
+    energy -> germs[lock]      at fierce * min(germs[lock], 1) * energy
+    energy -> germs[eats]      at sheds
+    energy -> nothing          at upkeep
+    speed = 0.02 * jitter() + 0.1 * tanh(5 * slope(germs[eats]))
+
+  divides when energy > 1
+    turns = chance(escapes)
+    child.lock = if turns then xor(lock, bit(bits * random())) else lock
+    child.eats = if turns then lock else eats
+  dies when energy < 0.2
+
+show
+  cells by whole(mod(lock * 40503, 65536)), germs[lock]        # spreads the few bits over a whole word, so that every lock gets a colour of its own; the ill are paler
+  places by food
+  glow by besides(germs, 0)
