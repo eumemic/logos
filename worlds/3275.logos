@@ -1,4 +1,4 @@
-# World 3275. Plants that grow over each other to get at the light, and climbers that live on the trunks of others.
+# Plants that grow over each other to get at the light, and climbers that live on the trunks of others.
 #
 # Each plant holds its leaves over a square nearby, the taller ones farther away. On each square the tallest take the light first, and what they leave goes to those below. A trunk costs more the taller it is. It is of wood, and stays when the plant is dead, but rots.
 # A climber has no trunk and pays for none: where there is enough wood it gets on top of everybody, elsewhere it lies on the ground, below all others, and gets too little light to live.

@@ -1,4 +1,4 @@
-# World 3273. The kind of a cell is a place on a circle, and everybody lives off those who are a third of the circle ahead.
+# The kind of a cell is a place on a circle, and everybody lives off those who are a third of the circle ahead.
 #
 # Grass grows in the light. Where cells meet on a square, each tears something out of the others: most out of those whose kind lies a third of the circle ahead of its own, nearly nothing out of its like.
 # Cells smell which kinds are near. A full one swims to its like, a hungry one to its prey. So the hunter of one is the prey of another, and the best place is always a little behind the many.

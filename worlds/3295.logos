@@ -1,4 +1,4 @@
-# World 3295. Four kinds take turns: whoever rules eats its own food bare and dwindles, and the next one lives on what has piled up meanwhile.
+# Four kinds take turns: whoever rules eats its own food bare and dwindles, and the next one lives on what has piled up meanwhile.
 #
 # Four foods grow evenly everywhere, and each kind can eat only one of them. All cells smell, and the smell of strangers uses up their strength, so one can only live among one's own kind. These are the laws of 3289, where all four stay about equally many for good.
 # Here food grows slowly and life is dear, so nobody who has become many can stay so. After some thousand steps one kind mostly makes up three quarters of all cells or more, and every few hundred steps it is another one. A search has found these numbers, and that running need not cost anything.

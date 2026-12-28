@@ -1,4 +1,4 @@
-# World 3283. Cells that drum: their food is locked up in hard shells, which only open where many drum together, and the empty shells pile up until the place is worth little.
+# Cells that drum: their food is locked up in hard shells, which only open where many drum together, and the empty shells pile up until the place is worth little.
 #
 # Who drums uses up its strength, and it comes back slowly. Who drums alone gets nearly nothing for it, and who swims can't drum. The more empty shells lie on a square, the fewer full ones anybody finds there.
 # A small net hears sound and feels how many shells could be found, and it feels its own strength. It decides how hard to drum, where to turn, and how hard to swim. No rule knows about groups.

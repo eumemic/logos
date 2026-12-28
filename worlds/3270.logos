@@ -1,4 +1,4 @@
-# World 3270. Four foods are locked, and opening them gives off sparks that make other cells open theirs.
+# Four foods are locked, and opening them gives off sparks that make other cells open theirs.
 #
 # Light lets four foods grow, but nobody can eat them as they are. A cell that hears enough spark gets excited: it opens food on its square, and this gives off new spark of the colour of the food.
 # So excitement runs from cell to cell as long as there is something to open. What is open floats away, and all can eat it, also those who never open any.

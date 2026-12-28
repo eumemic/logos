@@ -1,4 +1,4 @@
-# World 3291. Nations and their plagues: whoever can live on a germ carries it to those whom it kills.
+# Nations and their plagues: whoever can live on a germ carries it to those whom it kills.
 #
 # Every cell has a lock, and for every lock there is a germ. A germ turns the cells that it fits into more of itself; to all others it does nothing.
 # Every cell can also eat one germ, not its own, and always sheds a little of it. So it is harmless to most of its neighbours, and the plague to a few, whose land it takes and on whose germs it lives.

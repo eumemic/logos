@@ -1,4 +1,4 @@
-# World 3274. Every cell has a door, and germs that fit it come in and live on the cell until it bursts.
+# Every cell has a door, and germs that fit it come in and live on the cell until it bursts.
 #
 # Grass grows in the light. The door is a word of 16 bits; the nearer it is to the word of the grass, the better the grass goes in. Germs are words, too. One that is the same as the door of a cell comes in and grows at the cost of the cell;
 # when nothing is left the cell bursts and lets all of them out, now and then with one bit changed. At first there are none, but very rarely a cell that starves falls apart into some that fit its own door. The best door is good only until too many have it.

@@ -1,4 +1,4 @@
-# World 3272. Cells eat better the more it smells of their own kind, and what they leave of their food is food for the next kind.
+# Cells eat better the more it smells of their own kind, and what they leave of their food is food for the next kind.
 #
 # Light lets food 0 grow everywhere. Whoever eats a food keeps a part of it, and the rest is the next food. A cell alone starves, even where nobody has eaten yet: the more it smells of its own kind around it, the better it eats.
 # A kind is a place on a circle, and this also says which foods the cell eats. It inherits this place, and how much it is drawn to its own kind and to all others, near by and far away, and to its food.

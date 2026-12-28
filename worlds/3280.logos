@@ -1,4 +1,4 @@
-# World 3280. Eight poisons, and cells that make some of them and can stand some of them.
+# Eight poisons, and cells that make some of them and can stand some of them.
 #
 # All cells live on the same even light. Each may let out any of eight poisons, and may be able to stand any of them; both are inherited, and both cost energy. A poison harms everybody who can't stand it, also the one who makes it.
 

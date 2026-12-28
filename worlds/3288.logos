@@ -1,4 +1,4 @@
-# World 3288. Nobody can walk. One can only push off from others, and flies the farther the more of them there are.
+# Nobody can walk. One can only push off from others, and flies the farther the more of them there are.
 #
 # At first there is grass everywhere, but it grows back only at oases, large and small ones, and there slowly: out of the grass that is left. Whoever sits still on bare land starves. But a cell can't walk, it can only leap off those that are on the same square with it. Two get a few squares far, a heap of ten gets across the desert. In the air one can't eat.
 # Every cell smells. A small net decides when a cell leaps, and whether it aims at the grass, at the smell of the others or away from it. Whoever is alone has to wait until somebody lands on its square, or until it has a daughter.

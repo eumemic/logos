@@ -1,4 +1,4 @@
-# World 3289. Four kinds, each has a food of its own, and the smell of each is poison to the other three.
+# Four kinds, each has a food of its own, and the smell of each is poison to the other three.
 #
 # Four foods grow evenly everywhere, and each kind can eat only one of them. All cells smell, and the smell of strangers uses up their strength, the more the stronger it is. So one can only live among one's own kind, and where two kinds meet, the denser crowd drives the other one back.
 # But where a kind has lived for long its food is scarce, and the other three pile up untouched. A daughter is of her mother's kind, very rarely of another one: then she is born into plenty, but all around her is poison.

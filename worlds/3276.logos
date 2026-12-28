@@ -1,4 +1,4 @@
-# World 3276. Cells that poison each other, and live on what leaks out of the poisoned.
+# Cells that poison each other, and live on what leaks out of the poisoned.
 #
 # Food grows in the light. There are eight poisons. A cell can make each of them, and can be proof against each of them; both cost energy. A poison makes all cells leak that aren't proof against it, also those who made it,
 # and what leaks out is food for whoever stands there. So it pays to poison as long as there are others who aren't proof, to be proof as long as there is poison, and to do without both where nobody poisons any more.

@@ -1,4 +1,4 @@
-# World 3278. Words that fall apart into letters, and letters that get into cells with the same letter.
+# Words that fall apart into letters, and letters that get into cells with the same letter.
 #
 # Every cell inherits a word of three letters, out of an alphabet of sixteen, and lives on light. When a cell dies, a little of one letter of its word is left in the water. A letter gets into cells that have the same letter at the same place.
 # Such a cell stops eating and spends its energy on letters of its own word, until it dies. So something goes from cell to cell, but it can only reach those that have a letter in common.

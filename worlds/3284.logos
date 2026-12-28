@@ -1,4 +1,4 @@
-# World 3284. Cells that never move: they grow over dry land, keep each other moist, and die where they have eaten everything.
+# Cells that never move: they grow over dry land, keep each other moist, and die where they have eaten everything.
 #
 # On the land lies food, which grows only where there is some already. Where it is dry living costs a lot. Cells can give off moisture, which costs energy and helps all around. On a square there is room for one cell.
 # A cell points in some direction, and feels in front, to the left and to the right how much food there is and whether somebody stands there. Its small net decides how far to turn, whether to divide now or to wait, how much the daughter gets,

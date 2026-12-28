@@ -1,4 +1,4 @@
-# World 3269. Cells graze best among their own colour, and are robbed by those whose colour is a quarter turn ahead.
+# Cells graze best among their own colour, and are robbed by those whose colour is a quarter turn ahead.
 #
 # Grass grows in even light. The more it smells of a cell's own colour, the better the cell grazes. On each square energy goes over from cell to cell: whoever is a quarter turn ahead on the circle of colours wins.
 # So there is no best colour. A cell inherits its colour, and how much it is drawn to its own colour, to those that it can rob, to those that can rob it, and to its opposites, near by and far away.

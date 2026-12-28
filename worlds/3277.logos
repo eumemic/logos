@@ -1,4 +1,4 @@
-# World 3277. Seven substances that turn into each other in a circle, and cells that live where one of them eats into another.
+# Seven substances that turn into each other in a circle, and cells that live where one of them eats into another.
 #
 # There is a fixed amount of seven kinds of matter. A cell makes one kind out of any of the three that follow it in the circle, but only where some of its own kind is there already: it helps to make more of itself.
 # All that is turned needs light, and light is all that cells live on: nobody can live inside of a region of one kind, only at its borders. A little of what is made goes astray and becomes the next kind.
