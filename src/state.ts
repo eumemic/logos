@@ -69,6 +69,10 @@ export const size = (shape: number[]): number => shape.reduce((a, b) => a * b, 1
 export const shaped = (shape: Field["shape"], { side, cells }: { side: number; cells: number }): number[] =>
   shape.map((n) => (n === "side" ? side : n === "cells" ? cells : n));
 
+/** How many bytes the numbers of such a state take in a file. */
+export const bytesOf = (form: Field[], of: { side: number; cells: number }): number =>
+  form.reduce((sum, f) => sum + BYTES[f.kind] * size(shaped(f.shape, of)), 0);
+
 /** All that is wrong with a state. */
 export class Misfits extends Error {
   list: string[];

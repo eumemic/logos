@@ -42,6 +42,8 @@ export function anything(compiled: Compiled, cells: number, seed = 1): State {
   }
   return start(compiled, { cells, seed, place, cell });
 }
+/** A recipe for places that weren't left alone first. */
+export const withoutRest = ({ rest: _, ...recipe }: Recipe & { rest?: number }): Recipe => recipe;
 /** All texts that have to be right: the worlds, the cases, and what stands in right.ts. */
 export const ALL: [name: string, text: string][] = [
   ...[...WORLDS, ...CASES].map((n): [string, string] => [n, lawsOf(n)]),
@@ -50,7 +52,9 @@ export const ALL: [name: string, text: string][] = [
 /** A first state for one of these. A world begins as it always does, but with many cells on little ground, so that much happens. */
 export async function first(name: string, compiled: Compiled, cells: number): Promise<State> {
   const many = Math.min(cells, compiled.about.room);
-  return WORLDS.includes(name) ? start(compiled, { ...(await recipeOf(name)), cells: many }) : anything(compiled, many);
+  return WORLDS.includes(name)
+    ? start(compiled, { ...withoutRest(await recipeOf(name)), side: compiled.side, cells: many })
+    : anything(compiled, many);
 }
 /** With SHARE=2/3 only the second third of a list, so that a long test can be run in several parts at once. */
 export function share<T>(all: T[]): T[] {

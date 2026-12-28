@@ -106,14 +106,40 @@ function understood(
   };
 }
 
+/** Refuses a recipe that is none, before anything is made of it. */
+function checkRecipe(recipe: Recipe, about: Compiled["about"]): void {
+  const { side, cells, seed, place, cell, ...more } = recipe,
+    wrong: string[] = [],
+    shown = (v: unknown) => JSON.stringify(v) ?? String(v),
+    isWhole = (v: unknown, most: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most,
+    KNOWN = ["side", "cells", "seed", "place", "cell"];
+  for (const k of Object.keys(more)) {
+    const near = nearest(k, KNOWN);
+    wrong.push(`A recipe has no \`${k}\`, only ${KNOWN.join(", ")} and rest.${near ? ` Did you mean \`${near}\`?` : ""}`);
+  }
+  if (side !== about.side)
+    wrong.push(`The recipe is for a world with \`side\` ${shown(side)}, and the laws were compiled for ${about.side}.`);
+  if (!isWhole(cells, 1e9)) wrong.push(`How many cells? \`cells\` should be a whole number, and is ${shown(cells)}.`);
+  else if (cells > about.most)
+    wrong.push(
+      `There are ${cells.toLocaleString("en")} cells, and in a world of this size the laws have room for ${about.room.toLocaleString("en")}.`,
+    );
+  if (!isWhole(seed, 2 ** 32 - 1))
+    wrong.push(`\`seed\` should be a whole number from 0 to 4,294,967,295, and is ${shown(seed)}.`);
+  for (const [name, v] of Object.entries({ place, cell }))
+    if (!v || typeof v !== "object" || Array.isArray(v))
+      wrong.push(`\`${name}\` should be like { "NAME": 1 }, and is ${shown(v)}.`);
+  if (wrong.length) throw new Misfits(wrong);
+}
 /** A first state. `places`: a state from which comes what lies at places, as far as the recipe says nothing about it; for example that of a world without cells, after a while. */
 export function start(
   compiled: Compiled,
-  { cells, seed = 1, place = {}, cell = {} }: Recipe,
+  { side = compiled.side, cells, seed = 1, place = {}, cell = {}, ...more }: Recipe,
   places: State | null = null,
 ): State {
-  const { form, about } = compiled,
-    state: State = { side: about.side, cells, time: 0, seed, lists: {} },
+  const { form, about } = compiled;
+  checkRecipe({ side, cells, seed, place, cell, ...more }, about);
+  const state: State = { side: about.side, cells, time: 0, seed, lists: {} },
     wrong: string[] = [];
   const says: Record<string, Amount> = {
     ...Object.fromEntries(Object.entries(place).map(([k, v]) => [`place.${k}`, v])),
@@ -128,8 +154,6 @@ export function start(
   };
   for (const name of Object.keys(says))
     if (!form.some((f) => f.name === name)) wrong.push(`\`${name}\` isn't in the laws.${hint(name)}`);
-  if (!Number.isInteger(cells) || cells < 0)
-    throw new Misfits([`How many cells? "cells" should be a whole number, and is ${JSON.stringify(cells)}.`]);
   const first = form.find((f) => "cell" in f.lies && f.lies.cell === "energy");
   if (cells > 0 && first && says[first.name] === undefined)
     wrong.push(

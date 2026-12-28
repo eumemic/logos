@@ -22,8 +22,8 @@ export interface Known {
 function first(compiled: Compiled, recipe: Recipe): State {
   const place: Record<string, Amount> = { ...recipe.place };
   for (const { name, lies } of compiled.form) if ("water" in lies) place[name.slice(6)] ??= { from: 0, to: 1 };
-  const { cells } = resized(recipe, SIDE);
-  return start(compiled, { ...recipe, side: SIDE, cells: Math.min(Math.max(cells, 2000), compiled.about.room), place });
+  const { cells, seed, cell } = resized(recipe, SIDE);
+  return start(compiled, { seed, cell, side: SIDE, cells: Math.min(Math.max(cells, 2000), compiled.about.room), place });
 }
 /** In which lists two states differ, and where first. */
 export function apart(a: State, b: State): string[] {

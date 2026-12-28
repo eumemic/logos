@@ -5,7 +5,7 @@ import { compile } from "../src/compile.ts";
 import { start } from "../src/start.ts";
 import type { Recipe } from "../src/start.ts";
 import { mark, Misfits, misfits } from "../src/state.ts";
-import { lawsOf, recipeOf, WORLDS } from "./help.ts";
+import { lawsOf, recipeOf, withoutRest, WORLDS } from "./help.ts";
 import { world } from "./right.ts";
 
 const laws = world({
@@ -101,7 +101,13 @@ for (const [what, recipe, words] of [
     /`place.food` can be a number, a row of 4 or {.*and here is {"moss":1}/,
   ],
   ["a text instead of a number", { place: { grass: "0.5" } as any }, /`place.grass` can be a number or {.*and here is "0.5"/],
-  ["a number of cells that is none", { cells: 0.5 }, /"cells" should be a whole number, and is 0.5/],
+  ["a number of cells that is none", { cells: 0.5 }, /`cells` should be a whole number, and is 0.5/],
+  ["very many cells", { cells: 9e8 }, /There are 900,000,000 cells/],
+  ["a seed that is none", { seed: "x" } as any, /`seed` should be a whole number .* and is "x"/],
+  ["a seed that is too large", { seed: 2 ** 32 }, /`seed` should be a whole number/],
+  ["another size than that of the laws", { side: 64 }, /with `side` 64, and the laws were compiled for 32/],
+  ["places that are none", { place: [1] } as any, /`place` should be like/],
+  ["something that a recipe doesn't have", { cels: 5 } as any, /has no `cels`.*Did you mean `cells`/],
   ["a row that is too long", { cell: { taste: [1, 2] } }, /has 4 numbers for each cell, and here are 2/],
   ["a gene outside of its bounds", { cell: { legs: 9 } }, /within 0 to 5/],
   ["more cells than there is room for", { cells: 100000 }, /There are 100,000 cells/],
@@ -120,5 +126,5 @@ for (const name of WORLDS)
     const recipe = await recipeOf(name),
       its = compile(lawsOf(name), { side: recipe.side });
     if ((recipe.side ?? 512) > 512) return assert.ok(its.about.room >= recipe.cells);
-    assert.deepEqual(misfits(its, start(its, recipe)), []);
+    assert.deepEqual(misfits(its, start(its, withoutRest(recipe))), []);
   });
