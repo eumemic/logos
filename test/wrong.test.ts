@@ -1,0 +1,334 @@
+// What is wrong has to be refused, with a message that says what it is, for the right line.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { compile, Mistakes } from "../src/compile.ts";
+import { DEAR, SIGNAL, world } from "./right.ts";
+import type { Parts } from "./right.ts";
+
+/** What is said against a text, or null if it is understood. */
+function said(text: string, set = {}): Mistakes | null {
+  try {
+    compile(text, { side: 64, set });
+    return null;
+  } catch (e) {
+    if (e instanceof Mistakes) return e;
+    throw e;
+  }
+}
+/** This has to be refused, with a message in which these words are, for the line that contains `at`. */
+function wrong(what: string, parts: Parts, words: string, at?: string): void {
+  test(what, () => {
+    const text = world(parts),
+      e = said(text);
+    assert.ok(e, "it was understood");
+    assert.ok(e.message.includes(words), `it said: ${e.message}\nwanted: ${words}`);
+    if (!at) return;
+    const line = text.split("\n").findIndex((l) => l.includes(at));
+    assert.ok(
+      e.list.some((m) => m.at.line === line),
+      `it spoke about another line than ${line + 1}: ${e.message}`,
+    );
+  });
+}
+/** One mistake gives one message, not more for all that depends on it. */
+function once(what: string, parts: Parts, words: string): void {
+  test(what, () => {
+    const e = said(world(parts));
+    assert.ok(e, "it was understood");
+    assert.equal(e.list.length, 1, e.message);
+    assert.ok(e.message.includes(words), `it said: ${e.message}\nwanted: ${words}`);
+  });
+}
+
+// --- arrows
+once(
+  "a mistake in an arrow with a name",
+  { step: "    meal: food[0] -> enrgy at 0.1\n    fed = 2 * meal\n    fear = fed" },
+  "Did you mean `energy`?",
+);
+once(
+  "a mistake in a number that others use",
+  { step: "    fed = 2 * tast[0]\n    more = fed + 1\n    fear = more" },
+  "Did you mean `taste`?",
+);
+wrong("more than there was", { step: "    grass -> 70% energy + 40% food[0] at 0.1" }, "makes more than it takes: 110%", "70%");
+wrong("two rests", { step: "    grass -> energy + food[0] at 0.1" }, "Two things without a number", "food[0] at");
+wrong("a share too many for two", { step: "    grass + food[0] -> 3 energy at 0.1" }, "makes more than it takes", "3 energy");
+wrong("a row without a place", { step: "    energy -> food at 0.1" }, "which of them", "-> food");
+wrong("a gene", { step: "    teeth -> energy at 0.1" }, "`teeth` is inherited", "teeth ->");
+wrong("a memory", { step: "    fear -> energy at 0.1" }, "remembers", "fear ->");
+wrong("a number", { step: "    x = 3\n    x -> energy at 0.1" }, "is a number", "x ->");
+wrong("a misspelt amount", { step: "    gras -> energy at 0.1" }, "Did you mean `grass`?", "gras ->");
+wrong("no amount", { step: "    -> food[1]" }, "How much", "-> food[1]");
+wrong("a direction", { step: "    grass -> energy at speed" }, "this is a direction", "at speed");
+wrong("a soup as a whole", { step: "    soup -> energy at 0.1" }, "which one", "soup ->");
+wrong(
+  "many words at once",
+  { cell: "  inherits fits[4] word", step: "    soup[fits] -> energy at 0.1" },
+  "One word at a time",
+  "soup[fits]",
+);
+wrong("a formula", { cell: "  hungry = energy < 1", step: "    hungry -> energy at 0.1" }, "`hungry` is a formula", "hungry ->");
+wrong(
+  "a wish that depends on a catch",
+  { step: "    meal: food[0] -> energy at 0.1 * food[0]\n    food[1] -> energy at meal" },
+  "How much is taken can't depend on `meal`",
+  "meal: food[0]",
+);
+wrong("nothing on the left", { step: "    nothing -> grass at 0.1" }, "has nothing on its left", "nothing ->");
+wrong("a calculation on the right", { step: "    grass -> 0.5 * energy at 0.1" }, "This is a number, not an amount", "0.5 *");
+wrong("a share of nothing in particular", { step: "    grass -> energy at 10%" }, "10% of what?", "at 10%");
+
+// --- nothing of worth comes out of nothing, except from outside, at places, and with a limit
+const WORTH = "because it is worth something";
+wrong("food that a cell makes", { step: "    -> food[1] at 0.1" }, WORTH, "-> food[1]");
+wrong("energy that a cell makes", { step: "    -> energy at 0.2 * grass" }, WORTH, "-> energy at 0.2");
+wrong(
+  "what is left of prey becomes more than it was",
+  { step: "    prey: other.energy -> 60% energy + grass at 0.1 * other.energy\n    -> grass at 0.6 * prey" },
+  WORTH,
+  "-> grass at 0.6",
+);
+wrong("a body that leaves more than it cost", { dies: "energy = 0\n    -> grass at 0.2" }, WORTH, "-> grass at 0.2");
+wrong("a birth that makes something", { divides: "    -> child.energy at 0.2" }, WORTH, "-> child.energy");
+wrong(
+  "energy out of a signal",
+  { place: SIGNAL, step: "    -> scent at 0.1\n    scent -> energy at 0.1 * scent" },
+  "is worth nothing, so",
+  "scent -> energy",
+);
+wrong(
+  "energy out of a signal, together with something else",
+  { place: SIGNAL, step: "    scent + grass -> 2 energy at 0.1" },
+  "makes more than it takes",
+  "scent + grass",
+);
+wrong("grass without a limit", { place: "  -> grass at 0.1 * grass" }, "Nothing limits how much of `grass`", "0.1 * grass");
+wrong(
+  "grass that cells can call up with a signal",
+  { place: SIGNAL + "\n  -> grass at 0.1 * scent" },
+  "Nothing limits",
+  "0.1 * scent",
+);
+wrong("grass that comes ever faster", { place: "  -> grass at 0.00001 * time" }, "Nothing limits", "* time");
+wrong(
+  "as much of the next thing in a row, which is worth more",
+  { place: DEAR, step: "    things -> 1 things.next at 0.1 * things" },
+  "more than it takes: 200%",
+  "things.next",
+);
+wrong(
+  "one of a row that is worth more",
+  { place: DEAR, step: "    things[0] -> 1 things[2] at 0.1" },
+  "more than it takes: 300%",
+  "things[2]",
+);
+wrong("something that is worth less than nothing", { place: "  has debt worth -1" }, "less than nothing", "has debt");
+
+// --- what is kept
+wrong("kept and lost", { place: "  has lime kept", step: "    lime -> energy at 0.1" }, "may get lost", "lime -> energy");
+wrong(
+  "kept, and lost at death",
+  { place: "  has lime kept", cell: "  has shell kept", step: "    lime -> shell at 0.1" },
+  "When a cell dies",
+  "dies when",
+);
+wrong("kept, and fading", { place: "  has lime kept, fades 1%" }, "can't fade", "lime kept");
+
+// --- others
+wrong("one of the others", { step: "    fear = other.energy" }, "stands for many cells", "fear = other");
+wrong(
+  "something that can't be added up",
+  { step: "    other.energy -> energy at 0.1 * sigmoid(energy - other.energy)" },
+  "can't be worked out",
+  "sigmoid(",
+);
+wrong("a bite below zero", { step: "    other.energy -> energy at teeth * other.energy" }, "can be below 0", "at teeth");
+wrong("giving to others", { step: "    energy -> other.energy at 0.1" }, "can't give anything to single others", "other.energy at");
+wrong("others at a place", { step: "    fear = sum(other.grass)" }, "lies at places", "other.grass");
+wrong("a number of this step", { step: "    x = 2 * energy\n    fear = sum(other.x)" }, "worked out in this step", "other.x");
+wrong("others when dividing", { divides: "    child.fear = others" }, "only counted while a cell lives", "child.fear");
+wrong("how much others have taken, too late", { divides: "    child.fear = lost(energy)" }, "is only known below", "child.fear");
+wrong(
+  "a number for each of the others, used alone",
+  { step: "    bites = 0.1 * other.teeth\n    fear = bites" },
+  "stands for many numbers",
+  "fear = bites",
+);
+once(
+  "a mistake in a number for each of the others",
+  { step: "    bites = 0.1 * fit(tooth, other.skin)\n    fear = sum(bites)" },
+  "There is no `tooth`",
+);
+wrong("a mean of all others", { step: "    fear = mean(other.energy)" }, "max(others, 1)", "mean");
+wrong("the largest of the others", { step: "    fear = max(other.energy)" }, "one by one", "max(other");
+
+// --- calculating
+wrong("a number instead of a condition", { step: "    if energy\n      fear = 1" }, "Here should be a condition", "if energy");
+wrong("a condition instead of a direction", { step: "    speed = energy > 1" }, "Speed is a direction", "speed =");
+wrong(
+  "a number that is remembered, as a condition",
+  { cell: "  remembers poor", dies: "energy = 0 or poor" },
+  "remembers poor flag",
+  "dies when",
+);
+wrong(
+  "rows of different length",
+  { cell: "  inherits nose[3]", step: "    fear = sum(nose * taste)" },
+  "`nose` has 3 numbers, `taste` has 4",
+  "nose *",
+);
+wrong(
+  "only in one case",
+  { step: "    if energy > 1\n      x = 1\n    fear = x" },
+  "only has a value in one of the cases",
+  "fear = x",
+);
+wrong(
+  "a function that is another one from case to case",
+  { step: "    f(x) = x\n    if energy > 1\n      f(x) = 2 * x\n    fear = f(1)" },
+  "from case to case",
+);
+wrong("too far", { step: "    fear = grass(0, 9)" }, "farther than 8 squares", "(0, 9)");
+wrong("no such place in a row", { step: "    fear = food[4]" }, "has the places 0 to 3", "= food[4]");
+wrong("changing an amount", { step: "    energy = energy - 0.1" }, "only change by arrows", "energy =");
+wrong("changing a gene", { step: "    teeth = 1" }, "`teeth` is inherited", "teeth =");
+wrong("a function without brackets", { step: "    fear = sigmoid" }, "is a function: sigmoid(x)", "= sigmoid");
+wrong("a slope of nothing", { step: "    speed = toward(energy)" }, "the same everywhere", "toward(");
+wrong("two directions multiplied", { step: "    speed = speed * speed" }, "dot(v, w)", "speed *");
+wrong("a direction and a number", { step: "    speed = speed + 1" }, "can't be added", "+ 1");
+wrong("a circle", { cell: "  a = b\n  b = a", step: "    fear = a" }, "depends on itself");
+wrong("unknown", { step: "    fear = hungr" }, "There is no `hungr`", "hungr");
+wrong("a taken name", { cell: "  sum = 3", step: "    fear = 1" }, "function of the language", "sum = 3");
+wrong("a name twice", { cell: "  remembers teeth" }, "already something called `teeth`", "remembers teeth");
+wrong("a function of another language", { step: "    speed = 0.1 * normalize(slope(grass))" }, "unit(v)", "normalize");
+wrong("an index", { step: "    -> food[k] at 0.1" }, "0..3", "food[k]");
+wrong(
+  "a place in a row with names",
+  { place: "  has matter[red, green]", step: "    matter.red -> energy at 0.1" },
+  "matter[red]",
+  "matter.red",
+);
+wrong(
+  "a place in a row with names, in a number",
+  { place: "  has matter[red, green]", step: "    fear = matter.red" },
+  "matter[red]",
+  "matter.red",
+);
+once("a line that is indented too far", { step: "    fear = 0\n      teeth2 = 1" }, "continues that one");
+once("tabs", { step: "\tfear = 0\n\tfear = 1" }, "not with tabs");
+
+// --- places
+wrong("a glow of cells", { show: "show\n  glow by others" }, "show what lies at places", "glow by");
+wrong("a ground of cells", { show: "show\n  places by fear" }, "belongs to cells", "places by");
+wrong("words out of nowhere", { place: "  -> soup[0xffff] at 0.01" }, "Places can't make or use up words", "0xffff");
+wrong(
+  "a place that takes from another",
+  { place: "  grass(1, 0) -> grass at 0.1 * grass" },
+  "but not take it from there",
+  "grass(1, 0)",
+);
+wrong("a wind from anywhere", { place: "  grass -> grass(toward(food[0])) at 0.1 * grass" }, "before the world runs", "(toward");
+wrong("a wind with luck", { place: "  grass -> grass(1, 0) at 0.1 * random() * grass" }, "can't depend on luck", "* random()");
+wrong("a place that knows cells", { place: "  -> food[0] at 0.01 * energy" }, "knows nothing about the cells", "energy");
+wrong("a cell that knows where it is", { step: "    fear = x" }, "doesn't know where", "fear = x");
+wrong("a misspelt property", { place: "  has honey spread 4%" }, "Did you mean `spreads`?", "honey");
+wrong("fading too much", { place: "  has honey fades 200%" }, "between 0% and 100%", "honey");
+
+// --- genes, memory, division, nets
+wrong("a whole number without bounds", { cell: "  inherits legs whole" }, "From where to where", "legs");
+wrong("bounds of a word", { cell: "  inherits lock word within 64 to 127" }, "A word has 16 bits", "lock");
+wrong("a word that is drawn from a range", { cell: "  inherits lock from 0 to 1" }, "within", "lock");
+wrong("eating while dividing", { divides: "    grass -> energy at 0.7" }, "can only give away what it has", "at 0.7");
+wrong("a daughter's amount set", { divides: "    child.energy = 1" }, "only change by arrows", "child.energy =");
+wrong("a daughter in a step", { step: "    child.fear = 1" }, "only below `divides when`", "child.fear");
+wrong(
+  "a flag that is set to a number",
+  { cell: "  remembers awake flag", step: "    awake = 2" },
+  "Here should be a condition",
+  "awake = 2",
+);
+wrong("a name that states use", { cell: "  remembers key" }, "Every cell has a `key` already", "remembers key");
+wrong("too many units", { step: "    think with 64 units about grass says push" }, "1 to 32 units", "64");
+wrong(
+  "too many connections",
+  { step: "    think with 32 units about food, taste, grass says push\n    fear = push" },
+  "700 are the most",
+  "think with",
+);
+wrong(
+  "an output with a taken name",
+  { step: "    think with 4 units about grass says teeth" },
+  "already something called `teeth`",
+  "says teeth",
+);
+wrong("a net that says nothing", { step: "    think with 4 units about grass" }, "says turn, push", "think");
+wrong(
+  "rows whose places are exchanged, with a net",
+  { top: "world\n  swap = 2%", step: "    think with 4 units about grass says push\n    fear = push" },
+  "leave out `swap`",
+);
+
+// --- what belongs to a state and not to laws
+for (const [line, words] of [
+  ["side = 256", "in its state"],
+  ["small = 128", "in its state"],
+  ["first = 1000", "in the state"],
+  ["rest = 100", "makes the first state"],
+])
+  wrong(`the setting ${line}`, { top: `world\n  ${line}` }, words, line);
+wrong("how much there is at the beginning", { place: "  has honey starts 1" }, "state", "honey");
+wrong("what cells have at the beginning", { cell: "  has load starts 1" }, "state", "load");
+wrong("what cells remember at the beginning", { cell: "  remembers home starts (0, 0)" }, "state", "home");
+
+// --- habits from other languages
+for (const [line, words] of [
+  ["fear = teeth ** 2", "^ for powers"],
+  ["fear += 1", "Write it out"],
+  ["if energy > 1 && fear > 1", "Write `and`"],
+  ["for k in 0..3", "no `for`"],
+  ["fear = energy > 1 ? 1 : 0", "if a then b else c"],
+  ["fear = max(1, 2", "Brackets have to be closed"],
+  ["let x = 3", "no `let`"],
+])
+  wrong(`the habit ${line}`, { step: `    ${line}` }, words, line);
+
+// --- knobs
+wrong("a knob that is no number", { top: "knob a = 0 / 0 from 0 to 1" }, "is no number", "knob a");
+for (const [v, words] of [
+  ["2%", null],
+  [0.02, null],
+  ["", "is no number"],
+  ["fast", "is no number"],
+] as const)
+  test(`a knob set to "${v}"`, () => {
+    const e = said(world({ top: "knob a = 0.01 from 0 to 1" }), { a: v });
+    if (!words) return assert.equal(e, null);
+    assert.ok(e?.message.includes(words), e?.message ?? "it was understood");
+    assert.equal(e.list.length, 1);
+  });
+test("a knob that there isn't", () => assert.match(said(world({}), { b: 1 })!.message, /no knob called `b`/));
+
+// --- whole texts
+test("a world without cells", () => {
+  assert.match(said("place\n  has a\n  -> a at 1\n")!.message, /has no cells/);
+});
+test("nobody divides", () => {
+  const text = "place\n  has a\n  -> a at 1\ncell\n  has e\n  each step\n    a -> e at 0.1\n  dies when e = 0\n";
+  assert.match(said(text)!.message, /Nobody ever divides/);
+});
+test("several mistakes at once", () => {
+  const e = said(world({ step: "    fear = hungr\n    speed = 1\n    gras -> energy at 1" }));
+  assert.equal(e?.list.length, 3, e?.message);
+});
+test("only a soup at places: a message with its line", () => {
+  const text =
+      "place\n  has soup[word]\ncell\n  has energy\n  each step\n    soup[3] -> energy at 0.1\n  divides when energy > 2\n  dies when energy = 0\n",
+    e = said(text);
+  assert.equal(e?.list[0].at.line, 1, e?.message);
+});
+test("nothing that is written in laws gets into a program", () => {
+  const odd = "Zq9 */ fn evil",
+    { files } = compile(`# ${odd}\n` + world({ cell: "  remembers strangename", step: "    strangename = 1 # Zq9" }), { side: 64 });
+  for (const code of Object.values(files)) assert.ok(!/Zq9|strangename/.test(code));
+});
