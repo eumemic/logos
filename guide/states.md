@@ -68,9 +68,9 @@ For the usual case, cells at random places with genes by chance, there is a help
 
     logos start 3290.logos 3290.start.json first.safetensors
 
-An amount can be a number, a row, `{ "from": ..., "to": ... }` for anything in between by chance, or, if the recipe is a program (`.js`, with `export default`), a function that gets `random()`, for places `x`, `y` and `side`, for cells what has been said about this `cell` before. What isn't mentioned is 0; genes lie between -1 and 1, or within their bounds. `"rest": 300` lets the places alone for so many steps before the first cells come.
+An amount can be a number, `{ "from": ..., "to": ... }` for anything in between by chance, or a row of these; if the places of a row have names, `matter[red, green, blue]`, it can be `{ "red": 1, "blue": 0.5 }`, too. If the recipe is a program (`.js`, with `export default`), an amount can also be a function that gets `random()`, for places `x`, `y` and `side`, for cells what has been said about this `cell` before. What isn't mentioned is 0; genes lie between -1 and 1, or within their bounds. `"rest": 300` lets the places alone for so many steps before the first cells come.
 
-The helper is only a helper. In Python, for example:
+The helper is only a helper. In Python, for example (mind the kinds: without `np.float32` numpy makes numbers of 64 bits, which a state doesn't have):
 
 ```python
 import numpy as np

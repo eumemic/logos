@@ -161,6 +161,17 @@ wrong(
   "fear = bites",
 );
 once(
+  "a speed that depends on each of the others",
+  { step: "    crowd = other.energy\n    speed = crowd * jitter()" },
+  "`crowd` depends on the others, so it stands for many numbers",
+);
+wrong(
+  "where a daughter begins depends on each of the others",
+  { divides: "    away = other.energy * jitter()" },
+  "stands for many cells",
+  "away =",
+);
+once(
   "a mistake in a number for each of the others",
   { step: "    bites = 0.1 * fit(tooth, other.skin)\n    fear = sum(bites)" },
   "There is no `tooth`",

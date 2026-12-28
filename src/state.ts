@@ -31,6 +31,8 @@ export interface Field {
   name: string;
   kind: Kind;
   shape: ("side" | "cells" | number)[];
+  /** What the places of a row are called, if they have names. */
+  names?: string[];
   low?: number;
   high?: number;
   /** Has to be smaller than this. */
@@ -120,8 +122,10 @@ export function write(state: State): Uint8Array<ArrayBuffer> {
   const from: Record<string, number> = {};
   let at = 0;
   for (const name of names) {
-    const { kind, shape } = state.lists[name],
-      end = at + BYTES[kind] * size(shape);
+    const { kind, shape } = state.lists[name];
+    if (!(kind in BYTES))
+      throw new Misfits([`\`${name}\` has the kind ${kind}, and a state knows only ${Object.keys(BYTES).join(", ")}.`]);
+    const end = at + BYTES[kind] * size(shape);
     head[name] = { dtype: kind, shape, data_offsets: [(from[name] = at), end] };
     at = end;
   }
@@ -171,7 +175,7 @@ export function read(file: Uint8Array | ArrayBuffer): State {
       continue;
     }
     if (!(kind in BYTES)) {
-      wrong.push(`${name}: a state has no numbers of the kind ${String(kind)}, only ${Object.keys(BYTES).join(", ")}.`);
+      lists[name] = { kind, shape, data: new Uint8Array(0) }; // `misfits` says which kind it should be, together with all else that is wrong
       continue;
     }
     const [from, to] = ends;

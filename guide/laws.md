@@ -223,7 +223,7 @@ All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a
 
 ## What is worth looking at
 
-`show` has nothing to do with the laws of a world. It only says what one should see; which colours that gets isn't said. `cells by hunter` (now: blue is little, then green, yellow, red), `cells by skin, hunter` (an angle goes around all colours; a second thing makes cells paler), `cells by speed`. `places by grass, stone` is the ground below them, and `glow by heat` something that shines; both are bright where there is about 1 of it. Take a share of it if it is too bright: `places by grass / 4`. Without it, or with `cells by kin`, cells are coloured by kinship: relatives look alike.
+`show` has nothing to do with the laws of a world. It only says what one should see; which colours that gets isn't said. `cells by hunter` (now: blue is little, then green, yellow, red), `cells by skin, hunter` (an angle goes around all colours; a second thing makes cells paler), `cells by speed`. `places by grass, stone` is the ground below them, and `glow by heat` something that shines; both are bright where there is about 1 of it. Take a share of it if it is too bright: `places by grass / 4`. In the pictures that Logos draws itself, the first of the places is green, the second brown, the third blue and the fourth violet; in a row each place has a colour of its own, from all around the circle. Without it, or with `cells by kin`, cells are coloured by kinship: relatives look alike.
 
 ## Words
 

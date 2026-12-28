@@ -17,7 +17,7 @@ export interface Trial {
   problems: string[];
   /** The world at a few moments. */
   life: { step: number; cells: number; numbers: Mean[] }[];
-  /** The fewest and the most cells after the first twentieth, and when that was. */
+  /** The fewest and the most cells after the first twentieth of the steps, and when that was. */
   fewest: [cells: number, step: number];
   most: [cells: number, step: number];
   /** How many cells still live at the end if nothing comes from outside. */
@@ -72,7 +72,7 @@ export function averages({ form }: Compiled, { lists, cells, side }: State): Mea
       };
     if (f.kind === "U16") out.push({ name: `${own} (different ones)`, mean: new Set(data).size, spread: null });
     else if (row === 1) out.push({ name: own, ...of([0]) });
-    else if (row <= 6) for (let k = 0; k < row; k++) out.push({ name: `${own}[${k}]`, ...of([k]) });
+    else if (row <= 6) for (let k = 0; k < row; k++) out.push({ name: `${own}[${f.names?.[k] ?? k}]`, ...of([k]) });
     else out.push({ name: `${own} (${places ? "all" : "mean of"} ${row})`, ...of([...Array(row).keys()]) });
   }
   return out;
@@ -102,7 +102,7 @@ function table(life: Trial["life"]): string[] {
     ),
   ];
 }
-/** The middle of the part of the world, a fifth of its width, in which most cells are; as a view wants to have it: from 0 to 1, y upwards. */
+/** The middle of the part of the world, a fifth of its width, in which most cells are; as a view wants to have it: from 0 to 1. */
 function crowd({ lists, side }: State): { x: number; y: number } {
   const { data } = lists["cell.place"],
     many = new Uint32Array(25),
@@ -115,7 +115,7 @@ function crowd({ lists, side }: State): { x: number; y: number } {
     sums[2 * k + 1] += y;
   }
   const k = many.indexOf(Math.max(...many)); // where they are on the average there
-  return many[k] ? { x: sums[2 * k] / many[k], y: 1 - sums[2 * k + 1] / many[k] } : { x: 0.5, y: 0.5 };
+  return many[k] ? { x: sums[2 * k] / many[k], y: sums[2 * k + 1] / many[k] } : { x: 0.5, y: 0.5 };
 }
 /** Have there been as few cells as in the end before, after the first boom, and did they become ten times as many again? Then it is only a bad time. */
 function cameBack(counted: [number, number][], last: number): boolean {
@@ -182,14 +182,15 @@ export async function tryOut({
   const cells = life.map((l) => l.cells),
     last = cells.at(-1) ?? 0,
     peak = Math.max(0, ...cells),
-    later = counted.filter(([, t]) => t > steps / 20),
+    after = Math.floor(steps / 20), // before that everything is in motion
+    later = counted.filter(([, t]) => t > after),
     fewest = later.reduce((a, b) => (b[0] < a[0] ? b : a), later[0] ?? [0, 0]),
     most = later.reduce((a, b) => (b[0] > a[0] ? b : a), later[0] ?? [0, 0]),
     many = (n: number) => n.toLocaleString("en"),
     full = counted.filter(([n]) => n > 0.97 * about.room).length / Math.max(counted.length, 1);
   if (last)
     say(
-      `between these moments there were ${many(fewest[0])} cells at least (step ${fewest[1]}) and ${many(most[0])} at most (step ${most[1]})`,
+      `after step ${after} there were ${many(fewest[0])} cells at least (step ${fewest[1]}) and ${many(most[0])} at most (step ${most[1]})`,
     );
   say(`${many(speed)} steps a second`);
   if (!last)

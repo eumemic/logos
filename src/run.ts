@@ -16,7 +16,7 @@ export interface View {
   target: GPUTextureView;
   width: number;
   height: number;
-  /** The middle of the picture, from 0 to 1 across the world and up. */
+  /** The middle of the picture: how far from the left and from the top of the world, from 0 to 1. */
   x: number;
   y: number;
   /** 1: the world fills the picture, 2: half of it. */
@@ -300,7 +300,7 @@ struct Cell { place: vec2f, speed: vec2f, energy: f32, age: u32, alive: u32, col
 struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) tint: vec3f };
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
   let c = cells[i]; var o: Out; o.at = vec4f(9.0, 9.0, 9.0, 1.0); if (c.alive == 0u) { return o; }
-  let uv = vec2f(f32(v & 1u), f32(v >> 1u)) * 2.0 - 1.0; let p = c.place / ${about.side}.0; let d = vec2f(p.x, 1.0 - p.y) - eye.at;
+  let uv = vec2f(f32(v & 1u), f32(v >> 1u)) * 2.0 - 1.0; let d = c.place / ${about.side}.0 - eye.at;
   o.at = vec4f((d - round(d) + uv * eye.size) * eye.clip, 0.0, 1.0); o.uv = uv; o.tint = unpack4x8unorm(c.colour).rgb; return o; }
 @fragment fn fs(o: Out) -> @location(0) vec4f {
   let r = length(o.uv); let a = 1.0 - smoothstep(1.0 - eye.soft, 1.0, r); return vec4f(o.tint * 1.2 * (1.0 - 0.45 * r * r) * a, a); }`,
@@ -332,7 +332,7 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) 
           code: `${EYE} @group(0) @binding(1) var picture: texture_2d<f32>; @group(0) @binding(2) var smooth_: sampler;
 struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
 @vertex fn vs(@builtin(vertex_index) v: u32) -> Out {
-  let c = vec2f(f32((v << 1u) & 2u), f32(v & 2u)) * 2.0 - 1.0; let d = eye.at + c / eye.clip; return Out(vec4f(c, 0.0, 1.0), vec2f(d.x, 1.0 - d.y)); }
+  let c = vec2f(f32((v << 1u) & 2u), f32(v & 2u)) * 2.0 - 1.0; let d = eye.at + c / eye.clip; return Out(vec4f(c, 0.0, 1.0), d); }
 @fragment fn fs(o: Out) -> @location(0) vec4f { return vec4f(textureSampleLevel(picture, smooth_, o.uv, 0.0).rgb, 1.0); }`,
         }),
         back = await device.createRenderPipelineAsync({

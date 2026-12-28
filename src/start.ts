@@ -1,10 +1,13 @@
 // Makes a first state for a world, for the usual case: cells at random places, with genes by chance. No law knows about this; whoever wants something else makes a state in another way.
 import type { Compiled } from "./compile.ts";
+import { nearest } from "./parse.ts";
 import { check, empty, hash, Misfits, shaped, size } from "./state.ts";
 import type { Field, List, State } from "./state.ts";
 
-/** What somebody can say about a list: a number for all; a row, with one number for each of its places; `from` and `to`: by chance, anything in between; or a function (then it is no JSON any more). */
-export type Amount = number | boolean | number[] | { from: number; to: number } | ((one: One) => number | boolean | number[]);
+/** One number: always the same, or by chance anything in between. */
+type Part = number | boolean | { from: number; to: number };
+/** What somebody can say about a list: one number for all; a row, with one for each of its places, or by their names, if they have some; or a function (then it is no JSON any more). */
+export type Amount = Part | Part[] | { [place: string]: Part } | ((one: One) => number | boolean | number[]);
 /** What such a function gets: whose turn it is. */
 export interface One {
   /** A number from 0 to 1, each time another one. */
@@ -59,6 +62,50 @@ function byChance(f: Field): Amount {
   return Math.max(low, -1) < Math.min(high, 1) ? { from: Math.max(low, -1), to: Math.min(high, 1) } : { from: low, to: high };
 }
 const WHOLE = ["U16", "I16", "U32"];
+const isRange = (v: unknown): v is { from: number; to: number } =>
+    typeof v === "object" &&
+    v !== null &&
+    Object.keys(v).length === 2 &&
+    "from" in v &&
+    "to" in v &&
+    isNumber(v.from) &&
+    isNumber(v.to),
+  isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v),
+  isPart = (v: unknown): v is Part => isNumber(v) || typeof v === "boolean" || isRange(v);
+/** What has been said about a list, with the names of places in a row replaced: Part, Part[] or a function; or why that isn't possible. `row`: how many numbers each cell or square has. */
+function understood(
+  f: Field,
+  said: unknown,
+  row: number,
+): { how: Part | Part[] | Extract<Amount, Function> } | { wrong: string } {
+  if (typeof said === "function") return { how: said as Extract<Amount, Function> };
+  const names = f.names ?? [],
+    named = typeof said === "object" && said !== null && !Array.isArray(said) && names.length > 0 && !isRange(said);
+  if (named) {
+    const odd = Object.keys(said as object).find((k) => !names.includes(k)),
+      near = odd && nearest(odd, names);
+    if (odd)
+      return {
+        wrong: `\`${f.name}\` has no place \`${odd}\`, only ${names.join(", ")}.${near ? ` Did you mean \`${near}\`?` : ""}`,
+      };
+    said = names.map((k) => (said as Record<string, unknown>)[k] ?? 0);
+  }
+  if (isPart(said)) return { how: said };
+  if (Array.isArray(said) && said.length !== row)
+    return {
+      wrong: `\`${f.name}\` has ${row} number${row === 1 ? "" : "s"} for each ${f.name.startsWith("place.") ? "square" : "cell"}, and here are ${said.length}.`,
+    };
+  if (Array.isArray(said) && said.every(isPart)) return { how: said };
+  const ways = [
+    "a number",
+    ...(row > 1 ? [`a row of ${row}`] : []),
+    ...(names.length ? [`{ "${names[0]}": 1 }`] : []),
+    `{ "from": 0, "to": 1 }`,
+  ];
+  return {
+    wrong: `\`${f.name}\` can be ${ways.slice(0, -1).join(", ")} or ${ways.at(-1)}, and here is ${JSON.stringify(said)}.`,
+  };
+}
 
 /** A first state. `places`: a state from which comes what lies at places, as far as the recipe says nothing about it; for example that of a world without cells, after a while. */
 export function start(
@@ -73,67 +120,68 @@ export function start(
     ...Object.fromEntries(Object.entries(place).map(([k, v]) => [`place.${k}`, v])),
     ...Object.fromEntries(Object.entries(cell).map(([k, v]) => [`cell.${k}`, v])),
   };
-  for (const name of Object.keys(says)) if (!form.some((f) => f.name === name)) wrong.push(`\`${name}\` isn't in the laws.`);
+  const hint = (name: string) => {
+    const near = nearest(
+      name,
+      form.map((f) => f.name),
+    );
+    return near ? ` Did you mean \`${near}\`?` : "";
+  };
+  for (const name of Object.keys(says))
+    if (!form.some((f) => f.name === name)) wrong.push(`\`${name}\` isn't in the laws.${hint(name)}`);
+  if (!Number.isInteger(cells) || cells < 0)
+    throw new Misfits([`How many cells? "cells" should be a whole number, and is ${JSON.stringify(cells)}.`]);
   const first = form.find((f) => "cell" in f.lies && f.lies.cell === "energy");
   if (cells > 0 && first && says[first.name] === undefined)
     wrong.push(
       `How much \`${first.name.slice(5)}\` do the first cells have? For example "cell": { "${first.name.slice(5)}": 0.6 }`,
     );
+  // Where cells are, what their luck is drawn from and who their relatives are
+  const usually: Record<string, Amount> = {
+      "cell.place": { from: 0, to: about.side },
+      "cell.key": ({ random }) => Math.floor(random() * 65536) * 65536 + Math.floor(random() * 65536) || 1,
+      "cell.kin": { from: 0, to: 1 },
+    },
+    isPlace = (f: Field) => f.name.startsWith("place."),
+    todo = form.map((f) => {
+      const row = size(shaped(f.shape, state).slice(isPlace(f) ? 2 : 1)),
+        what = understood(f, says[f.name] ?? usually[f.name] ?? byChance(f), row);
+      if ("wrong" in what) wrong.push(what.wrong);
+      return { f, row, how: "how" in what ? what.how : 0 };
+    });
   if (wrong.length) throw new Misfits(wrong);
   const known: Record<string, number | number[]>[] = Array.from({ length: cells }, () => ({}));
-  for (const f of form) {
-    const said = says[f.name],
-      old: List | undefined = places?.lists[f.name];
-    if (said === undefined && f.name.startsWith("place.") && old) {
+  for (const { f, row, how } of todo) {
+    const old: List | undefined = places?.lists[f.name];
+    if (says[f.name] === undefined && isPlace(f) && old) {
       state.lists[f.name] = old;
       continue;
     }
     const shape = shaped(f.shape, state),
-      all = size(shape),
-      many = f.name.startsWith("place.") ? about.side ** 2 : cells,
-      row = many ? all / many : 0,
-      data = empty(f.kind, all),
-      luck = drawer(seed, f.name);
+      many = isPlace(f) ? about.side ** 2 : cells,
+      data = empty(f.kind, many * row),
+      luck = drawer(seed, f.name),
+      whole = WHOLE.includes(f.kind);
     state.lists[f.name] = { kind: f.kind, shape, data };
-    // Where cells are, what their luck is drawn from and who their relatives are
-    const how: Amount =
-      said ??
-      (f.name === "cell.place"
-        ? { from: 0, to: about.side }
-        : f.name === "cell.key"
-          ? ({ random }) => Math.floor(random() * 65536) * 65536 + Math.floor(random() * 65536) || 1
-          : f.name === "cell.kin"
-            ? { from: 0, to: 1 }
-            : byChance(f));
-    const put = (k: number, v: number | boolean) => {
-      const x = Number(v);
-      data[k] = WHOLE.includes(f.kind) ? Math.floor(x) : x;
-    };
     for (let i = 0; i < many; i++) {
-      const random = typeof how === "number" ? null : luck(i);
-      if (typeof how === "number" || typeof how === "boolean") for (let k = 0; k < row; k++) put(i * row + k, how);
-      else if (Array.isArray(how) || typeof how === "function") {
-        const v =
+      const random = luck(i),
+        v =
           typeof how === "function"
             ? how({
-                random: random!,
+                random,
                 x: (i % about.side) + 0.5 - about.side / 2,
                 y: Math.floor(i / about.side) + 0.5 - about.side / 2,
                 side: about.side,
                 cell: known[i] ?? {},
               })
             : how;
-        if (Array.isArray(v) && v.length !== row)
-          throw new Misfits([
-            `\`${f.name}\` has ${row} number${row === 1 ? "" : "s"} for each ${f.name.startsWith("place.") ? "square" : "cell"}, and here are ${v.length}.`,
-          ]);
-        for (let k = 0; k < row; k++) put(i * row + k, Array.isArray(v) ? v[k] : v);
-      } else {
-        const wide = how.to - how.from + (WHOLE.includes(f.kind) ? 1 : 0);
-        for (let k = 0; k < row; k++) put(i * row + k, how.from + wide * random!());
+      if (Array.isArray(v) && v.length !== row) throw new Misfits([(understood(f, v, row) as { wrong: string }).wrong]);
+      for (let k = 0; k < row; k++) {
+        const part = Array.isArray(v) ? v[k] : v,
+          x = typeof part === "object" ? part.from + (part.to - part.from + (whole ? 1 : 0)) * random() : Number(part);
+        data[i * row + k] = whole ? Math.floor(x) : x;
       }
-      if (f.name.startsWith("cell."))
-        known[i][f.name.slice(5)] = row === 1 ? data[i * row] : Array.from(data.subarray(i * row, (i + 1) * row));
+      if (!isPlace(f)) known[i][f.name.slice(5)] = row === 1 ? data[i] : Array.from(data.subarray(i * row, (i + 1) * row));
     }
   }
   return check(compiled, state);

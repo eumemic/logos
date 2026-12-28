@@ -246,7 +246,6 @@ broken(
   (_, head) => ((head.__metadata__.logos = "2"), head),
   /version 2 of this format, and I know version 1/,
 );
-broken("with numbers of an unknown kind", (_, head) => ((head["cell.fear"].dtype = "F64"), head), /no numbers of the kind F64/);
 broken("with a shape that is no shape", (_, head) => ((head["cell.fear"].shape = [-1]), head), /its shape or its place/);
 broken(
   "with a shape that doesn't fit its numbers",
@@ -260,3 +259,23 @@ broken(
 );
 broken("with a time that is none", (_, head) => ((head.__metadata__.time = "soon"), head), /time is soon/);
 broken("with a list that is nothing", (_, head) => ((head["cell.fear"] = null), head), /its shape or its place/);
+test("refused: numbers of an unknown kind, as numpy makes them, together with all else that is wrong", () => {
+  const file = write(some()),
+    long = new DataView(file.buffer).getUint32(0, true),
+    head = JSON.parse(new TextDecoder().decode(file.subarray(8, 8 + long))),
+    bytes = 8 * 50;
+  // 50 numbers of 64 bits at the end of the file, and one list is missing
+  head["cell.fear"] = { dtype: "F64", shape: [50], data_offsets: [file.length - 8 - long, file.length - 8 - long + bytes] };
+  delete head["cell.teeth"];
+  const text = new TextEncoder().encode(JSON.stringify(head)),
+    odd = new Uint8Array(8 + text.length + file.length - 8 - long + bytes);
+  new DataView(odd.buffer).setUint32(0, text.length, true);
+  odd.set(text, 8);
+  odd.set(file.subarray(8 + long), 8 + text.length);
+  const state = read(odd);
+  assert.deepEqual(misfits(compiled, state), [
+    "`cell.teeth` is missing: F16, cells.",
+    "`cell.fear` should be F32, 50, and is F64, 50.",
+  ]);
+  assert.throws(() => write(state), /`cell.fear` has the kind F64, and a state knows only F32/);
+});

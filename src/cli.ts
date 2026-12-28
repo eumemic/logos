@@ -21,7 +21,7 @@ logos start LAWS RECIPE STATE [--side 512] [--seed 1]
 logos run LAWS STATE STEPS [STATE] [--seed 1] [--set KNOB=VALUE] [--picture FILE.png]
     lets a world live for so many steps, and writes down the state that it is in then
 logos try LAWS RECIPE|STATE [--steps 20000 | --at 100,500,2000] [--side 256] [--seed 1] [--set KNOB=VALUE] [--out FOLDER] [--no-dark] [--json]
-    lets a world live and says what becomes of it, with pictures; for those who write laws
+    lets a world live and says what becomes of it, with pictures; for those who write laws. In another size than that of the recipe there are as many cells on a square as there
 logos state STATE
     what is in a state?
 
@@ -95,8 +95,16 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
       compiled = compile(readFileSync(file, "utf8"), { side: whole("--side", said.side, 512), set }),
       { about, form, notes, files } = compiled;
     for (const n of notes) console.log(`note: ${n}`);
+    // How many numbers of each kind a cell has, without what every cell has
+    const numbers = (what: (f: (typeof form)[number]) => boolean) =>
+        form.filter(what).reduce((sum, f) => sum + f.shape.slice(1).reduce<number>((a, n) => a * Number(n), 1), 0),
+      genes = numbers((f) => ("gene" in f.lies && f.name !== "cell.kin") || ("net" in f.lies && f.lies.of !== "units")),
+      others = numbers(
+        (f) =>
+          "carried" in f.lies || ("cell" in f.lies && f.lies.cell === "energy") || ("net" in f.lies && f.lies.of === "units"),
+      );
     console.log(
-      `${nameOf(file)}: with ${about.side} x ${about.side} squares there is room for ${many(about.room)} cells, each with ${many(2 * about.words)} genes and ${about.state} other numbers, ${Math.round(about.memory / 1e6)} MB in all`,
+      `${nameOf(file)}: with ${about.side} x ${about.side} squares there is room for ${many(about.room)} cells, ${Math.round(about.memory / 1e6)} MB in all. A cell inherits ${many(genes)} number${genes === 1 ? "" : "s"}, and has or remembers ${others}`,
     );
     for (const f of compiled.facts()) console.log(`  ${f}`);
     console.log("a state of this world has these lists:");
@@ -161,6 +169,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
     const state = await stateFrom(laws, from, side, seed);
     mkdirSync(out, { recursive: true });
     say(`${(await card()).name}; ${state.side} x ${state.side} squares, ${many(state.cells)} cells at the beginning`);
+    for (const [knob, v] of Object.entries(set)) say(`${knob} is set to ${v}`);
     const trial = await tryOut({
       ...{ laws, state, at, seed, set, say, dark: !said["no-dark"] },
       picture: (file) => writeFileSync(picture, file),

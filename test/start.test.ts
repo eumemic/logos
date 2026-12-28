@@ -80,8 +80,28 @@ test("places from another state, but what the recipe says goes first", () => {
   assert.ok(lists["place.grass"].data.every((v) => v === 3));
   assert.ok(lists["place.food"].data.every((v) => v === 1));
 });
+test("rows whose places have names, and rows with something in between", () => {
+  const compiled = compile(world({ place: "  has matter[red, green, blue]", cell: "  inherits likes[matter]" }), { side: 32 }),
+    { lists } = start(compiled, {
+      cells: 100,
+      place: { matter: { red: 0.5, blue: { from: 1, to: 2 } } },
+      cell: { energy: 1, likes: { green: 1 }, taste: [0, { from: 1, to: 2 }, 0, 3] },
+    }),
+    of = (name: string, row: number, k: number) => Array.from(lists[name].data).filter((_, i) => i % row === k);
+  assert.ok(of("place.matter", 3, 0).every((v) => v === 0.5) && of("place.matter", 3, 1).every((v) => v === 0));
+  assert.ok(range(of("place.matter", 3, 2))[0] >= 1 && range(of("place.matter", 3, 2))[1] > 1.9);
+  assert.deepEqual(Array.from(lists["cell.likes"].data.slice(3, 6)), [0, 1, 0]);
+  assert.ok(of("cell.taste", 4, 1).every((v) => v >= 1 && v <= 2) && of("cell.taste", 4, 3).every((v) => v === 3));
+});
 for (const [what, recipe, words] of [
-  ["a name that isn't in the laws", { cell: { enrgy: 1 } }, /`cell.enrgy` isn't in the laws/],
+  ["a name that isn't in the laws", { cell: { enrgy: 1 } }, /`cell.enrgy` isn't in the laws. Did you mean `cell.energy`/],
+  [
+    "names for a row that has none",
+    { place: { food: { moss: 1 } } as any },
+    /`place.food` can be a number, a row of 4 or {.*and here is {"moss":1}/,
+  ],
+  ["a text instead of a number", { place: { grass: "0.5" } as any }, /`place.grass` can be a number or {.*and here is "0.5"/],
+  ["a number of cells that is none", { cells: 0.5 }, /"cells" should be a whole number, and is 0.5/],
   ["a row that is too long", { cell: { taste: [1, 2] } }, /has 4 numbers for each cell, and here are 2/],
   ["a gene outside of its bounds", { cell: { legs: 9 } }, /within 0 to 5/],
   ["more cells than there is room for", { cells: 100000 }, /There are 100,000 cells/],

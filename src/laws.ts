@@ -102,6 +102,8 @@ interface AtPlaces extends Base {
   what: "water";
   water: Water;
   n: number;
+  /** What the places of a row are called, if they have names. */
+  names?: string[];
   kept: boolean;
   worth: Num;
 }
@@ -114,6 +116,7 @@ interface InSoup extends Base {
 interface Own extends Base {
   what: "own";
   n: number;
+  names?: string[];
   /** The first single amount lies in the cell itself, all others in what it carries. */
   slot: boolean;
   carried: Carried | null;
@@ -124,12 +127,14 @@ interface Inherited extends Base {
   what: "gene";
   gene: Gene;
   n: number;
+  names?: string[];
   of?: string;
   whole: boolean;
 }
 interface Remembered extends Base {
   what: "memory";
   n: number;
+  names?: string[];
   type: "number" | "word" | "truth" | "pair";
   angle: boolean;
   carried: Carried;
@@ -651,7 +656,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
         if (env.under.includes(e)) fail(`\`${n.name}\` depends on itself.`, n.at);
         return ev(e.value, { ...env, vars: new Map(), params: null, path: "", under: [...env.under, e] });
       case "own":
-        return env.state.own?.get(e as any) ?? fail("The amounts of a cell aren't known here.", n.at);
+        return env.state.own?.get(e) ?? fail("The amounts of a cell aren't known here.", n.at);
       case "gene":
         return env.state.gene?.(e, n) ?? fail("Genes aren't known here.", n.at);
       case "memory":
@@ -1051,7 +1056,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
       }
     });
   /** How many of something there are: food[4], taste[food] (one for each food), matter[red, green, blue]. */
-  function sized(d: Declared): { n: number; of?: string; word?: true } {
+  function sized(d: Declared): { n: number; of?: string; word?: true; names?: string[] } {
     if (!d.size) return { n: 1 };
     const [a] = d.size;
     if (d.size.length > 1) {
@@ -1060,14 +1065,14 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
         declare(x.name, x.at, { what: "element", k, inside: null, ...NAMED });
         used.add(x.name);
       });
-      return { n: d.size.length };
+      return { n: d.size.length, names: d.size.map((x) => (x.t === "name" ? x.name : "")) };
     }
     if (a.t === "name" && a.name === "word" && !names.has("word")) return { n: 1, word: true };
     const e = a.t === "name" ? names.get(a.name) : undefined;
     if (a.t === "name" && (e?.what === "water" || e?.what === "own" || e?.what === "gene" || e?.what === "memory")) {
       used.add(a.name);
       if (!(e.n > 1)) fail(`\`${a.name}\` is a single thing, so there is nothing to have one for each of.`, a.at);
-      return { n: e.n, of: (e.what === "gene" && e.of) || a.name };
+      return { n: e.n, of: (e.what === "gene" && e.of) || a.name, names: e.names };
     }
     if (a.t === "name" && !e)
       fail(
@@ -1098,7 +1103,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
       for (const d of s.names)
         attempt(() => {
           const { props: p } = s,
-            { n, word } = sized(d),
+            { n, word, names } = sized(d),
             /** One share for all numbers of a row, or one for each. */
             shares = (x: Prop, most: number, what: string): number | number[] => {
               const { at } = value(x),
@@ -1148,13 +1153,22 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
           });
           if (p.kept && water.fade.some(Boolean)) fail(`\`${d.name}\` is kept, so it can't fade.`, p.fades.at);
           waters.push(water);
-          declare(d.name, d.at, { what: "water", inside: "place", water, n, kept: !!p.kept, worth: worthOf(p, n), ...NAMED });
+          declare(d.name, d.at, {
+            what: "water",
+            inside: "place",
+            water,
+            n,
+            names,
+            kept: !!p.kept,
+            worth: worthOf(p, n),
+            ...NAMED,
+          });
         }, [d.name]);
   for (const s of of("cell"))
     if (s.t === "has")
       for (const d of s.names)
         attempt(() => {
-          const { n, word } = sized(d);
+          const { n, word, names } = sized(d);
           if (word) fail("Cells can't hold a soup, only single amounts and rows of them.", d.at);
           const first = !slot && n === 1,
             carried = first ? null : new Carried({ name: safe(d.name), n });
@@ -1165,7 +1179,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
           declare(d.name, d.at, {
             what: "own",
             inside: "cell",
-            n,
+            ...{ n, names },
             carried,
             slot: first,
             kept: !!s.props.kept,
@@ -1179,7 +1193,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
       for (const d of s.names)
         attempt(() => {
           const { props: p } = s,
-            { n, word, of: each_ } = sized(d);
+            { n, word, names, of: each_ } = sized(d);
           if (word) fail("A gene that is a word: inherits door word", d.at);
           const kinds = ["angle", "word", "whole"].filter((k) => p[k]);
           if (kinds.length > 1) fail(`A gene is one of these: ${kinds.join(" or ")}.`, p[kinds[1]].at);
@@ -1213,13 +1227,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
             rate: p.changes ? constant(value(p.changes)) : null,
           });
           parts.push(gene);
-          declare(d.name, d.at, { what: "gene", inside: "cell", gene, n, of: each_, whole: !!p.whole, ...NAMED });
+          declare(d.name, d.at, { what: "gene", inside: "cell", gene, n, names, of: each_, whole: !!p.whole, ...NAMED });
         }, [d.name]);
   for (const s of of("cell"))
     if (s.t === "remembers")
       for (const d of s.names)
         attempt(() => {
-          const { n, word } = sized(d),
+          const { n, word, names } = sized(d),
             { props: p } = s;
           if (word) fail("To remember a word: remembers guest word", d.at);
           const kinds = ["word", "angle", "flag", "direction"].filter((k) => p[k]);
@@ -1234,7 +1248,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
           declare(d.name, d.at, {
             what: "memory",
             inside: "cell",
-            n,
+            ...{ n, names },
             type,
             angle: !!p.angle,
             carried: make(type === "pair" ? `${d.name}__x` : safe(d.name)),
@@ -1686,7 +1700,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
   }
   function set_(s: Of<"set"> & Here, env: Env): void {
     const e = names.get(s.name),
-      many = !s.params && !e && env.inside === "cell" && !!env.state.sum && ofOthers(s.value, env),
+      its = s.name === "speed" || (s.name === "away" && "away" in env), // where this cell goes, or its daughter
+      many = !s.params && !e && !its && env.inside === "cell" && !!env.state.sum && ofOthers(s.value, env),
       v = s.params ? num(0) : ev(s.value, many ? { ...env, other: "sum" } : env);
     if (e?.what === "broken") throw new Skip();
     if (s.name === "speed") {
@@ -2178,12 +2193,16 @@ function formOf(waters: (Water | Soup)[], parts: (Gene | Carried | Net)[], names
   const form: Field[] = [],
     row = (n: number) => (n > 1 ? [n] : []),
     put = (name: string, kind: Kind, shape: Field["shape"], more: Omit<Field, "name" | "kind" | "shape">) =>
-      form.push({ name, kind, shape, ...more });
+      form.push({ name, kind, shape, ...more }),
+    called = (name: string) => {
+      const e = names.get(name);
+      return e && "names" in e && e.names ? { names: e.names } : {};
+    };
   for (const w of waters)
     if (w instanceof Soup) {
       put(`place.${w.name}.words`, "U16", ["side", "side", w.places], { lies: { soup: w, of: "words" } });
       put(`place.${w.name}.amounts`, "U16", ["side", "side", w.places], { lies: { soup: w, of: "amounts" } });
-    } else put(`place.${w.name}`, "F32", ["side", "side", ...row(w.n)], { low: 0, lies: { water: w } });
+    } else put(`place.${w.name}`, "F32", ["side", "side", ...row(w.n)], { ...called(w.name), low: 0, lies: { water: w } });
   put("cell.place", "F32", ["cells", 2], { low: 0, below: "side", lies: { cell: "place" } });
   put("cell.speed", "F32", ["cells", 2], { usual: "0", lies: { cell: "speed" } });
   put("cell.age", "U32", ["cells"], { usual: "0", lies: { cell: "age" } });
@@ -2197,12 +2216,14 @@ function formOf(waters: (Water | Soup)[], parts: (Gene | Carried | Net)[], names
   for (const e of names.values()) {
     if (e.what === "own")
       put(`cell.${e.name}`, "F32", ["cells", ...row(e.n)], {
+        ...called(e.name),
         low: 0,
         lies: e.carried ? { carried: e.carried } : { cell: "energy" },
       });
     if (e.what === "gene") {
       const { kind, low, high } = e.gene;
       put(`cell.${e.name}`, kind === "bits" ? "U16" : kind === "count" ? "I16" : "F16", ["cells", ...row(e.n)], {
+        ...called(e.name),
         ...(kind === "bits" ? {} : { low, high }),
         lies: { gene: e.gene },
       });
@@ -2212,7 +2233,7 @@ function formOf(waters: (Water | Soup)[], parts: (Gene | Carried | Net)[], names
         `cell.${e.name}`,
         e.type === "word" ? "U16" : e.type === "truth" ? "BOOL" : "F32",
         ["cells", ...row(e.n), ...(e.second ? [2] : [])],
-        { lies: { carried: e.carried, second: e.second ?? undefined } },
+        { ...called(e.name), lies: { carried: e.carried, second: e.second ?? undefined } },
       );
   }
   // What a net has said last, if it doesn't think in every step

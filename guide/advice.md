@@ -14,9 +14,9 @@
 
 It lets the world live and looks at it eight times. Below `step` and `cells` stands how much there was on the average of everything that the laws declare: of each amount on a square, of what cells have, inherit and remember, and in the last column how much cells differ in it. Look there first when something doesn't work (is there any grass?), and to see what evolution does: a gene that stays where it began, as far apart as at the beginning, doesn't matter to anybody.
 
-Then the world lives once more without anything that comes from outside. There all have to die out, or they live on something that they make out of nothing. In the end it says PASSED or FAILED, and why. The picture shows the eight moments, and below them four times a close look at where most cells are, 20 steps apart, so that one can see how things move.
+Then the world lives once more without anything that comes from outside. There all have to die out, or they live on something that they make out of nothing. In the end it says PASSED, or FAILED and why. PASSED only means that the world works: that its cells live on what comes from outside, and neither die out nor stand at the limit of their room. Whether it is worth watching you have to see for yourself. The picture shows the eight moments, and below them four times a close look at where most cells are, 20 steps apart, so that one can see how things move.
 
-`--at 500,1000,1500` looks at other moments, `--seed 2` begins otherwise, `--set upkeep=0.02` turns a knob.
+`--side` makes a world of another size from the same recipe, with as many cells on a square as before: 5,000 cells on 512 x 512 squares become 1,250 on 256 x 256. `--at 500,1000,1500` looks at other moments, `--seed 2` begins otherwise, `--set upkeep=0.02` turns a knob.
 
 ## What others have learned
 
