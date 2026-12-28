@@ -189,13 +189,13 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
   if (!head || typeof head !== "object" || Array.isArray(head)) no("its head has no lists");
   const { __metadata__: about = {}, ...rest } = head as Record<string, any>,
     lists: Record<string, List> = {},
-    wrong: string[] = [];
+    wrong: string[] = [],
+    whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0;
   if (about.logos !== undefined && about.logos !== VERSION)
     no(`it has version ${about.logos} of this format, and I know version ${VERSION}`);
   for (const [name, d] of Object.entries(rest)) {
     const { dtype, shape, data_offsets: ends } = d ?? {},
-      kind = dtype as Kind,
-      whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0;
+      kind = dtype as Kind;
     if (!Array.isArray(shape) || !shape.every(whole) || !Array.isArray(ends) || ends.length !== 2 || !ends.every(whole)) {
       wrong.push(`${name}: its shape or its place in the file is missing.`);
       continue;
@@ -226,6 +226,19 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
         }
       : { kind, shape, data: take() };
   }
+  // Each number of the file belongs to one list, as the format says. Otherwise a small file could hold very large lists, all made of the same numbers
+  const ends = Object.values(rest)
+    .map((d) => d?.data_offsets)
+    .filter((e) => Array.isArray(e) && whole(e[0]) && whole(e[1]))
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let at = 0;
+  const follow = ends.every(([from, to]) => {
+    const next = from === at && to >= from;
+    at = to;
+    return next;
+  });
+  if (!wrong.length && !(follow && at === bytes.length - 8 - long))
+    wrong.push("The lists have to lie in the file one behind the other, with nothing between them and nothing behind them.");
   const number = (name: string, most: number): number | null => {
     if (about[name] === undefined) return null;
     const v = Number(about[name]);
@@ -280,10 +293,11 @@ export function misfits({ form, about }: Compiled, state: State): string[] {
       high = f.high ?? Infinity,
       below = f.below === "side" ? state.side : Infinity,
       row = size(shape.slice(f.name.startsWith("place.") ? 2 : 1)) || 1;
+    const { data } = l; // once: a state that is read lazily takes it out of its file each time
     let first = -1,
       many = 0;
-    for (let k = 0; k < l.data.length; k++) {
-      const v = l.data[k];
+    for (let k = 0; k < data.length; k++) {
+      const v = data[k];
       if (v >= low && v <= high && v < below) continue; // (nothing is true of what is no number)
       if (first < 0) first = k;
       many++;
@@ -300,7 +314,7 @@ export function misfits({ form, about }: Compiled, state: State): string[] {
                 ? `can't be below ${f.low}`
                 : "has to be a number";
       wrong.push(
-        `\`${f.name}\` ${range}, and ${where} has ${l.data[first]}${many > 1 ? ` (${many.toLocaleString("en")} such numbers)` : ""}.`,
+        `\`${f.name}\` ${range}, and ${where} has ${data[first]}${many > 1 ? ` (${many.toLocaleString("en")} such numbers)` : ""}.`,
       );
     }
   }

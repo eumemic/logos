@@ -9,8 +9,21 @@ export type Bounds = [number, number];
 /** Something of mine times something of theirs. */
 export type Pair = [mine: Num, theirs: Num];
 
-/** Between which numbers this surely lies: [lowest, highest]. */
-export function bounds(n: Num, seen = new Map<Num, Bounds>()): Bounds {
+/** What is known about numbers already. In a graph many numbers are used more than once, and whoever forgets what has been worked out takes twice as long with each of them: forty lines would be enough to never come to an end. */
+const plainly = new WeakMap<Num, Bounds>();
+/** A function of a Num that remembers what it has said. */
+function remembering<T>(f: (n: Num) => T): (n: Num) => T {
+  const known = new WeakMap<Num, { v: T }>();
+  return (n) => {
+    const old = known.get(n);
+    if (old) return old.v;
+    const v = f(n);
+    known.set(n, { v });
+    return v;
+  };
+}
+/** Between which numbers this surely lies: [lowest, highest]. `seen`: what is known about some of them; if nobody says, only what holds always. */
+export function bounds(n: Num, seen: { get(n: Num): Bounds | undefined; set(n: Num, b: Bounds): unknown } = plainly): Bounds {
   const old = seen.get(n);
   if (old) return old;
   const all: Bounds = [-Infinity, Infinity],
@@ -175,7 +188,7 @@ export function highest(n: Num): number | null {
   return most < 1e29 && most <= 1.5 * near + 1e-9 ? most : Infinity; // if it goes on growing with what lies there, nothing limits it
 }
 /** Is this surely a whole number? */
-function isWhole(n: Num): boolean {
+const isWhole: (n: Num) => boolean = remembering((n) => {
   if (
     n.kind === "i" ||
     n.op === "floor" ||
@@ -189,21 +202,15 @@ function isWhole(n: Num): boolean {
     : n.op === "where"
       ? isWhole(n.args[1]) && isWhole(n.args[2])
       : ["real", "theirs", "whole"].includes(n.op) && isWhole(n.args[0]);
-}
+});
 
-const known = new WeakMap<Num, number>();
 /** What this depends on: 1 on me, 2 on the others, 3 on both, 0 on neither. */
-export function depends(n: Num): number {
+export const depends: (n: Num) => number = remembering((n) => {
   if (n.op === "theirs") return 2;
   if (n.constant || n.op === "table") return 0;
   if (!n.args.length) return 1;
-  let d = known.get(n);
-  if (d === undefined) {
-    d = n.args.reduce((s, a) => s | depends(a), ["caught", "scoop", "total", "look", "square", "said"].includes(n.op) ? 1 : 0);
-    known.set(n, d);
-  }
-  return d;
-}
+  return n.args.reduce((s, a) => s | depends(a), ["caught", "scoop", "total", "look", "square", "said"].includes(n.op) ? 1 : 0);
+});
 /** The same calculation as the others see it: for themselves it is about them. */
 const open = (n: Num) => rebuilt(n, (x) => (x.op === "theirs" ? x.args[0] : null));
 /** The same graph with some nodes replaced. `swap(node)`: what to put there, or null. */
@@ -256,7 +263,7 @@ function again(n: Num, args: Num[]): Num {
 const ONE = num(1),
   ZERO = num(0);
 /** Splits a sum into a part of mine and a part of theirs, or says null. */
-function linear(n: Num): Pair | null {
+const linear: (n: Num) => Pair | null = remembering((n) => {
   const d = depends(n);
   if (!(d & 2)) return [n, ZERO];
   if (!(d & 1)) return [ZERO, open(n)];
@@ -273,17 +280,22 @@ function linear(n: Num): Pair | null {
   }
   if (n.op === "real" || n.op === "whole") return linear(n.args[0]);
   return null;
-}
+});
 class Tangled extends Error {}
 const MOST = 4096; // products: an amount that needs more of them is refused
-const times = (a: Num, b: Num) => (a.id <= b.id || a.constant ? calc("*", a, b) : calc("*", b, a)),
+const few = (p: Pair[]): Pair[] => {
+    if (p.length > MOST) throw new Tangled();
+    return p;
+  },
+  times = (a: Num, b: Num) => (a.id <= b.id || a.constant ? calc("*", a, b) : calc("*", b, a)),
   cross = (p: Pair[], q: Pair[]): Pair[] => {
     if (p.length * q.length > MOST) throw new Tangled();
     return p.flatMap(([x, y]) => q.map(([u, v]): Pair => [times(x, u), times(y, v)]));
   },
   minus = (p: Pair[]) => p.map(([x, y]): Pair => [calc("*", -1, x), y]);
 /** A number that depends on both sides, as a sum of products: [[mine, theirs], ...]. */
-function parts(n: Num): Pair[] {
+const parts: (n: Num) => Pair[] = remembering((n) => few(partsOf(n)));
+function partsOf(n: Num): Pair[] {
   const d = depends(n);
   if (!(d & 2)) return [[n, ONE]];
   if (!(d & 1)) return [[ONE, open(n)]];
@@ -349,7 +361,8 @@ function parts(n: Num): Pair[] {
 }
 const yes = (c: Num) => where(c, 1, 0);
 /** The same for something that is true or false: 1 or 0. */
-function truth(n: Num): Pair[] {
+const truth: (n: Num) => Pair[] = remembering((n) => few(truthOf(n)));
+function truthOf(n: Num): Pair[] {
   const d = depends(n);
   if (!(d & 2)) return [[yes(n), ONE]];
   if (!(d & 1)) return [[ONE, yes(open(n))]];
@@ -368,13 +381,13 @@ function truth(n: Num): Pair[] {
     if (!p || !q) throw new Tangled();
     const mine = sub(p[0], q[0]),
       theirs = sub(q[1], p[1]),
-      few = (v: Num) => {
+      all = (v: Num) => {
         const [lo, hi] = bounds(v);
         return isWhole(v) && hi - lo <= 16 ? Array.from({ length: hi - lo + 1 }, (_, k) => lo + k) : null;
       }; // mine ? theirs
-    const t = few(theirs);
+    const t = all(theirs);
     if (t) return t.map((v): Pair => [yes(calc(n.op, mine, v)), yes(calc("==", theirs, v))]);
-    const m = few(mine);
+    const m = all(mine);
     if (m) return m.map((v): Pair => [yes(calc("==", mine, v)), yes(calc(n.op, v, theirs))]);
   }
   throw new Tangled();

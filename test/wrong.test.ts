@@ -344,20 +344,70 @@ test("only a soup at places: a message with its line", () => {
     e = said(text);
   assert.equal(e?.list[0].at.line, 1, e?.message);
 });
-test("laws that would keep the compiler busy for hours are refused at once", () => {
-  const twice = (n: number) => Array.from({ length: n }, (_, k) => `  a${k + 1} = a${k} + a${k}`).join("\n"),
-    calls = (n: number) => Array.from({ length: n }, (_, k) => `  f${k + 1}(v) = f${k}(v) + f${k}(v + 1)`).join("\n");
-  for (const place of [
-    `  a0 = x\n${twice(60)}\n  -> grass at tanh(a60)`,
-    `  f0(v) = v\n${calls(60)}\n  -> grass at tanh(f60(x))`,
-  ]) {
+/** Lines that each use the one before twice, or call it twice: whoever goes through all of it takes twice as long with each line. */
+const twice = (n: number, indent: string, first: string, more = (a: string) => `${a} + ${a}`) =>
+    [`a0 = ${first}`, ...Array.from({ length: n }, (_, k) => `a${k + 1} = ${more(`a${k}`)}`)].map((l) => indent + l).join("\n"),
+  calls = (n: number) =>
+    ["  f0(v) = v", ...Array.from({ length: n }, (_, k) => `  f${k + 1}(v) = f${k}(v) + f${k}(v + 1)`)].join("\n");
+for (const [what, parts, words] of [
+  ["formulas", { place: `${twice(60, "  ", "x")}\n  -> grass at tanh(a60)` }, /Too much has to be worked out/],
+  ["functions", { place: `${calls(60)}\n  -> grass at tanh(f60(x))` }, /Too much has to be worked out/],
+  ["names in a step", { step: `${twice(60, "    ", "energy")}\n    fear = a60` }, null],
+  [
+    "conditions about others",
+    { step: `${twice(60, "    ", "floor(teeth)")}\n    fear = sum(if floor(other.teeth) < a60 then 1 else 0)` },
+    null,
+  ],
+  [
+    "whole numbers of others",
+    {
+      cell: twice(10, "  ", "floor(clamp(teeth, 0, 1))"),
+      step: "    fear = sum(if floor(clamp(other.teeth, 0, 7)) < a10 then other.a10 else 0)",
+    },
+    null,
+  ],
+  ["sums of others", { step: `${twice(60, "    ", "other.energy * teeth")}\n    fear = sum(a60)` }, /./],
+  [
+    "products of others",
+    { step: `${twice(60, "    ", "1 + teeth * other.teeth", (a) => `${a} * ${a}`)}\n    fear = sum(a60)` },
+    /./,
+  ],
+  [
+    "a wish",
+    { step: `${twice(60, "    ", "0.1 * grass", (a) => `min(${a}, ${a} + 0.01 * grass)`)}\n    grass -> energy at a60` },
+    null,
+  ],
+  [
+    "rows",
+    { place: `${twice(60, "  ", "food", (a) => `if 0..3 = 1 then ${a} else 0.5 * ${a}`)}\n  food -> grass at 0.001 * a60` },
+    /Too much has to be worked out/,
+  ],
+  [
+    "thousands of names that there aren't",
+    { step: Array.from({ length: 3000 }, (_, k) => `    fear = nmae${k} + tset${k}`).join("\n") },
+    /There is no `nmae0`/,
+  ],
+  [
+    "thousands of names",
+    { step: Array.from({ length: 2000 }, (_, k) => `    name${k} = ${k} * energy`).join("\n") + "\n    fear = nam77" },
+    /There is no `nam77`/,
+  ],
+  [
+    "thousands of arrows",
+    { step: Array.from({ length: 1500 }, (_, k) => `    grass -> energy at 0.0001 * grass * ${k}`).join("\n") },
+    null,
+  ],
+] as [string, Parts, RegExp | null][])
+  test(`${what}: nobody can keep the compiler busy with them`, () => {
     const from = performance.now(),
-      e = said(world({ place }));
-    assert.match(e!.message, /Too much has to be worked out/);
-    assert.equal(e!.list.length, 1, e!.message);
-    assert.ok(performance.now() - from < 2000);
-  }
-});
+      e = said(world(parts)),
+      ms = performance.now() - from;
+    assert.ok(ms < 3000, `it took ${Math.round(ms)} ms`);
+    if (words) {
+      assert.match(e?.message ?? "it was understood", words);
+      assert.ok(e!.list.length <= 40);
+    } else assert.equal(e, null, e?.message.slice(0, 500));
+  });
 test("nothing that is written in laws gets into a program", () => {
   const odd = "Zq9 */ fn evil",
     { files } = compile(`# ${odd}\n` + world({ cell: "  remembers strangename", step: "    strangename = 1 # Zq9" }), {

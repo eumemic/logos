@@ -49,6 +49,8 @@ export class Mistakes extends Error {
 }
 /** So many expressions are worked out at most: the worlds that there are needed a few hundred, and without a limit twenty short lines could keep the compiler busy for hours. */
 const ENOUGH = 200_000;
+/** So many mistakes are told at once. */
+const MANY = 40;
 class Skip extends Error {} // something that depends on a mistake that has been reported already
 const COUNT = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
   amount = (n: number, what: string) => `${COUNT[n] ?? n} ${what}${n === 1 ? "" : "s"}`;
@@ -245,7 +247,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
           const key = `${m.at.line} ${m.at.from} ${m.message}`;
           return !seen.has(key) && seen.add(key);
         });
-      mistakes.push(...all);
+      mistakes.push(...all.slice(0, MANY));
       if (mistakes.length) throw new Mistakes(mistakes, text, "");
     };
   stop();
@@ -263,6 +265,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
     src = (at: At) => text.split("\n")[at.line].slice(at.from, at.to);
   const attempt = <T>(f: () => T, broken: (string | false | undefined)[] | null = null): T | null => {
     try {
+      if (mistakes.length >= MANY) throw new Skip(); // nobody reads more than that at once
       return f();
     } catch (e) {
       if (e instanceof Mistake) mistakes.push(e);
@@ -1897,17 +1900,18 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
         .map(([e, v]): [AtPlaces, Num] => [e as AtPlaces, each_alone(finish(v))]);
     }) ?? [];
   /** `-> food[0] at 1 - food[0]` only changes food 0: there the row itself can stand for food[0], and each number of the row can be worked out without the others. */
-  function each_alone(v: Num): Num {
-    return rebuilt(v, (x) => {
+  function each_alone(v: Num, done = new Map<Num, Num>()): Num {
+    const swap = (x: Num): Num | null => {
       const c = x.op === "where" ? x.args[0] : null;
       if (!(c?.op === "==" && c.args[0].op === "index" && c.args[1].constant)) return null;
       const k = Number(c.args[1].data);
       return where(
         c,
         rebuilt(x.args[1], (y) => (y.op === "pick" && y.args[0].op === "here" && y.data === k ? y.args[0] : null)),
-        each_alone(x.args[2]),
+        each_alone(x.args[2], done),
       );
-    });
+    };
+    return rebuilt(v, swap, done);
   }
   // --- a step of a cell
   const eachStep = of("cell").filter(only("each step")),

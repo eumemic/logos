@@ -104,7 +104,12 @@ const seenFrom = (v: Num, off: Num[], fail: (text: string) => never): Num =>
 
 /** Which part of what is there a wish is. Most wishes are written as such a part (10% * grass), then nothing has to be divided. */
 function part(wish: Num, have: Num): Num {
-  const of = (v: Num): Num | null => {
+  const done = new Map<Num, Num | null>(),
+    of = (v: Num): Num | null => {
+      if (!done.has(v)) done.set(v, find(v));
+      return done.get(v)!;
+    };
+  const find = (v: Num): Num | null => {
     if (v === have) return ONE;
     if (v.constant && Number(v.data) === 0) return ZERO;
     const [a, b, c] = v.args;

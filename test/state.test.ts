@@ -114,26 +114,34 @@ test("the mark of a state depends on every bit, but not on the seed", async () =
   b.lists["place.grass"].data[17] += 2 ** -20;
   assert.notEqual(await mark(b), a);
 });
+/** A file as another program might write it: these lists in this order, and no spaces behind the head. */
+function foreign(
+  lists: [name: string, dtype: string, shape: number[], raw: Uint8Array][],
+  about: Record<string, string> = {},
+): Uint8Array<ArrayBuffer> {
+  let at = 0;
+  const head = Object.fromEntries(
+      lists.map(([name, dtype, shape, raw]) => [name, { shape, dtype, data_offsets: [at, (at += raw.length)] }]),
+    ),
+    text = new TextEncoder().encode(JSON.stringify({ __metadata__: about, ...head })),
+    out = new Uint8Array(8 + text.length + at);
+  new DataView(out.buffer).setUint32(0, text.length, true);
+  out.set(text, 8);
+  lists.reduce((to, [, , , raw]) => (out.set(raw, to), to + raw.length), 8 + text.length);
+  return out;
+}
+/** The lists of a state for `foreign`. */
+const partsOf = (state: State) =>
+  Object.entries(state.lists).map(([name, l]): [string, string, number[], Uint8Array] => {
+    const file = write({ ...state, lists: { [name]: l } });
+    return [name, l.kind, l.shape, file.subarray(8 + new DataView(file.buffer).getUint32(0, true))];
+  });
 test("a file as Logos writes it, and the mark of a file", async () => {
   const state = some(),
-    file = write({ ...state, seed: null });
+    file = write({ ...state, seed: null }),
+    other = foreign(partsOf(state).reverse(), { seed: "7" });
   assert.equal(plain(file), file);
   assert.deepEqual(plain(write(state)), file); // the seed goes
-  // As another program might write it: other lists first, and no spaces behind the head
-  const lists = Object.fromEntries(Object.entries(state.lists).reverse()),
-    parts = Object.entries(lists).map(([name, l]) => [name, l, write({ ...state, seed: null, lists: { [name]: l } })] as const);
-  let at = 0;
-  const head: Record<string, unknown> = { __metadata__: { seed: "7" } },
-    data = parts.map(([name, { kind, shape }, one]) => {
-      const raw = one.subarray(8 + new DataView(one.buffer).getUint32(0, true));
-      head[name] = { shape, dtype: kind, data_offsets: [at, (at += raw.length)] };
-      return raw;
-    }),
-    text = new TextEncoder().encode(JSON.stringify(head)),
-    other = new Uint8Array(8 + text.length + at);
-  new DataView(other.buffer).setUint32(0, text.length, true);
-  other.set(text, 8);
-  data.reduce((to, raw) => (other.set(raw, to), to + raw.length), 8 + text.length);
   assert.deepEqual(plain(other), file);
   assert.equal(await mark(other), await mark(state));
 });
@@ -289,22 +297,35 @@ broken(
 broken("with a time that is none", (_, head) => ((head.__metadata__.time = "soon"), head), /time is soon/);
 broken("with a list that is nothing", (_, head) => ((head["cell.fear"] = null), head), /its shape or its place/);
 test("refused: numbers of an unknown kind, as numpy makes them, together with all else that is wrong", () => {
-  const file = write(some()),
-    long = new DataView(file.buffer).getUint32(0, true),
-    head = JSON.parse(new TextDecoder().decode(file.subarray(8, 8 + long))),
-    bytes = 8 * 50;
-  // 50 numbers of 64 bits at the end of the file, and one list is missing
-  head["cell.fear"] = { dtype: "F64", shape: [50], data_offsets: [file.length - 8 - long, file.length - 8 - long + bytes] };
-  delete head["cell.teeth"];
-  const text = new TextEncoder().encode(JSON.stringify(head)),
-    odd = new Uint8Array(8 + text.length + file.length - 8 - long + bytes);
-  new DataView(odd.buffer).setUint32(0, text.length, true);
-  odd.set(text, 8);
-  odd.set(file.subarray(8 + long), 8 + text.length);
-  const state = read(odd);
+  const lists = partsOf(some()).filter(([name]) => name !== "cell.teeth" && name !== "cell.fear"),
+    state = read(foreign([...lists, ["cell.fear", "F64", [50], new Uint8Array(400)]]));
   assert.deepEqual(misfits(compiled, state), [
     "`cell.teeth` is missing: F16, cells.",
     "`cell.fear` should be F32, 50, and is F64, 50.",
   ]);
   assert.throws(() => write(state), /`cell.fear` has the kind F64, and a state knows only F32/);
+});
+test("refused: lists that share their numbers, so that a small file would hold large ones", () => {
+  const raw = new Uint8Array(4096),
+    file = foreign([["place.a", "F32", [32, 32], raw]]),
+    long = new DataView(file.buffer).getUint32(0, true),
+    head = JSON.parse(new TextDecoder().decode(file.subarray(8, 8 + long)));
+  for (let k = 0; k < 100; k++) head[`place.b${k}`] = head["place.a"];
+  const text = new TextEncoder().encode(JSON.stringify(head)),
+    odd = new Uint8Array(8 + text.length + raw.length);
+  new DataView(odd.buffer).setUint32(0, text.length, true);
+  odd.set(text, 8);
+  assert.throws(() => read(odd), /one behind the other/);
+  assert.throws(() => read(new Uint8Array([...file, 0, 0, 0, 0])), /nothing behind them/);
+});
+test("checking a state that is read lazily takes no longer than otherwise", () => {
+  const large = compile(LAWS, { side: 256 }),
+    file = write(anything(large, 5000)),
+    time = (lazy: boolean) => {
+      const from = performance.now();
+      assert.deepEqual(misfits(large, read(file, { lazy })), []);
+      return performance.now() - from;
+    };
+  time(false);
+  assert.ok(time(true) < 5 * time(false) + 50);
 });
