@@ -1,0 +1,93 @@
+// The program `logos`, as somebody uses it. Needs a graphics card.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { read } from "../../src/state.ts";
+
+const ROOT = join(import.meta.dirname, "../.."),
+  folder = mkdtempSync(join(tmpdir(), "logos-test-")),
+  at = (name: string) => join(folder, name),
+  LAWS = join(ROOT, "worlds/3290.logos"),
+  RECIPE = join(ROOT, "worlds/3290.start.json");
+/** Runs it. Gives back what it says, and with which number it ends. */
+const logos = (...args: string[]) =>
+  new Promise<{ code: number; out: string; err: string }>((done) => {
+    execFile(process.execPath, [join(ROOT, "src/cli.ts"), ...args], { maxBuffer: 1e8 }, (e, out, err) =>
+      done({ code: e ? Number(e.code) : 0, out, err }),
+    );
+  });
+
+test("check: what a state needs, and the programs", async () => {
+  const { code, out } = await logos("check", LAWS, "--programs", at("programs"));
+  assert.equal(code, 0);
+  assert.match(out, /cell\.pace +F16 +cells +0 to 2/);
+  assert.ok(existsSync(at("programs/cells.wgsl")));
+});
+test("check: mistakes are told, and end with 1", async () => {
+  writeFileSync(at("bad.logos"), readFileSync(LAWS, "utf8").replace("dies when energy", "dies when enrgy"));
+  const { code, err } = await logos("check", at("bad.logos"));
+  assert.equal(code, 1);
+  assert.match(err, /line \d+: There is no `enrgy`/);
+  assert.ok(!/ {4}at /.test(err), "nobody has to see where in the program that was found");
+});
+test("a world that is run in two parts is the same as in one", async () => {
+  const marks: string[] = [],
+    run = async (...args: string[]) => {
+      const { code, out, err } = await logos("run", LAWS, ...args);
+      assert.equal(code, 0, err);
+      marks.push(out.match(/[0-9a-f]{16}/)![0]);
+    };
+  assert.equal((await logos("start", LAWS, RECIPE, at("first.safetensors"), "--side", "64")).code, 0);
+  await run(at("first.safetensors"), "300", at("a.safetensors"), "--picture", at("a.png"));
+  await run(at("first.safetensors"), "100", at("b.safetensors"));
+  await run(at("b.safetensors"), "200", at("c.safetensors"));
+  assert.equal(marks[0], marks[2]);
+  assert.deepEqual(readFileSync(at("a.safetensors")), readFileSync(at("c.safetensors")));
+  assert.equal(read(readFileSync(at("a.safetensors"))).time, 300);
+  assert.deepEqual([...readFileSync(at("a.png")).subarray(1, 4)], [80, 78, 71]);
+  assert.match((await logos("state", at("a.safetensors"))).out, new RegExp(`64 x 64 squares, step 300, seed 1, ${marks[0]}`));
+});
+test("a state of another world is refused", async () => {
+  await logos("start", LAWS, RECIPE, at("other.safetensors"), "--side", "64");
+  const { code, err } = await logos("run", join(ROOT, "worlds/3291.logos"), at("other.safetensors"), "10", at("no.safetensors"));
+  assert.equal(code, 1);
+  assert.match(err, /`place.snow` isn't in the laws/);
+  assert.ok(!existsSync(at("no.safetensors")));
+});
+test("try: a world that lives passes", async () => {
+  const { code, out } = await logos(
+      "try",
+      join(ROOT, "worlds/3281.logos"),
+      join(ROOT, "worlds/3281.start.json"),
+      ...["--side", "128", "--steps", "1500", "--out", folder, "--json"],
+    ),
+    trial = JSON.parse(out);
+  assert.equal(code, 0, out);
+  assert.equal(trial.passed, true);
+  assert.deepEqual([trial.life.length, trial.life.at(-1).step], [8, 1500]);
+  assert.equal(trial.dark, 0);
+  assert.ok(existsSync(trial.picture));
+});
+test("try: a world in which nobody can live fails", async () => {
+  writeFileSync(at("hungry.logos"), readFileSync(LAWS, "utf8").replace(/dies when .*/, "dies when age > 20"));
+  const { code, out } = await logos("try", at("hungry.logos"), RECIPE, "--side", "64", "--steps", "200", "--out", folder);
+  assert.equal(code, 1);
+  assert.match(out, /FAILED: nobody lives after 200 steps, the last died before step \d+/);
+});
+for (const [what, args, words] of [
+  ["no command", [], /logos check LAWS/],
+  ["a command that there isn't", ["fly"], /logos check LAWS/],
+  ["an option that there isn't", ["check", LAWS, "--fast"], /Unknown option '--fast'/],
+  ["nothing about where the state goes", ["run", LAWS, RECIPE], /How many steps is missing|too short|no state/],
+  ["a file that there isn't", ["check", "nowhere.logos"], /no such file/],
+  ["a side that is no number", ["check", LAWS, "--side", "big"], /--side should be a whole number, and is big/],
+] as [string, string[], RegExp][])
+  test(`${what}: that is said`, async () => {
+    const { code, out, err } = await logos(...args);
+    assert.notEqual(code, 0);
+    assert.match(out + err, words);
+    assert.ok(!/ {4}at /.test(err), err);
+  });

@@ -9,15 +9,25 @@
     "./node": "./dist/node.js"
   },
   "bin": {
-    "logos": "./bin/logos.js"
+    "logos": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "guide",
+    "worlds"
+  ],
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "check": "tsc && prettier --check src test",
+    "test": "node --test \"test/*.test.ts\"",
+    "test:card": "node --test \"test/card/*.test.ts\"",
+    "build": "tsc -p tsconfig.build.json",
+    "format": "prettier --write src test"
   },
   "dependencies": {
     "webgpu": "0.6.2"
-  },
-  "scripts": {
-    "check": "tsc --noEmit",
-    "build": "tsc",
-    "format": "prettier --write src test bin"
   },
   "devDependencies": {
     "typescript": "5.9.3",

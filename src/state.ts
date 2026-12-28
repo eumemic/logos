@@ -138,11 +138,13 @@ export function write(state: State): Uint8Array<ArrayBuffer> {
   return out;
 }
 /** Reads such a file. Whether it fits to any laws, `check` says. */
-export function read(bytes: Uint8Array | ArrayBuffer): State {
+export function read(file: Uint8Array | ArrayBuffer): State {
   const no = (why: string): never => {
     throw new Misfits([`This is no state: ${why}.`]);
   };
-  if (bytes instanceof ArrayBuffer) bytes = new Uint8Array(bytes);
+  // A plain Uint8Array in any case: slice() of a Buffer, which Node gives for files, makes no copy
+  const bytes =
+    file instanceof ArrayBuffer ? new Uint8Array(file) : new Uint8Array(file.buffer, file.byteOffset, file.byteLength);
   if (bytes.length < 10) no("it is too short");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
     long = view.getUint32(0, true);

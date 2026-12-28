@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import v8 from "node:v8";
 import { compile } from "../../src/compile.ts";
-import { openHere } from "../../src/node.ts";
+import { openHere } from "../../src/here.ts";
 import { openSlowly } from "../../src/software.ts";
 import { mark } from "../../src/state.ts";
 import type { State } from "../../src/state.ts";

@@ -5,5 +5,5 @@ export { check, mark, Misfits, misfits, read, write } from "./state.ts";
 export type { Field, Kind, List, State } from "./state.ts";
 export { open } from "./run.ts";
 export type { Options, View, World } from "./run.ts";
-export { start } from "./start.ts";
+export { resized, start } from "./start.ts";
 export type { Amount, One, Recipe } from "./start.ts";

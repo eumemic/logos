@@ -29,6 +29,12 @@ export interface Recipe {
   cell?: Record<string, Amount>;
 }
 
+/** The same recipe for a world of another size: with as many cells on a square as before. */
+export function resized<T extends Recipe>(recipe: T, side: number): T {
+  const cells = Math.max(Math.round((recipe.cells * side ** 2) / (recipe.side ?? 512) ** 2), Math.min(recipe.cells, 20));
+  return { ...recipe, side, cells };
+}
+
 /** Luck that depends on the seed, the name of a list and the place in it, and on nothing else. */
 function drawer(seed: number, name: string) {
   let base = hash((seed ^ 0x73746172) >>> 0);

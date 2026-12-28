@@ -47,6 +47,7 @@ test("a file is the same after reading and writing", () => {
   const file = write(some());
   assert.deepEqual(write(read(file)), file);
   assert.deepEqual(read(file.buffer), read(file));
+  assert.deepEqual(read(Buffer.concat([Buffer.from("abc"), file]).subarray(3)), read(file)); // as Node reads files
 });
 test("a file begins as the format safetensors wants it, and each list where its numbers may begin", () => {
   const file = write(some()),
