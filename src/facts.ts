@@ -36,52 +36,79 @@ const CALC: Record<string, (...x: any[]) => number | boolean> = {
   real: (a) => a,
   whole: Math.trunc,
 };
-/** Works a graph out, for one square. Rows are arrays. known(node): the value of what isn't a calculation, or undefined. */
-function worked(n: Num, known: (n: Num) => Worth | undefined, done: Map<Num, Worth>): Worth {
-  if (done.has(n)) return done.get(n);
-  const v = (() => {
-    const own = known(n);
-    if (own !== undefined) return own;
-    if (n.op === "const") return n.data;
-    if (n.op === "table") return n.data;
-    if (n.op === "index") return Array.from({ length: n.shape }, (_, k) => k);
-    const a = n.args.map((x) => worked(x, known, done)),
-      row = (f: (k: number) => Worth) => Array.from({ length: n.shape }, (_, k) => f(k)),
+/** How a graph is worked out for one square: steps, one after the other, each of which puts what it finds at its place in `values`. Rows are arrays. That is many times faster than going through the graph anew each time, and what becomes of a place is
+ * tried out for thousands of steps. leaf(node): how to get at what isn't a calculation, or undefined. */
+class Plan {
+  values: Worth[] = [];
+  steps: (() => void)[] = [];
+  where = new Map<Num, number>();
+  leaf: (n: Num) => (() => Worth) | undefined;
+  constructor(leaf: Plan["leaf"]) {
+    this.leaf = leaf;
+  }
+  /** Adds all that this number needs. Gives back its place. */
+  add(n: Num): number {
+    const old = this.where.get(n);
+    if (old !== undefined) return old;
+    const own = this.leaf(n),
+      still = !own && ["const", "table", "index"].includes(n.op), // it is always the same
+      a = own || still ? [] : n.args.map((x) => this.add(x)),
+      i = this.values.length;
+    this.where.set(n, i);
+    this.values.push(n.op === "index" ? Array.from({ length: n.shape }, (_, k) => k) : n.data);
+    if (own) this.steps.push(() => (this.values[i] = own()));
+    else if (!still) this.steps.push(this.step(n, a, i));
+    return i;
+  }
+  step(n: Num, from: number[], i: number): () => void {
+    const v = this.values,
+      [p, q, r] = from,
       at = (x: Worth, k: number) => (Array.isArray(x) ? x[k] : x);
     switch (n.op) {
       case "sum":
-        return a[0].reduce((s: number, x: any) => s + Number(x), 0);
+        return () => (v[i] = v[p].reduce((s: number, x: any) => s + Number(x), 0));
       case "most":
-        return Math.max(...a[0]);
+        return () => (v[i] = Math.max(...v[p]));
       case "which":
-        return a[0].reduce((b: number, x: number, k: number) => (x > (b < 0 ? 0 : a[0][b]) ? k : b), -1);
+        return () => (v[i] = v[p].reduce((b: number, x: number, k: number) => (x > (b < 0 ? 0 : v[p][b]) ? k : b), -1));
       case "pick":
-        return a[0][n.data];
+        return () => (v[i] = v[p][n.data]);
       case "choose":
-        return a[0][Math.min(Math.max(Math.trunc(at(a[1], 0)), 0), a[0].length - 1)];
-      case "shift":
-        return row((k) => a[0][k + n.data] ?? at(a[1], k));
+        return () => (v[i] = v[p][Math.min(Math.max(Math.trunc(at(v[q], 0)), 0), v[p].length - 1)]);
     }
-    const f = CALC[n.op];
+    const f = CALC[n.op],
+      row = Array<Worth>(n.shape),
+      each = (f: (k: number) => Worth) => () => {
+        for (let k = 0; k < row.length; k++) row[k] = f(k);
+        v[i] = row;
+      };
+    if (n.op === "shift") return each((k) => v[p][k + n.data] ?? at(v[q], k));
     if (!f) throw new Error(n.op);
-    return n.shape > 1 ? row((k) => f(...a.map((x) => at(x, k)))) : f(...a);
-  })();
-  done.set(n, v);
-  return v;
+    // (`min` and `max` take as many as there are, so nobody gets more than belong to it)
+    if (n.shape > 1)
+      return each(
+        from.length === 1
+          ? (k) => f(at(v[p], k))
+          : from.length === 2
+            ? (k) => f(at(v[p], k), at(v[q], k))
+            : (k) => f(...from.map((x) => at(v[x], k))),
+      );
+    if (from.length === 1) return () => (v[i] = f(v[p]));
+    if (from.length === 2) return () => (v[i] = f(v[p], v[q]));
+    if (from.length === 3) return () => (v[i] = f(v[p], v[q], v[r]));
+    return () => (v[i] = f(...from.map((x) => v[x])));
+  }
+  run(): void {
+    for (const step of this.steps) step();
+  }
 }
 /** A row or a number that depends on nothing: worked out, or null. */
 export function fixed(n: Num): any {
   try {
-    return worked(
-      n,
-      (x) =>
-        ["luck", "tick", "rate"].includes(x.op)
-          ? (() => {
-              throw new Error();
-            })()
-          : undefined,
-      new Map(),
-    );
+    const plan = new Plan(() => undefined), // (whatever depends on something isn't in CALC, so it stops here)
+      at = plan.add(n);
+    plan.run();
+    return plan.values[at];
   } catch {
     return null;
   }
@@ -95,59 +122,59 @@ interface Later {
 }
 /** What the law of places leads to if there are no cells, for a few squares, each by itself. from: how much there is of everything at the beginning. Null if that can't be said. */
 function later(waters: Water[], law: [{ water: Water }, Num][], side: number, from: number): Map<Water, Later> | null {
-  let luck = 1;
+  const some = Array.from({ length: 24 }, (_, k) => {
+    const now = waters.map((w) => Array<number>(w.n).fill(from)); // how much there is of each thing
+    return { x: (((k * 0.618034) % 1) - 0.5) * side, y: (((k * 0.754878) % 1) - 0.5) * side, now, half: now };
+  });
+  let luck = 1,
+    step = 0,
+    square = some[0], // the one that is being worked out
+    lies = square.now; // and what lies there
   const roll = () => (luck = (luck * 48271) % 2147483647) / 2147483647, // the same every time
-    by = (n: Num) => (n.shape > 1 ? Array.from({ length: n.shape }, roll) : roll()),
-    first = () => new Map(waters.map((w) => [w, Array<number>(w.n).fill(from)])),
-    some = Array.from({ length: 24 }, (_, k) => ({
-      x: (((k * 0.618034) % 1) - 0.5) * side,
-      y: (((k * 0.754878) % 1) - 0.5) * side,
-      now: first(),
-      half: first(),
-    }));
-  let calm = false; // nothing changes any more
-  for (let step = 0; step < 4000 && !calm; step++) {
-    calm = step > 0;
-    for (const s of some) {
-      const v = new Map(waters.map((w) => [w, s.now.get(w)!.map((x, k) => x * (1 - w.fade[k]))])),
-        done = new Map<Num, Worth>(),
-        known = (n: Num): Worth | undefined => {
-          switch (n.op) {
-            case "here":
-            case "look":
-            case "square":
-              return n.data.n === 1 ? v.get(n.data)![0] : v.get(n.data);
-            case "spot":
-              return s[n.data as "x" | "y"];
-            case "tick":
-              return step;
-            case "luck":
-              return by(n);
-            case "rate":
-              return 0;
-          }
-        };
-      try {
-        for (const [{ water }, value] of law) {
-          const x = worked(value, known, done);
-          v.set(
-            water,
-            (Array.isArray(x) ? x : [x]).map((y) => Math.max(y, 0)),
-          );
-        }
-      } catch {
-        return null; // it depends on words, for example
+    plan = new Plan((n) => {
+      const w = waters.indexOf(n.data);
+      switch (n.op) {
+        case "here":
+        case "look":
+        case "square":
+          return n.data.n === 1 ? () => lies[w][0] : () => lies[w];
+        case "spot":
+          return () => square[n.data as "x" | "y"];
+        case "tick":
+          return () => step;
+        case "luck":
+          return n.shape > 1 ? () => Array.from({ length: n.shape }, roll) : roll;
+        case "rate":
+          return () => 0;
       }
-      calm &&= waters.every((w) => v.get(w)!.every((x, k) => Math.abs(x - s.now.get(w)![k]) <= 1e-7 * (1 + x)));
-      s.now = v;
-      if (step < 2000) s.half = v;
+    });
+  try {
+    for (const [{ water }, value] of law) {
+      const at = plan.add(value),
+        w = waters.indexOf(water);
+      plan.steps.push(() => {
+        const x = plan.values[at];
+        lies[w] = (Array.isArray(x) ? x : [x]).map((y) => Math.max(y, 0));
+      });
     }
+    for (let calm = false; step < 4000 && !calm; step++) {
+      calm = step > 0; // nothing changes any more
+      for (square of some) {
+        lies = square.now.map((row, w) => row.map((x, k) => x * (1 - waters[w].fade[k])));
+        plan.run();
+        calm &&= lies.every((row, w) => row.every((x, k) => Math.abs(x - square.now[w][k]) <= 1e-7 * (1 + x)));
+        square.now = lies;
+        if (step < 2000) square.half = lies;
+      }
+    }
+  } catch {
+    return null; // it depends on words, for example
   }
   const sum = (row: number[]) => row.reduce((a, b) => a + b, 0);
   return new Map(
-    waters.map((w) => {
-      const all = some.map((s) => sum(s.now.get(w)!)),
-        half = some.map((s) => sum(s.half.get(w)!));
+    waters.map((w, i) => {
+      const all = some.map((s) => sum(s.now[i])),
+        half = some.map((s) => sum(s.half[i]));
       return [w, { mean: sum(all) / all.length, least: Math.min(...all), most: Math.max(...all), half: sum(half) / half.length }];
     }),
   );
