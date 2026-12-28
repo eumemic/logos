@@ -1,7 +1,7 @@
 // From the laws of a world to programs for the graphics card. Works in a page, in Node and wherever else JavaScript runs.
 import { Mistake } from "./parse.ts";
 import { Mistakes, read } from "./laws.js";
-import { write } from "./wgsl.js";
+import { write } from "./wgsl.ts";
 import type { Carried, Gene, Net, Water } from "./graph.ts";
 import type { Field } from "./state.ts";
 export { Mistakes };
@@ -40,10 +40,14 @@ export interface About {
 }
 /** Where the parts of a net lie among the genes. */
 export interface NetPlaces {
+  /** Where its genes begin and end, and where those of what it says begin. */
   from: number;
+  end: number;
+  out: number;
+  /** How many each unit has, and each number that it says; and at which of these the bias lies. */
   wide: number;
-  bias: number;
   each: number;
+  bias: number;
   outputs: { name: string; first: number; many: number; at: number }[];
 }
 /** Where everything lies in memory. */

@@ -1937,20 +1937,18 @@ export function read(text, { name = "world", side: SIDE = 512, dark = false, set
   const squares = SIDE ** 2,
     room = Math.floor(squares * (settings.room ?? (nets.length ? 0.4 : 1.5)));
   const world = {
-    name,
-    title: (remarks[0] ?? name).replace(/^World \d+\.\s*/, "").replace(/\.$/, ""),
     side: SIDE,
     cells: room,
     rate: settings.mutation,
     swap: settings.swap,
-    size: by.constant ? Number(by.data) : () => by,
+    size: by,
     waters,
     parts,
     knobs,
     view,
-    live: () => ({ rule, sets }),
-    split: () => parted,
-    law: simple ? null : () => new Map(law.map(([e, v]) => [e.water, v])),
+    lives: { rule, sets },
+    splits: parted,
+    law: simple ? null : new Map(law.map(([e, v]) => [e.water, v])),
   };
   // What there is, for those who want to look at its numbers. `parts`: under which names it lies on the card
   const things = [...names.values()]

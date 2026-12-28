@@ -10,9 +10,58 @@
 //   square, and that is in a file of its own, law.wgsl.
 // - A pass writes down everything that it needs, line by line, and gives each number a name: v1, v2 and so on.
 // - How things look has no effect on anything, so it is in a file of its own, view.wgsl.
-import { Carried, Gene, Net, Soup, XY, calc, mul, node, num } from "./graph.ts";
-import { strict } from "./exact.js";
-import * as texts from "./texts.js";
+import { Carried, Gene, Net, Soup, XY, mul, node, num, Water } from "./graph.ts";
+import type { Num, NumKind, Rule } from "./graph.ts";
+import { strict } from "./exact.ts";
+import * as texts from "./texts.ts";
+import type { About, NetPlaces, Places } from "./compile.ts";
+
+/** What a cell does to the world, and what it has from now on: "speed", "energy" or the name of a part. Takes are "caught" with args [which part, x, y] and data [water]. */
+export interface Lived {
+  rule: Rule;
+  sets: Map<string, Num | XY>;
+}
+/** When a cell divides, how far away the daughter begins, what both get, and what goes back to places. All that comes from what a cell carries once it has lived, and from the place to which it has moved. */
+export interface Divided {
+  rule: Rule;
+  when: Num;
+  away: XY;
+  mine: Map<string, Num>;
+  child: Map<string, Num>;
+}
+/** What laws.ts makes of a text. */
+export interface WorldRule {
+  side: number;
+  /** For how many cells there is room. */
+  cells: number;
+  /** How often genes change when they are copied, by how much, and how often two places of a row trade places. */
+  rate: number;
+  size: Num;
+  swap: number;
+  knobs: Record<string, [number, number, number]>;
+  waters: (Water | Soup)[];
+  /** What cells inherit and carry, in the order of the laws. */
+  parts: (Gene | Carried | Net)[];
+  /** How it looks: three numbers each. */
+  view: { cells: Num[]; places: Num[] | null };
+  lives: Lived;
+  splits: Divided;
+  /** How much there is of each water after a step, if one thing depends on another; what isn't in it stays as it is. Otherwise null, and each water may have a `light`. */
+  law: Map<Water, Num> | null;
+}
+interface Round {
+  takes: Num[];
+  scoops: Num[];
+  totals: number[];
+}
+interface Gift {
+  at: XY | null;
+  much: Num[];
+}
+interface Heads {
+  start: string;
+  whole(float: string, genes: boolean): string;
+}
 
 /** Squares: how far from its place a cell may look and act. */
 const REACH = 8;
@@ -25,14 +74,14 @@ const ROW = 8;
 // ---------- numbers as text
 
 /** A number with nine digits at most: enough for every number that a card has. */
-function nine(v) {
+function nine(v: number): string {
   if (!Number.isFinite(v)) throw new Error(`A number in this world is ${v}, and no program can be written with that.`);
   const [digits, power] = Math.abs(v).toExponential(8).split("e");
   return (v < 0 ? "-" : "") + withPower(digits, Number(power));
 }
 
 /** Digits such as "1.25000000" with their power of ten. Very large and very small numbers keep the power (1.25e-07), in others the point goes to its place. */
-function withPower(digits, power) {
+function withPower(digits: string, power: number): string {
   const short = digits.replace(/\.?0+$/, ""),
     all = short.replace(".", ""),
     before = power + 1;
@@ -42,12 +91,12 @@ function withPower(digits, power) {
 }
 
 /** A number in WGSL. Without a point or a power it would be a whole number there. */
-function lit(v) {
+function lit(v: number): string {
   const text = nine(Number(v));
   return /[.e]/.test(text) ? text : `${text}.0`;
 }
 
-function constant(n) {
+function constant(n: Num): string {
   if (n.kind === "b") return n.data ? "true" : "false";
   return n.kind === "i" ? `${n.data >>> 0}u` : lit(n.data);
 }
@@ -56,10 +105,10 @@ function constant(n) {
 
 /** Everything that these numbers depend on, and they themselves: each once, and only after what it needs.
  *  What is `known` already is left out, with all that only it needs. */
-function need(ends, known = new Map()) {
-  const seen = new Set(),
-    out = [];
-  const visit = (n) => {
+function need(ends: Num[], known: Map<Num, unknown> = new Map()): Num[] {
+  const seen = new Set<Num>(),
+    out: Num[] = [];
+  const visit = (n: Num) => {
     if (seen.has(n) || known.has(n)) return;
     seen.add(n);
     for (const a of n.args) visit(a);
@@ -71,20 +120,20 @@ function need(ends, known = new Map()) {
 
 /** What a cell gets when it takes something. That is only known once all have said what they want. */
 const GETS = ["caught", "scoop"],
-  dependsOn = (ends, ops) => need(ends).some((n) => ops.includes(n.op));
+  dependsOn = (ends: Num[], ops: string[]) => need(ends).some((n) => ops.includes(n.op));
 /** What lies on a square, maybe another one than the cell's own: how many arguments come before the two that say where. */
-const WHERE = { square: 0, here: 0, much: 1, caught: 1 },
-  whereOf = (n) => n.args.slice(WHERE[n.op]);
+const WHERE: Record<string, number> = { square: 0, here: 0, much: 1, caught: 1 },
+  whereOf = (n: Num): Num[] => n.args.slice(WHERE[n.op]);
 
 /** Never less than nothing, whatever they depend on. */
 const NEVER_LESS = ["abs", "luck", "index", "tick", "real", "rate", "much", "strange", "scoop", "caught"];
-const lows = new WeakMap();
+const lows = new WeakMap<Num, number | null>();
 /** What a number can't be below: 1 if it is surely more than nothing, 0 if it is surely not less than nothing, null if nobody knows. */
-function low(n) {
+function low(n: Num): number | null {
   if (!lows.has(n)) lows.set(n, findLow(n));
-  return lows.get(n);
+  return lows.get(n)!;
 }
-function findLow(n) {
+function findLow(n: Num): number | null {
   const of = n.args.map(low),
     known = of.filter((x) => x !== null),
     all = known.length === of.length;
@@ -92,7 +141,7 @@ function findLow(n) {
     case "const":
       return n.data > 0 ? 1 : Number(n.data) === 0 ? 0 : null;
     case "table":
-      return n.data.every((x) => x > 0) ? 1 : n.data.every((x) => x >= 0) ? 0 : null;
+      return n.data.every((x: number) => x > 0) ? 1 : n.data.every((x: number) => x >= 0) ? 0 : null;
     case "exp":
     case "exp2":
     case "sigmoid":
@@ -100,13 +149,13 @@ function findLow(n) {
     case "sqrt":
       return of[0] ?? 0;
     case "*":
-      return n.args[0] === n.args[1] ? 0 : all ? Math.min(...of) : null;
+      return n.args[0] === n.args[1] ? 0 : all ? Math.min(...known) : null;
     case "+":
-      return all ? Math.max(...of) : null;
+      return all ? Math.max(...known) : null;
     case "/":
       return all ? of[0] : null;
     case "min":
-      return all ? Math.min(...of) : null;
+      return all ? Math.min(...known) : null;
     case "max":
       return known.length ? Math.max(...known) : null;
     case "where":
@@ -118,18 +167,36 @@ function findLow(n) {
   }
 }
 
-const isNothing = (n) => n.constant && n.data === 0;
+const isNothing = (n: Num) => n.constant && n.data === 0;
 /** Rows of which one can read any number at any time. */
-const inMemory = (row) => row.op === "gene" || row.op === "held";
+const inMemory = (row: Num) => row.op === "gene" || row.op === "held";
 /** The two numbers of a direction as a list, or an empty list if there is no direction. */
-const pair = (at) => (at ? [at.x, at.y] : []);
+const pair = (at?: XY | null): Num[] => (at ? [at.x, at.y] : []);
 /** The next multiple of `size` from n on. */
-const roundUp = (n, size) => size * Math.ceil(n / size);
+const roundUp = (n: number, size: number) => size * Math.ceil(n / size);
 
 // ---------- where everything lies in memory
 
-class Layout {
-  constructor(world, rule) {
+class Layout implements Places {
+  side: number;
+  squares: number;
+  parts: Map<string, Gene | Carried | Net>;
+  room = 0;
+  cells = 0;
+  soup: Soup | null = null;
+  waters: Places["waters"] = new Map();
+  /** How many numbers all waters take. */
+  floats = 0;
+  genes: Places["genes"] = new Map();
+  nets: Places["nets"] = new Map();
+  words = 0;
+  carried: Places["carried"] = new Map();
+  state = 0;
+  rounds: Round[];
+  wishes = new Map<Num, { at: number; roll: string; luck: string }>();
+  totals: number[] = [];
+  given = 0;
+  constructor(world: WorldRule, rule: Rule) {
     this.side = world.side;
     this.squares = this.side ** 2;
     if (this.side & (this.side - 1) || this.side < 32 || this.side > 4096)
@@ -144,7 +211,7 @@ class Layout {
   }
 
   /** `room`: so many cells can live, `cells`: so many places there are for them, half as many again, because those of the dead are free only after the cells have been sorted. */
-  countCells(world) {
+  countCells(world: WorldRule) {
     this.room = world.cells;
     this.cells = Math.ceil((this.room * 3) / 128) * 64;
     // A pass has 65,535 groups of 64 lanes at most
@@ -158,45 +225,42 @@ class Layout {
 
   /** In `water` one water lies behind the other, and in each of them the substances of a square side by side. `wide`: how many places a square has there:
    *  one, or a multiple of 4, because a row is worked out in fours. */
-  placeWaters(waters) {
+  placeWaters(waters: WorldRule["waters"]) {
     const soups = waters.filter((x) => x instanceof Soup),
-      others = waters.filter((x) => !(x instanceof Soup));
+      others = waters.filter((x) => x instanceof Water);
     if (soups.length > 1 || soups.some((x) => ![7, 15, 31].includes(x.places)))
       throw new Error("One soup in a world, for now, with 7, 15 or 31 places.");
     if (!others.length)
       throw new Error("Beside the soup there has to be something else at places, for now: a scent, for example.");
     this.soup = soups[0] ?? null;
-    this.waters = new Map();
-    this.floats = 0;
     for (const water of others) {
-      this.waters.set(water, { at: this.floats, wide: water.n > 1 ? roundUp(water.n, 4) : 1, index: this.waters.size });
-      this.floats += this.squares * this.waters.get(water).wide;
+      const wide = water.n > 1 ? roundUp(water.n, 4) : 1;
+      this.waters.set(water, { at: this.floats, wide, index: this.waters.size });
+      this.floats += this.squares * wide;
     }
   }
 
   /** Nets come first: their genes are read two at a time, so each of their rows has to begin at an even place. Then come other rows, then single genes. */
-  placeGenes(parts) {
+  placeGenes(parts: WorldRule["parts"]) {
     let at = 0;
-    this.genes = new Map();
-    this.nets = new Map();
     for (const net of parts.filter((p) => p instanceof Net)) {
       this.genes.set(net, at);
-      this.nets.set(net, placesInNet(net, at));
-      at = this.nets.get(net).end;
+      const places = placesInNet(net, at);
+      this.nets.set(net, places);
+      at = places.end;
     }
-    for (const gene of parts.filter((p) => p instanceof Gene && p.n > 1)) {
+    for (const gene of parts.filter((p): p is Gene => p instanceof Gene && p.n > 1)) {
       if (gene.n > 128) throw new Error(`${gene.name} has ${gene.n} numbers: a row of genes has 128 at most.`);
       this.genes.set(gene, at);
       at += gene.n;
     }
-    for (const gene of parts.filter((p) => p instanceof Gene && p.n === 1)) this.genes.set(gene, at++);
+    for (const gene of parts.filter((p): p is Gene => p instanceof Gene && p.n === 1)) this.genes.set(gene, at++);
     this.words = Math.ceil(at / 2); // two genes in a word
   }
 
   /** What a cell carries lies in `state`: first what the units of its nets have said last, then the rest. */
-  placeCarried(parts) {
+  placeCarried(parts: WorldRule["parts"]) {
     let at = 0;
-    this.carried = new Map();
     for (const net of parts.filter((p) => p instanceof Net)) {
       this.carried.set(net, at);
       at += net.units;
@@ -210,13 +274,12 @@ class Layout {
 
   /** In `given` first comes what cells give to the waters, at the same places as in `water`, then what they want to take, then what they put down for others.
    *  `roll` and `luck`: the numbers by chance with which a wish is rounded, and what comes of it. */
-  placeAsked({ takes, totals }) {
+  placeAsked({ takes, totals }: Rule) {
     let at = this.floats;
-    this.wishes = new Map();
     takes.forEach((t, k) => {
-      const chance = (number) => `chance(${number + k}u${t.shape > 1 ? " + 1024u * e" : ""})`;
+      const chance = (number: number) => `chance(${number + k}u${t.shape > 1 ? " + 1024u * e" : ""})`;
       if (!this.wishes.has(t)) this.wishes.set(t, { at, roll: chance(500), luck: chance(600) });
-      at += this.squares * this.waters.get(t.data[0]).wide;
+      at += this.squares * this.waters.get(t.data[0])!.wide;
     });
     const order = this.rounds.flatMap((round) => round.totals);
     this.totals = totals.map((_, k) => at + order.indexOf(k) * this.squares);
@@ -224,27 +287,27 @@ class Layout {
   }
 
   /** Where in `water` and `given` the amount of a square lies; in a row it is the substance whose turn it is (e). */
-  at(water, square) {
-    const { at, wide } = this.waters.get(water);
+  at(water: Water, square: string): string {
+    const { at, wide } = this.waters.get(water)!;
     return placeIn(at, square, wide);
   }
   /** Where in `state` it lies what a cell carries. `who`: the cell's number. */
-  own(part, who = "i") {
+  own(part: Carried | Net, who = "i"): string {
     return `${who} * ${this.state}u + ${this.carried.get(part)}u`;
   }
 }
 
-const placeIn = (at, square, wide) => `${at}u + ${square}${wide > 1 ? ` * ${wide}u + e` : ""}`;
+const placeIn = (at: number, square: string, wide: number) => `${at}u + ${square}${wide > 1 ? ` * ${wide}u + e` : ""}`;
 
 /** Where the genes of a net lie, its connections. First come those of its units: each has one for each sense and one for each unit (`wide` in all). Then those
  *  of what it says: each number has one for each unit, one for its bias, and one that isn't used (`each` in all, the bias at `bias`). All rows are even. */
-function placesInNet(net, at) {
+function placesInNet(net: Net, at: number): NetPlaces {
   if (net.units > UNITS) throw new Error(`${net.name} has ${net.units} units: there can be ${UNITS} at most.`);
   const wide = roundUp(net.senses + net.units, 2),
     bias = roundUp(net.units, 2),
     each = bias + 2,
     out = at + net.units * wide,
-    outputs = [];
+    outputs: NetPlaces["outputs"] = [];
   let first = 0;
   for (const [name, many] of Object.entries(net.says)) {
     outputs.push({ name, first, many, at: out + first * each });
@@ -257,37 +320,35 @@ function placesInNet(net, at) {
     each,
     out,
     outputs,
-    rows: outputs.filter((o) => o.many > 1),
-    single: outputs.filter((o) => o.many === 1),
     end: out + first * each,
   };
 }
 
 /** What cells ask for, in rounds. Something can depend on what others put down in the same step: then it has to wait until all have done that, and comes in the
  *  round after them. Gives back [{ takes, scoops, totals }, ...], with the numbers of the totals in the rule. */
-function askingRounds({ takes, scoops, totals }) {
-  const rounds = [],
-    found = [];
-  const roundOf = (ends) =>
+function askingRounds({ takes, scoops, totals }: Rule): Round[] {
+  const rounds: Round[] = [],
+    found: number[] = [];
+  const roundOf = (ends: Num[]): number =>
     Math.max(
       0,
       ...need(ends)
         .filter((n) => n.op === "total")
         .map((n) => 1 + ofTotal(n.data)),
     );
-  const ofTotal = (k) => (found[k] ??= roundOf([totals[k][0], ...pair(totals[k][1])]));
-  const add = (k, what, x) => {
+  const ofTotal = (k: number): number => (found[k] ??= roundOf([totals[k][0], ...pair(totals[k][1])]));
+  const round = (k: number) => {
     while (rounds.length <= k) rounds.push({ takes: [], scoops: [], totals: [] });
-    if (what) rounds[k][what].push(x);
+    return rounds[k];
   };
-  add(0);
-  for (const t of takes) add(roundOf(t.args), "takes", t);
-  for (const n of scoops) add(roundOf(n.args), "scoops", n);
-  totals.forEach((_, k) => add(ofTotal(k), "totals", k));
+  round(0);
+  for (const t of takes) round(roundOf(t.args)).takes.push(t);
+  for (const n of scoops) round(roundOf(n.args)).scoops.push(n);
+  totals.forEach((_, k) => round(ofTotal(k)).totals.push(k));
   return rounds;
 }
 /** In which round the word that a cell puts into the soup is known, or -1 if that depends on what the cell gets. */
-const roundOfWord = (word, rounds) => {
+const roundOfWord = (word: Num, rounds: Round[]): number => {
   const totals = need([word])
     .filter((n) => n.op === "total")
     .map((n) => n.data);
@@ -298,7 +359,7 @@ const roundOfWord = (word, rounds) => {
 
 // ---------- what can't be compiled, for now: it is better to say so than to write a program that does something else
 
-function check(world, layout, rule) {
+function check(world: WorldRule, layout: Layout, rule: Rule) {
   if (layout.rounds.some((round) => dependsOn(asked(rule, round), GETS))) {
     throw new Error(
       "What a cell puts down for others, or wants to take, may not depend on what it gets in the same step: carry it over to the next step.",
@@ -319,12 +380,14 @@ function check(world, layout, rule) {
 
 /** What the passes of a file have in common: what is declared in front of them, each thing once, and rows of constants, which have names. */
 class Shared {
+  prefix: string;
+  declared = new Set<string>();
+  rows = new Map<string, string>();
+  /** For how many words at a time somebody asks how much there is of all others. */
+  strangers: number[] = [];
   /** `prefix`: with what the names of rows begin. */
   constructor(prefix = "ROW") {
     this.prefix = prefix;
-    this.declared = new Set();
-    this.rows = new Map();
-    this.strangers = []; // for how many words at a time somebody asks how much there is of all others
   }
   get text() {
     return [...this.declared].join("\n");
@@ -332,29 +395,33 @@ class Shared {
   get lines() {
     return [...this.declared].map((line) => `${line}\n`).join("");
   }
-  declare(line) {
+  declare(line: string) {
     this.declared.add(line);
   }
   /** The name of a row of constants. */
-  row(values) {
+  row(values: number[]): string {
     const key = String(values);
     if (!this.rows.has(key)) {
       const name = `${this.prefix}_${this.rows.size + 1}`;
       this.rows.set(key, name);
       this.declare(`const ${name} = array<f32, ${values.length}>(${values.map(lit).join(", ")});`);
     }
-    return this.rows.get(key);
+    return this.rows.get(key)!;
   }
 }
 
-const infix = (p, n) => `(${p.value(n.args[0])} ${n.op} ${p.value(n.args[1])})`;
-const call = (name) => (p, n) => `${name}(${n.args.map((a) => p.value(a)).join(", ")})`;
-const first = (p, n) => p.value(n.args[0]);
-const inTurn = (n) => (n.shape > 1 ? " + e" : "");
+type Written = (p: Pass, n: Num) => string;
+const infix: Written = (p, n) => `(${p.value(n.args[0])} ${n.op} ${p.value(n.args[1])})`;
+const call =
+  (name: string): Written =>
+  (p, n) =>
+    `${name}(${n.args.map((a) => p.value(a)).join(", ")})`;
+const first: Written = (p, n) => p.value(n.args[0]);
+const inTurn = (n: Num) => (n.shape > 1 ? " + e" : "");
 /** How each number is written: p is the pass, n the number. What is added up, moved along or exchanged between lanes is missing: that depends on the pass.
  *  Nothing undefined can come of a calculation: there is an angle also if there is no direction, nothing gets infinitely large, and the lowest and the highest
  *  bit are at place 32 if there is none. */
-const WRITTEN = {
+const WRITTEN: Record<string, Written> = {
   "+": infix,
   "-": infix,
   "*": infix,
@@ -408,7 +475,7 @@ const WRITTEN = {
     isOwnNow(n) ? `${nowName(p.layout, n.data)}${n.shape > 1 ? "[e]" : ""}` : lyingNow(p, n.data, p.square(n.args)),
   spot: (p, n) => n.data,
   // what is in the water
-  look: (p, n) => `look_${p.layout.waters.get(n.data).index}(${p.place(n.args)}, ${n.shape > 1 ? "e" : "0u"})`,
+  look: (p, n) => `look_${p.layout.waters.get(n.data)!.index}(${p.place(n.args)}, ${n.shape > 1 ? "e" : "0u"})`,
   square: (p, n) => `water[${p.layout.at(n.data, p.square(n.args))}]`,
   same: (p, n) => {
     const square = p.square(n.args);
@@ -419,22 +486,24 @@ const WRITTEN = {
 };
 /** What is written for these is a name already, so they need no other. */
 const HAVE_NAMES = ["cell", "said", "caught", "spot"],
-  hasName = (n) => HAVE_NAMES.includes(n.op) || isOwnNow(n);
+  hasName = (n: Num) => HAVE_NAMES.includes(n.op) || isOwnNow(n);
 
 /** What lies on a square when places follow their law: what hasn't faded, and what cells have given. For its own square each place works that out first. */
-function lyingNow(pass, water, square) {
-  const { at, wide } = pass.layout.waters.get(water),
+function lyingNow(pass: Pass, water: Water, square: string): string {
+  const { at, wide } = pass.layout.waters.get(water)!,
     place = placeIn(at, square, wide);
   const left = new Set(water.fade).size > 1 ? `${pass.shared.row(water.fade.map((f) => 1 - f))}[e]` : lit(1 - water.fade[0]);
   return `max(water[${place}] * ${left} + ${texts.given(place)}, 0.0)`;
 }
-const isOwnNow = (n) => n.op === "here" && !n.args.length,
-  nowName = (layout, water) => `now_${layout.waters.get(water).index}`;
-const TYPES = { f: "f32", i: "u32", b: "bool" };
+const isOwnNow = (n: Num) => n.op === "here" && !n.args.length,
+  nowName = (layout: Layout, water: Water) => `now_${layout.waters.get(water)!.index}`;
+const TYPES: Record<NumKind, string> = { f: "f32", i: "u32", b: "bool" };
 
 /** Lines that belong somewhere else than where the pass is just now: what it says between begin() and end() is taken out again. */
 class Lines {
-  constructor(pass) {
+  pass: Pass;
+  from = 0;
+  constructor(pass: Pass) {
     this.pass = pass;
   }
   begin() {
@@ -447,50 +516,65 @@ class Lines {
 
 /** A pass while it is written: its lines so far, and the names of the numbers that are known. */
 class Pass {
+  layout: Layout;
+  shared: Shared;
+  indent: string;
+  from: string;
+  lines: string[] = [];
+  names = new Map<Num, string>();
+  squares = new Map<string, string>();
+  counts = { names: 0, takes: 0, gifts: 0 };
   /** `from`: the place from which one looks around. */
-  constructor(layout, shared, { indent = "  ", from = "pt.place" } = {}) {
-    Object.assign(this, { layout, shared, indent, from });
-    this.lines = [];
-    this.names = new Map();
-    this.squares = new Map();
-    this.counts = { names: 0, takes: 0, gifts: 0 };
+  constructor(layout: Layout, shared: Shared, { indent = "  ", from = "pt.place" } = {}) {
+    this.layout = layout;
+    this.shared = shared;
+    this.indent = indent;
+    this.from = from;
   }
   get text() {
     return this.lines.join("\n");
   }
-  say(line) {
+  say(line: string) {
     this.lines.push(this.indent + line);
   }
 
   // --- numbers
 
   /** Gives a number a name. Names are counted within the pass, so that a program stays the same when something changes in another one. */
-  name(n) {
+  name(n: Num): string {
     const name = `v${++this.counts.names}`;
     this.names.set(n, name);
     return name;
   }
   /** What one writes for a number that is known. */
-  value(n) {
+  value(n: Num): string {
     if (n.constant) return constant(n);
-    if (this.names.has(n)) return this.names.get(n);
+    const name = this.names.get(n);
+    if (name) return name;
     if (n.shape > 1) throw new Error(`A row of ${n.shape} numbers (${n.op}) stands where only a single number can be used.`);
     throw new Error(`This can't be used here: ${n.op}.`);
   }
+  /** What a net has said, and the name of a row that has been worked out as a whole: only where whole cells are worked on. */
+  said(n: Num): string {
+    throw new Error(`This can't be used here: ${n.op}.`);
+  }
+  whole(row: Num): string {
+    throw new Error(`This can't be used here: ${row.op}.`);
+  }
   /** Writes down how a number is calculated, unless it is known. */
-  define(n) {
+  define(n: Num): void {
     if (n.constant || this.names.has(n)) return;
     const text = this.written(n);
     if (hasName(n)) this.names.set(n, text);
     else this.say(`let ${this.name(n)} = ${text};`);
   }
-  written(n) {
+  written(n: Num): string {
     const how = WRITTEN[n.op];
     if (!how) throw new Error(`This can't be used here: ${n.op}.`);
     return how(this, n);
   }
   /** The number of a row whose turn it is, for a loop over e. What is worked out for it is forgotten afterwards: these names only hold within the loop. */
-  row(n) {
+  row(n: Num): string {
     const own = need([n], this.names).filter((m) => m.shape > 1 && !m.constant);
     for (const m of own) this.define(m);
     const text = this.value(n);
@@ -501,26 +585,26 @@ class Pass {
   // --- genes and places
 
   /** How many units a cell's net has. */
-  unitsOf(net) {
+  unitsOf(net: Net): string {
     return net.size
       ? `u32(clamp(${this.gene("f", `${this.layout.genes.get(net.size)}u`)}, 1.0, ${net.units}.0))`
       : `${net.units}u`;
   }
-  gene(kind, place) {
+  gene(kind: NumKind, place: string): string {
     return `${kind === "i" ? "any_bits" : "any_gene"}(i, ${place})`;
   }
   /** So many squares away, REACH at most. For fixed numbers the front end makes sure of that. They stay as they are, because they may be sums: if a place looks
    *  around before it gives something away, then the place that gets it works out the same from its own square, and looks as far as both distances together. */
-  away(x, y) {
+  away(x: Num, y: Num): string {
     const away = `vec2f(${this.value(x)}, ${this.value(y)})`;
     return x.constant && y.constant ? away : `near(${away})`;
   }
   /** The place so many squares from the cell, for looking between squares. */
-  place([x, y]) {
+  place([x, y]: Num[]): string {
     return isNothing(x) && isNothing(y) ? "here" : `(here + ${this.away(x, y)})`;
   }
   /** The square so many squares from the cell, or its own. Each of them is worked out once. */
-  square([x, y] = []) {
+  square([x, y]: Num[] = []): string {
     if (!x || (isNothing(x) && isNothing(y))) return "own";
     const key = `${x.id} ${y.id}`;
     if (!this.squares.has(key)) {
@@ -528,10 +612,10 @@ class Pass {
       this.squares.set(key, name);
       this.say(`let ${name} = square_of(${this.from} + ${this.away(x, y)});`);
     }
-    return this.squares.get(key);
+    return this.squares.get(key)!;
   }
   /** One number of a row, if only the running world knows which one. */
-  choose(n) {
+  choose(n: Num): string {
     const [row, k] = n.args,
       at = chosen(k, this.value(k), row);
     if (row.op === "gene") return this.gene(row.kind, `${this.layout.genes.get(row.data)}u + ${at}`);
@@ -542,16 +626,16 @@ class Pass {
   // --- taking and giving
 
   /** Says which part of what is there a cell wants. `limit`: a further condition. */
-  askFor(t, part, limit = "") {
-    const { at, roll } = this.layout.wishes.get(t),
-      { wide } = this.layout.waters.get(t.data[0]);
+  askFor(t: Num, part: string, limit = "") {
+    const { at, roll } = this.layout.wishes.get(t)!,
+      { wide } = this.layout.waters.get(t.data[0])!;
     this.say(texts.ask({ part, roll, to: placeIn(at, this.square(whereOf(t)), wide), limit }));
   }
   /** What it gets of that. */
-  caught(n) {
+  caught(n: Num): string {
     const { waters, wishes } = this.layout,
-      { at, wide } = waters.get(n.data[0]),
-      wish = wishes.get(n),
+      { at, wide } = waters.get(n.data[0])!,
+      wish = wishes.get(n)!,
       square = this.square(whereOf(n)),
       name = `got_${++this.counts.takes}`;
     const [from, to] = [at, wish.at].map((at) => placeIn(at, square, wide));
@@ -560,7 +644,7 @@ class Pass {
   }
   /** Gives the sum of these to a square. If a substance must not get lost, it is rounded by chance, so that nothing is lost on the average;
    *  of others to the nearest, so that traces vanish. `limit`: a further condition. */
-  handOver(water, square, amounts, limit = "") {
+  handOver(water: Water, square: string, amounts: string[], limit = "") {
     const byChance = `floor(x + chance(${9000 + ++this.counts.gifts}u${water.n > 1 ? " + 1024u * e" : ""}))`;
     const kept = water.kept.map((k) => `e == ${k}u`).join(" || ");
     let rounded = `select(round(x), ${byChance}, ${kept})`;
@@ -570,9 +654,9 @@ class Pass {
   }
 
   /** The end of a cell's step: it dies, or it moves and gets older. `gone` and `stays`: what else has to be done then. */
-  end({ rule, sets }, gone, stays) {
-    const speed = sets.get("speed"),
-      energy = sets.get("energy");
+  end({ rule, sets }: Lived, gone: string, stays: string) {
+    const speed = sets.get("speed") as XY | undefined,
+      energy = sets.get("energy") as Num | undefined;
     this.say(`if (${this.value(rule.dies)}) { cells[i].alive = 0u; cells[i].energy = 0.0; ${gone}return; }`);
     if (speed) this.say(`pt.speed = vec2f(${this.value(speed.x)}, ${this.value(speed.y)});`);
     this.say(`pt.place = inside(pt.place + near(pt.speed)); pt.age += 1u;${energy ? ` pt.energy = ${this.value(energy)};` : ""}`);
@@ -581,78 +665,92 @@ class Pass {
 }
 
 /** The place k in a row, as far as there is one. `v`: what is written for k. */
-const chosen = (k, v, row) => `min(${k.kind === "i" ? v : `u32(${v})`}, ${row.shape - 1}u)`;
+const chosen = (k: Num, v: string, row: Num) => `min(${k.kind === "i" ? v : `u32(${v})`}, ${row.shape - 1}u)`;
 
 // ---------- one lane for a cell
 
-/** For these there is a method each, because they need a loop, or because they are only known here. */
-const METHODS = ["sum", "most", "which", "pick", "total", "scoop", "strange", "net"];
-
 /** A pass in which one lane does a whole cell. Single numbers get their names in `run`. Rows are worked out where they are used, one number after the other. */
 class Alone extends Pass {
+  remembers: boolean;
+  arrays = new Map<Num, string>();
+  /** What needs a loop, or is only known here. */
+  methods: Record<string, (n: Num) => void> = {
+    sum: (n) => this.sum(n),
+    most: (n) => this.most(n),
+    which: (n) => this.which(n),
+    pick: (n) => this.pick(n),
+    total: (n) => this.total(n),
+    scoop: (n) => this.scoop(n),
+    strange: (n) => this.strange(n),
+    net: (n) => this.net(n),
+  };
   /** `remembers`: whether the units of nets keep what they say. That is so once a step, in `live`; if a wish depends on a net, it thinks in `ask`, too. */
-  constructor(layout, shared, { remembers = false, ...more } = {}) {
+  constructor(
+    layout: Layout,
+    shared: Shared,
+    { remembers = false, ...more }: { remembers?: boolean; indent?: string; from?: string } = {},
+  ) {
     super(layout, shared, more);
     this.remembers = remembers;
-    this.arrays = new Map();
   }
 
   /** Works out all single numbers that these need. */
-  run(ends) {
+  run(ends: Num[]) {
     for (const n of need(ends, this.names)) {
       this.prepare(n);
       if (n.shape === 1) this.define(n);
     }
   }
   /** What a number needs that has to be written in front of all loops, because more than one of them may use it. */
-  prepare(n) {
+  prepare(n: Num) {
     if (n.op === "shift" || (n.op === "choose" && !inMemory(n.args[0]))) this.keep(n.args[0]);
     if (n.op in WHERE) this.square(whereOf(n));
     if (n.shape > 1 && GETS.includes(n.op)) this.keep(n); // it takes long to find out what one gets, and that is used several times
   }
-  define(n) {
-    if (METHODS.includes(n.op) && !this.names.has(n)) this[n.op](n);
+  override define(n: Num) {
+    const how = this.names.has(n) ? undefined : this.methods[n.op];
+    if (how) how(n);
     else super.define(n);
   }
 
   // --- rows
 
   /** Goes through a row. `before`: what is declared in front of the loop, `use`: what becomes of each number, `after`: what follows behind the loop. */
-  loop(before, row, use, after = "") {
+  loop(before: string, row: Num, use: (v: string) => string, after = "") {
     this.say(`${before}for (var e = 0u; e < ${row.shape}u; e++) {`);
     const v = this.row(row);
     this.say(`  ${use(v)} }${after}`);
   }
-  sum(n) {
+  sum(n: Num) {
     const sum = this.name(n);
     this.loop(`var ${sum} = 0.0; `, n.args[0], (v) => `${sum} += ${v};`);
   }
-  most(n) {
+  most(n: Num) {
     const most = this.name(n);
     this.loop(`var ${most} = -1e30; `, n.args[0], (v) => `${most} = max(${most}, ${v});`);
   }
-  which(n) {
+  which(n: Num) {
     const which = this.name(n),
       [row, otherwise] = n.args;
     const before = `var ${which} = ${this.value(otherwise)}; var best_${which} = 0.0; `;
     this.loop(before, row, (v) => `if (${v} > best_${which}) { best_${which} = ${v}; ${which} = e; }`);
   }
-  pick(n) {
+  pick(n: Num) {
     const picked = this.name(n);
     this.say(`var ${picked}: ${TYPES[n.kind]}; { let e = ${n.data}u;`);
     const v = this.row(n.args[0]);
     this.say(`  ${picked} = ${v}; }`);
   }
-  shift(n) {
+  shift(n: Num): string {
     const [row, edge] = n.args;
     return `select(${this.value(edge)}, ${this.whole(row)}[(e + ${n.shape + n.data}u) % ${n.shape}u], ${isThere("e", n)})`;
   }
-  written(n) {
+  override written(n: Num): string {
     return n.op === "shift" ? this.shift(n) : super.written(n);
   }
 
   /** Works a row out as a whole, for those who want to see other numbers of it than the one whose turn it is. */
-  keep(row) {
+  keep(row: Num) {
     if (isOwnNow(row)) this.arrays.set(row, nowName(this.layout, row.data)); // that is one already
     if (this.arrays.has(row)) return;
     const name = `row_${this.arrays.size + 1}`;
@@ -661,22 +759,22 @@ class Alone extends Pass {
     this.names.set(row, `${name}[e]`);
   }
   /** The name of a row that has been worked out as a whole. */
-  whole(row) {
-    return this.arrays.get(row);
+  override whole(row: Num): string {
+    return this.arrays.get(row)!;
   }
 
   // --- what others have put down, and the soup
 
-  total(n) {
+  total(n: Num) {
     const name = this.name(n),
       square = this.square(n.args);
     this.say(`let ${name} = ${texts.given(`${this.layout.totals[n.data]}u + ${square}`)};`);
   }
-  scoop(n) {
+  scoop(n: Num) {
     const [word, chance] = n.args.map((a) => this.value(a));
     this.say(`let ${this.name(n)} = scoop(own, ${word}, eager(${chance}));`);
   }
-  strange(n) {
+  strange(n: Num) {
     const name = this.name(n),
       [words] = n.args,
       { strangers } = this.shared;
@@ -687,17 +785,17 @@ class Alone extends Pass {
 
   // --- nets
 
-  net(n) {
-    const [net, about] = n.data,
+  net(n: Num) {
+    const [net, about] = n.data as [Net, [number, boolean][]],
       [when, ...senses] = n.args,
       { genes, nets } = this.layout,
-      places = nets.get(net),
+      places = nets.get(net)!,
       fed = new Lines(this);
     fed.begin();
     for (const [at, paired] of about) {
-      const sense = senses.shift();
+      const sense = senses.shift()!;
       this.feed(net, at, paired ? 2 : 1, sense);
-      if (paired) this.feed(net, at + 1, 2, senses.shift());
+      if (paired) this.feed(net, at + 1, 2, senses.shift()!);
     }
     this.names.set(n, net.name);
     this.lines.push(
@@ -714,7 +812,7 @@ class Alone extends Pass {
         units: this.unitsOf(net),
         own: this.layout.own(net),
         remember: this.remembers,
-        at: genes.get(net) / 2,
+        at: genes.get(net)! / 2,
         wide: places.wide / 2,
         out: places.out / 2,
         each: places.each / 2,
@@ -723,37 +821,38 @@ class Alone extends Pass {
     );
   }
   /** Puts a sense where the net finds it, from the place `at` on; the numbers of a row `step` places apart. */
-  feed(net, at, step, v) {
-    const place = (e) => `${at}u + ${step > 1 ? `${step}u * ` : ""}${e}`,
-      held = this.layout.genes.get(net.held);
-    const sense = (x, k) => (net.held && !v.constant ? `select(0.0, ${x}, any_gene(i, ${held}u + ${k}) >= 0.0)` : x);
+  feed(net: Net, at: number, step: number, v: Num) {
+    const place = (e: string) => `${at}u + ${step > 1 ? `${step}u * ` : ""}${e}`,
+      held = net.held && this.layout.genes.get(net.held);
+    const sense = (x: string, k: string) =>
+      net.held && !v.constant ? `select(0.0, ${x}, any_gene(i, ${held}u + ${k}) >= 0.0)` : x;
     if (v.shape > 1) this.loop("", v, (x) => `in_[${place("e")}] = ${sense(x, place("e"))};`);
     else this.say(`in_[${at}] = ${sense(this.value(v), `${at}u`)};`);
   }
   /** What an output of a net is called, once the net has thought. */
-  said(n) {
-    const [net, name] = n.data,
-      { first } = this.layout.nets.get(net).outputs.find((o) => o.name === name);
+  override said(n: Num): string {
+    const [net, name] = n.data as [Net, string],
+      { first } = this.layout.nets.get(net)!.outputs.find((o) => o.name === name)!;
     return `said_${net.name}[${first}u${inTurn(n)}]`;
   }
 
   // --- what the rule does
 
   /** A single number, or the one of a row whose turn it is. */
-  one(v) {
+  one(v: Num): string {
     return v.shape > 1 ? this.row(v) : this.value(v);
   }
   /** Writes something once, or in a loop for each substance of a water. */
-  forEach(water, what) {
+  forEach(water: Water, what: () => void) {
     if (water.n > 1) this.say(`for (var e = 0u; e < ${water.n}u; e++) {`);
     what();
     if (water.n > 1) this.say("}");
   }
-  wish(t) {
+  wish(t: Num) {
     this.square(whereOf(t)); // named in front of the loop
     this.forEach(t.data[0], () => this.askFor(t, this.one(t.args[0])));
   }
-  give(water, { at, much }) {
+  give(water: Water, { at, much }: Gift) {
     const square = this.square(pair(at));
     this.forEach(water, () =>
       this.handOver(
@@ -764,28 +863,32 @@ class Alone extends Pass {
     );
   }
   /** What a cell carries from now on. */
-  carry(part, v) {
+  carry(part: Carried, v: Num) {
     const at = this.layout.own(part);
     if (part.n === 1) this.say(`state[${at}] = ${this.value(v)};`);
     else this.say(`for (var e = 0u; e < ${part.n}u; e++) { state[${at} + e] = ${this.value(v)}; }`);
   }
 }
 /** There is a function for each number of words that somebody asks about. */
-const strangeName = (k, known) => (k ? `strange_${known}` : "strange");
+const strangeName = (k: number, known: number) => (k ? `strange_${known}` : "strange");
 
 /** Whether a row has a number so many places further on. */
-const isThere = (e, n) => (n.data < 0 ? `${e} > ${-n.data - 1}u` : `${e} + ${n.data}u < ${n.shape}u`);
+const isThere = (e: string, n: Num) => (n.data < 0 ? `${e} > ${-n.data - 1}u` : `${e} + ${n.data}u < ${n.shape}u`);
 
 // ---------- water.wgsl: what floats fades, takes in what cells have given, gets its light, and spreads
 
-const FOUR = { f: "vec4f", i: "vec4u", b: "vec4<bool>" };
-const infixFour = (op) => (a, b) => `(${a} ${op} ${b})`,
+const FOUR: Record<NumKind, string> = { f: "vec4f", i: "vec4u", b: "vec4<bool>" };
+type Four = (...all: string[]) => string;
+const infixFour =
+    (op: string): Four =>
+    (a, b) =>
+      `(${a} ${op} ${b})`,
   callFour =
-    (name) =>
+    (name: string): Four =>
     (...all) =>
       `${name}(${all.join(", ")})`;
 /** Some calculations take four numbers only together with four others. How they are written then: a, b and c are the arguments, each of them four numbers. */
-const WRITTEN_FOUR = {
+const WRITTEN_FOUR: Record<string, Four> = {
   where: (a, b, c) => `select(${c}, ${b}, ${a})`,
   min: callFour("min"),
   max: callFour("max"),
@@ -833,17 +936,17 @@ const IN_FOURS = [
 ];
 /** The law of a water, for four substances at once, or for four squares if it has only one: everything that isn't the same for all of them is four numbers. */
 class Fours extends Pass {
-  constructor(layout) {
+  constructor(layout: Layout) {
     super(layout, new Shared(), { indent: "    " });
   }
-  run(ends) {
+  run(ends: Num[]) {
     for (const n of need(ends)) this.define(n);
   }
-  define(n) {
+  override define(n: Num) {
     if (n.op === "index") this.names.set(n, "e");
     else super.define(n);
   }
-  written(n) {
+  override written(n: Num): string {
     const all = () => n.args.map((a) => (a.shape > 1 ? this.value(a) : `${FOUR[a.kind]}(${this.value(a)})`));
     if (n.shape === 1 && n.op !== "where") return super.written(n);
     if (n.op === "/" && low(n.args[1]) !== 1 && !n.args[1].constant) {
@@ -855,7 +958,7 @@ class Fours extends Pass {
 }
 
 /** `law`: whether what changes is in law.wgsl. */
-function waterFile(layout, law, heads) {
+function waterFile(layout: Layout, law: boolean, heads: Heads): string {
   const { soup, squares } = layout,
     waters = [...layout.waters.keys()],
     fours = waters.every((water) => water.n === 1),
@@ -871,15 +974,18 @@ function waterFile(layout, law, heads) {
 }
 /** The law of places as a Map(water -> how much there is of it after a step), if they can't be worked out each by itself, in fours. Otherwise null.
  *  That is so if the front end says it, or if there is something in the light of a water that isn't written for four numbers. */
-function lawOf(world, layout) {
-  if (world.law) return world.law();
-  const spot = (name) => node("spot", [], 1, "f", name),
+function lawOf(world: WorldRule, layout: Layout): Map<Water, Num> | null {
+  if (world.law) return world.law;
+  const spot = (name: string) => node("spot", [], 1, "f", name),
     changed = [...layout.waters.keys()].filter((water) => water.light);
-  const all = changed.map((water) => [water, num(water.light(node("here", [], water.n, "f", water), spot("x"), spot("y")))]);
+  const all = changed.map((water): [Water, Num] => [
+    water,
+    water.light!(node("here", [], water.n, "f", water), spot("x"), spot("y")),
+  ]);
   return need(all.map(([, v]) => v)).every((n) => IN_FOURS.includes(n.op)) ? null : new Map(all);
 }
 /** law.wgsl: one lane does a square, with all that lies there. */
-function lawFile(layout, law, heads) {
+function lawFile(layout: Layout, law: Map<Water, Num>, heads: Heads): string {
   const shared = new Shared(),
     pass = new Alone(layout, shared, { from: "here" }),
     { soup, squares } = layout,
@@ -893,59 +999,59 @@ function lawFile(layout, law, heads) {
   }
   putPlaces(
     pass,
-    waters.map((water) => [water, law.get(water) ?? node("here", [], water.n, "f", water)]),
+    waters.map((water): [Water, Num] => [water, law.get(water) ?? node("here", [], water.n, "f", water)]),
   ); // what the law says nothing about stays as it is
   const soups = soup ? texts.soup(soupNumbers(soup)) + strangersOf(shared, soup) : "";
   return `${heads.whole("f32", false)}${shared.lines}${soups}${texts.chance}\n${looksOf(layout)}\n${texts.law({ squares, lines: pass.text })}`;
 }
 /** Works out how much there is of each water on a square from now on, and stores it. It is never less than nothing. */
-function putPlaces(pass, all) {
+function putPlaces(pass: Alone, all: [Water, Num][]) {
   const values = all.map(([, v]) => v);
   pass.run([...values.filter((v) => v.shape === 1), ...values.filter((v) => v.shape > 1)]);
   for (const [water, v] of all) {
-    const { at, wide } = pass.layout.waters.get(water);
+    const { at, wide } = pass.layout.waters.get(water)!;
     pass.forEach(water, () => pass.say(`next[${placeIn(at, "own", wide)}] = max(${pass.one(v)}, 0.0);`));
   }
 }
-function changeOf(water, layout, fours, shared) {
-  const { at, wide, index } = layout.waters.get(water),
+function changeOf(water: Water, layout: Layout, fours: boolean, shared: Shared): string {
+  const { at, wide, index } = layout.waters.get(water)!,
     law = lightOf(water, layout, shared),
     [fade] = water.fade;
   if (water.n > 1) return texts.changeRow({ index, at, n: water.n, wide, law });
   return texts.changeOne({ fours, at, law, left: fade === 1 ? "" : `(1.0 - ${lit(fade)}) * water[(${at}u + i) / 4u] + ` });
 }
-function spreadOf(water, layout, fours) {
-  const { at, wide, index } = layout.waters.get(water);
+function spreadOf(water: Water, layout: Layout, fours: boolean): string {
+  const { at, wide, index } = layout.waters.get(water)!;
   return water.n > 1 ? texts.spreadRow({ index, at, wide }) : texts.spreadOne({ fours, at, spread: lit(water.spread[0]) });
 }
 
 /** What the light does. The front end says how much there is afterwards, given what is there, and in a water with one substance also how far away the square is
  *  from the middle of the world. */
-function lightOf(water, layout, shared) {
+function lightOf(water: Water, layout: Layout, shared: Shared): string {
   if (!water.light) return "";
   const pass = new Fours(layout),
     one = water.n === 1,
-    there = node("there", [], one ? 4 : water.n, "f", layout.waters.get(water).index);
+    there = node("there", [], one ? 4 : water.n, "f", layout.waters.get(water)!.index);
   const [x, y] = ["x", "y"].map((name) => node("spot", [], 4, "f", name));
   pass.names.set(there, "v").set(x, "x").set(y, "y");
-  const after = num(one ? water.light(there, x, y) : water.light(there));
+  const after = one ? water.light(there, x, y) : water.light(there);
   pass.run([after]);
   for (const line of pass.shared.declared) shared.declare(line);
   return [...(one ? [texts.fromMiddle] : []), ...pass.lines, `    v = ${pass.value(after)};`].join("\n");
 }
 
 /** How much of each substance fades and spreads, for waters with several. A pass goes through these in a loop, so they are in the settings. */
-function tablesOf(layout) {
-  const tables = new Map();
+function tablesOf(layout: Layout): Map<string, number[]> {
+  const tables = new Map<string, number[]>();
   for (const [water, { index, wide }] of layout.waters) {
     if (water.n > 1) tables.set(`fade_${index}`, filled(water.fade, wide)).set(`spread_${index}`, filled(water.spread, wide));
   }
   return tables;
 }
 /** A row with as many numbers as it has places in memory. */
-const filled = (row, wide) => [...row, ...Array(wide - row.length).fill(0)];
+const filled = (row: number[], wide: number): number[] => [...row, ...Array<number>(wide - row.length).fill(0)];
 /** How many numbers a square has in the soup, and at which of them its parts begin. */
-const soupNumbers = ({ places }) => ({
+const soupNumbers = ({ places }: Soup) => ({
   places,
   each: 2 * (places + 1) + 32,
   wanted: places + 1,
@@ -956,18 +1062,18 @@ const soupNumbers = ({ places }) => ({
 // ---------- cells.wgsl: a step in the life of all cells
 
 /** What has to be worked out in a round of asking: what cells want to take, and what they put down for others. */
-function asked({ totals }, { takes, scoops, totals: some }) {
+function asked({ totals }: Rule, { takes, scoops, totals: some }: Round): Num[] {
   const down = some.map((k) => totals[k]),
     wishes = [...takes.map((t) => t.args[0]), ...takes.flatMap(whereOf)];
   return [...wishes, ...down.map(([much]) => much), ...down.flatMap(([, at]) => pair(at)), ...scoops.flatMap((n) => n.args)];
 }
-const askName = (k) => (k ? `ask_${k + 1}` : "ask");
+const askName = (k: number) => (k ? `ask_${k + 1}` : "ask");
 
 /** What cells take goes away from where it was, as if they gave less than nothing. What they give comes after the rest has faded, but taken it was before that:
  *  so of what would have faded anyway nothing is missing. */
-function withTaken(rule) {
-  const gone = rule.takes.map((t) => {
-    const [{ fade }] = t.data,
+function withTaken(rule: Rule): Rule {
+  const gone = rule.takes.map((t): Rule["gives"][number] => {
+    const { fade } = t.data[0] as Water,
       left = new Set(fade).size > 1 ? num(fade.map((f) => f - 1)) : num(fade[0] - 1),
       [x, y] = whereOf(t);
     return [t.data[0], mul(t, left), x ? new XY(x, y) : null];
@@ -975,33 +1081,33 @@ function withTaken(rule) {
   return { ...rule, gives: [...rule.gives, ...gone.filter(([, much]) => !isNothing(much))] };
 }
 /** What cells give to a water, sorted by square. */
-function giftsOf(rule, water) {
-  const squares = new Map();
+function giftsOf(rule: Rule, water: Water): Gift[] {
+  const squares = new Map<string, Gift>();
   for (const [to, much, at] of rule.gives) {
     if (to !== water) continue;
     const key = pair(at)
       .map((v) => v.id)
       .join();
     if (!squares.has(key)) squares.set(key, { at, much: [] });
-    squares.get(key).much.push(much);
+    squares.get(key)!.much.push(much);
   }
   return [...squares.values()];
 }
-function giveAll(pass, layout, rule) {
+function giveAll(pass: Alone, layout: Layout, rule: Rule) {
   for (const water of layout.waters.keys()) for (const gift of giftsOf(rule, water)) pass.give(water, gift);
 }
 /** What a cell carries from now on. Rows are worked out before anything is stored: they may depend on what it has carried so far. */
-function carryAll(pass, layout, sets) {
-  const all = [...sets].filter(([name]) => layout.parts.has(name));
+function carryAll(pass: Alone, layout: Layout, sets: Lived["sets"]) {
+  const all = [...sets].filter((x): x is [string, Num] => layout.parts.has(x[0]));
   for (const [, v] of all) if (v.shape > 1) pass.keep(v);
-  for (const [name, v] of all) pass.carry(layout.parts.get(name), v);
+  for (const [name, v] of all) pass.carry(layout.parts.get(name) as Carried, v);
 }
-const looksOf = (layout) => [...layout.waters.values()].map(texts.look).join("\n");
+const looksOf = (layout: Layout) => [...layout.waters.values()].map(texts.look).join("\n");
 
-const given = ({ gives }) => [...gives.map(([, much]) => much), ...gives.flatMap(([, , at]) => pair(at))];
+const given = ({ gives }: Rule): Num[] => [...gives.map(([, much]) => much), ...gives.flatMap(([, , at]) => pair(at))];
 
 /** All that cells do, and births. */
-function cellsFile(world, layout, lived, heads) {
+function cellsFile(world: WorldRule, layout: Layout, lived: Lived, heads: Heads): string {
   const shared = new Shared(),
     { soup, words, nets } = layout,
     { rule } = lived;
@@ -1017,11 +1123,11 @@ function cellsFile(world, layout, lived, heads) {
   return heads.whole("f32", true) + shared.text + soups + eager + read + pairs + [...asks, live, split].join("\n");
 }
 /** The functions that say how much there is in the soup of everything but so many words. `least`: what there is if nobody asks. */
-const strangersOf = ({ strangers }, { places }, ...least) =>
+const strangersOf = ({ strangers }: Shared, { places }: Soup, ...least: number[]) =>
   (strangers.length ? strangers : least)
     .map((known, k) => texts.strange({ name: strangeName(k, known), places, known }))
     .join("");
-function askAlone(layout, rule, round, k, shared) {
+function askAlone(layout: Layout, rule: Rule, round: Round, k: number, shared: Shared): string {
   const ask = new Alone(layout, shared),
     { takes, totals, scoops } = round,
     words = rule.pours.map(([, word]) => word);
@@ -1043,21 +1149,21 @@ function askAlone(layout, rule, round, k, shared) {
   }
   return texts.passAlone({ name: askName(k), lines: ask.text });
 }
-function liveAlone(world, layout, lived, shared) {
+function liveAlone(world: WorldRule, layout: Layout, lived: Lived, shared: Shared): string {
   const live = new Alone(layout, shared, { remembers: true }),
     { rule, sets } = lived,
-    pairs = [...sets.values()].filter((v) => v instanceof XY);
+    values = [...sets.values()];
   live.run([
     rule.dies,
     ...rule.takes,
     ...rule.scoops,
     ...given(rule),
     ...rule.pours.flatMap(([, word, much]) => [word, much]),
-    ...pairs.flatMap(pair),
-    ...[...sets.values()].filter((v) => !pairs.includes(v)),
+    ...values.filter((v) => v instanceof XY).flatMap(pair),
+    ...values.filter((v): v is Num => !(v instanceof XY)),
   ]);
   giveAll(live, layout, rule);
-  const divides = whoDivides(layout, shared, world.split().when);
+  const divides = whoDivides(layout, shared, world.splits.when);
   rule.pours.forEach(([, word, much], k) =>
     live.say(`pour(own, ${live.value(word)}, ${live.value(much)}, chance(${8000 + k}u));`),
   );
@@ -1066,7 +1172,7 @@ function liveAlone(world, layout, lived, shared) {
   return texts.passAlone({ name: "live", lines: live.text });
 }
 /** Who divides comes on the list as soon as it has lived. It is looked at as `split` sees it: with what it carries now, and where it has gone. */
-function whoDivides(layout, shared, when) {
+function whoDivides(layout: Layout, shared: Shared, when: Num): string {
   const pass = new Alone(layout, shared, { indent: "    " });
   pass.run([when]);
   return texts.whoDivides({ lines: pass.text, when: pass.value(when), row: ROW });
@@ -1074,9 +1180,9 @@ function whoDivides(layout, shared, when) {
 
 // ---------- births
 
-function splitAlone(world, layout, shared) {
+function splitAlone(world: WorldRule, layout: Layout, shared: Shared): string {
   const pass = new Alone(layout, shared),
-    born = divided(world, layout),
+    born = divided(world),
     { words, state } = layout;
   const gets = birth(pass, layout, born),
     rest = [...layout.genes].filter(([gene]) => !born.child.has(gene.name));
@@ -1088,7 +1194,7 @@ function splitAlone(world, layout, shared) {
 }
 /** Works out what a birth changes, and gives back the lines that do it, for when it is certain that there is one. Rows are worked out before anything is
  *  stored, because they may depend on what the mother has carried so far. */
-function birth(pass, layout, { rule, away, mine, child }) {
+function birth(pass: Alone, layout: Layout, { rule, away, mine, child }: Divided): string[] {
   const all = [...mine.values(), ...child.values()],
     gifts = new Lines(pass);
   pass.run([...pair(away), ...all, ...given(rule), ...rule.pours.flatMap(([, word, much]) => [word, much])]);
@@ -1101,40 +1207,40 @@ function birth(pass, layout, { rule, away, mine, child }) {
   return [...gifts.end(), ...storeAll(pass, layout, mine, child)];
 }
 /** What the world says about births. */
-function divided(world, layout) {
-  const split = world.split(),
-    { rule, child } = split;
+function divided(world: WorldRule): Divided {
+  const split = world.splits,
+    { rule } = split;
   if ([rule.takes, rule.totals, rule.nets, rule.scoops].some((list) => list.length))
     throw new Error("When a cell divides, it can't take anything from places or from others: only while it lives.");
   return split;
 }
 /** The lines that store what a mother and her daughter get. */
-function storeAll(pass, layout, mine, child) {
-  const lines = (who, sets) => [...sets].map(([name, v]) => store(layout, who, name, pass.value(v)));
+function storeAll(pass: Alone, layout: Layout, mine: Map<string, Num>, child: Map<string, Num>): string[] {
+  const lines = (who: string, sets: Map<string, Num>) => [...sets].map(([name, v]) => store(layout, who, name, pass.value(v)));
   return [...lines("i", mine), ...lines("child", child)];
 }
 /** `who`: i is the mother. Genes are only stored in runs with mutations, because without them all copies are exact. */
-function store(layout, who, name, value) {
+function store(layout: Layout, who: string, name: string, value: string): string {
   if (name === "energy") return `  ${who === "i" ? "pt" : "c"}.energy = ${value};`;
-  const part = layout.parts.get(name),
+  const part = layout.parts.get(name) as Gene | Carried,
     row = part.n > 1,
     e = row ? " + e" : "",
-    all = (line) => (row ? `for (var e = 0u; e < ${part.n}u; e++) { ${line} }` : line);
+    all = (line: string) => (row ? `for (var e = 0u; e < ${part.n}u; e++) { ${line} }` : line);
   if (part instanceof Carried) return `  ${all(`state[${layout.own(part, who)}${e}] = ${value};`)}`;
   return `  if (p.rate > 0.0) { ${all(`${setGene(part)}(child, ${layout.genes.get(part)}u${e}, ${value});`)} }`;
 }
-const setGene = (gene) => (gene.kind === "bits" ? "set_bits" : "set_gene");
+const setGene = (gene: Gene) => (gene.kind === "bits" ? "set_bits" : "set_gene");
 
 /** The genes about which `split` says nothing: they are copied, now and then with a mistake, and at times two substances trade places in all genes that have a
  *  number for each. */
-function copies(world, layout, pass, genes) {
-  const size = sizeOf(world),
+function copies(world: WorldRule, layout: Layout, pass: Alone, genes: [Gene | Net, number][]): string {
+  const { size } = world,
     among = amongOf(layout),
-    trades = world.swap > 0 && genes.some(([gene]) => gene.of);
+    trades = world.swap > 0 && genes.some(([gene]) => gene instanceof Gene && gene.of);
   pass.run([size]);
   const lines = genes.map(([gene, at], k) => {
-    if (gene instanceof Net) return copyOfNet(layout.nets.get(gene).end - at, at, pass.value(size), k);
-    const roll = (j) => `chance(${700 + 5 * k + j}u + 1024u * e)`,
+    if (gene instanceof Net) return copyOfNet(layout.nets.get(gene)!.end - at, at, pass.value(size), k);
+    const roll = (j: number) => `chance(${700 + 5 * k + j}u + 1024u * e)`,
       by = gene.size === null ? pass.value(size) : lit(gene.size),
       from = trades && gene.of && gene.n === among ? texts.traded(lit(world.swap)) : "e",
       read = gene.kind === "bits" ? "any_bits" : "any_gene";
@@ -1146,13 +1252,13 @@ function copies(world, layout, pass, genes) {
   return ["  if (p.rate > 0.0) {", ...(trades ? [texts.trades(among)] : []), ...lines, "  }"].join("\n");
 }
 /** The connections of a net, one after the other. Only those that change have to be written: all have been copied already. */
-function copyOfNet(many, at, by, k) {
-  const roll = (j) => `chance(${700 + 5 * k + j}u + 1024u * e)`,
+function copyOfNet(many: number, at: number, by: string, k: number): string {
+  const roll = (j: number) => `chance(${700 + 5 * k + j}u + 1024u * e)`,
     changed = `clamp(v + (${roll(1)} + ${roll(2)} - 1.0) * ${by}, -8.0, 8.0)`;
   return `    for (var e = 0u; e < ${many}u; e++) { if (${roll(0)} < p.rate) { let v = any_gene(i, ${at}u + e); set_gene(child, ${at}u + e, ${changed}); } }`;
 }
 /** What becomes of a gene v when it is copied. `by`: by how much it changes, `roll`: luck, another one for each j. */
-function mistake(gene, by, roll) {
+function mistake(gene: Gene, by: string, roll: (j: number) => string): string {
   const { kind, low, high, jump, rate } = gene,
     limits = `${lit(low)}, ${lit(high)}`,
     happens = `${roll(0)} < ${howOften(gene)}`;
@@ -1163,34 +1269,32 @@ function mistake(gene, by, roll) {
   return rate === null ? drifts : `select(v, ${drifts}, ${happens})`;
 }
 /** How often a gene changes when it is copied: like the others, or as it says itself. Whole numbers do so more often: they only go one step at a time. */
-const howOften = ({ kind, rate }) => (rate !== null ? lit(rate) : kind === "count" ? "p.rate * 4.0" : "p.rate");
-/** By how much genes change when they are copied. */
-const sizeOf = (world) => num(typeof world.size === "function" ? world.size() : world.size);
+const howOften = ({ kind, rate }: Gene) => (rate !== null ? lit(rate) : kind === "count" ? "p.rate * 4.0" : "p.rate");
 /** How many substances can trade places. */
-const amongOf = (layout) => Math.max(...[...layout.waters.keys()].map((water) => water.n));
+const amongOf = (layout: Layout) => Math.max(...[...layout.waters.keys()].map((water) => water.n));
 
 // ---------- order.wgsl and view.wgsl, and what all files begin with
 
 /** Cells are counted and sorted. */
-function orderFile(layout, heads) {
+function orderFile(layout: Layout, heads: Heads): string {
   const { side, cells, room, state, words } = layout;
   return heads.start + texts.order({ side, cells, room, state, words, row: ROW, blocks: blocksOf(layout) });
 }
 /** Where in `list` the sums lie that are needed for sorting: behind the numbers for each cell or square. */
-const blocksOf = ({ cells, squares }) => ROW + Math.max(cells, squares);
+const blocksOf = ({ cells, squares }: Layout) => ROW + Math.max(cells, squares);
 
 /** view.wgsl: the colours of all cells, and those of places, one point for each square. No law depends on them: they are worked out when somebody looks. */
-function viewFile(layout, { cells, places }, heads) {
+function viewFile(layout: Layout, { cells, places }: WorldRule["view"], heads: Heads): string {
   const shared = new Shared(),
     { words, soup } = layout,
-    passes = [];
-  const worked = (from, colours) => {
+    passes: string[] = [];
+  const worked = (from: string, colours: Num[]) => {
     const pass = new Alone(layout, shared, { from });
     pass.run(colours);
     return { lines: pass.text, colours: colours.map((c) => pass.value(c)) };
   };
   const { lines, colours } = worked("pt.place", cells);
-  passes.push(texts.tint({ lines, colour: texts.colour(...colours) }));
+  passes.push(texts.tint({ lines, colour: texts.colour(colours[0], colours[1], colours[2]) }));
   if (places) {
     const {
       lines,
@@ -1206,18 +1310,18 @@ function viewFile(layout, { cells, places }, heads) {
 }
 
 /** `start`: the first lines of all files. `whole`: these and what most passes need. `float`: of what water is an array, `genes`: whether the genes are needed. */
-function headsOf(world, layout) {
+function headsOf(layout: Layout): Heads {
   const { side, cells, soup } = layout,
     fields = [...tablesOf(layout)].map(([name, values]) => `, ${name}: array<vec4f, ${values.length / 4}>`);
-  const start = texts.start({ title: world.title, name: world.name, tables: fields.join("") });
-  const whole = (float, genes) =>
+  const start = texts.start(fields.join(""));
+  const whole = (float: string, genes: boolean) =>
     start + texts.common({ float, genes: genes ? texts.geneBuffer(soup ? 8 : 7) : "", side, cells, reach: REACH });
   return { start, whole };
 }
 
 // ---------- what run.js and state.js have to know
 
-function aboutOf(world, layout, law) {
+function aboutOf(world: WorldRule, layout: Layout, law: boolean): About {
   const { side, cells, room, words, state, soup, waters } = layout,
     sizes = sizesOf(layout),
     largest = Math.max(...Object.values(sizes));
@@ -1246,7 +1350,7 @@ function aboutOf(world, layout, law) {
   };
 }
 /** How many bytes each buffer has. */
-function sizesOf(layout) {
+function sizesOf(layout: Layout): Record<string, number> {
   const { cells, state, words, squares, floats, given, soup } = layout;
   return {
     cells: 32 * cells,
@@ -1261,14 +1365,14 @@ function sizesOf(layout) {
 }
 const BUFFERS = ["settings", "cells", "state", "water", "next", "given", "list"];
 /** How often the waters spread in a step. */
-function spreadRounds({ waters }) {
+function spreadRounds({ waters }: Layout): number {
   const rounds = new Set([...waters.keys()].map((water) => water.rounds));
   if (rounds.size > 1) throw new Error("All waters have to spread in the same number of rounds, for now.");
   return [...rounds][0];
 }
 /** In which file each pass is. */
-function passesOf(world, layout, law) {
-  const files = {
+function passesOf(world: WorldRule, layout: Layout, law: boolean): Record<string, string> {
+  const files: Record<string, string[]> = {
     ...(law ? { law: ["change"] } : {}),
     water: [...(law ? [] : ["change"]), "spread", ...(layout.soup ? ["stir"] : [])],
     cells: [...layout.rounds.map((_, k) => askName(k)), "live", "split"],
@@ -1278,7 +1382,7 @@ function passesOf(world, layout, law) {
   return Object.fromEntries(Object.entries(files).flatMap(([file, passes]) => passes.map((pass) => [pass, file])));
 }
 /** The numbers that all passes can read, as words of 32 bits: the time, the seed, how often genes change, a 0 (see exact.js), and the tables. */
-function settingsOf(rate, tables) {
+function settingsOf(rate: number, tables: Map<string, number[]>): number[] {
   const values = [...tables.values()].flat(),
     words = new Uint32Array(4 + values.length),
     floats = new Float32Array(words.buffer);
@@ -1291,24 +1395,14 @@ function settingsOf(rate, tables) {
 
 /** Writes the programs of a world.
  *  Gives back { files: { water, cells, ... }, about, places }: the text of each program, what run.js has to know about them, and where everything lies in memory, for state.js.
- *
- *  A world has: `name`, `title`, `side`, `cells` (for how many there is room), `rate`, `swap`, `size` (a number, or a function that gives a Num), `knobs`,
- *  `waters` and `parts` (what cells inherit and carry; classes of graph.js, in the order of the laws),
- *  `view` { cells, places }: how they look, three Nums each; places may be null. And these functions:
- *  - live() gives { rule, sets }: what a cell does to the world (see Rule in graph.js; takes are "caught" with args [which part, x, y] and data [water]),
- *    and what it has from now on (Map: "speed", "energy" or a part -> XY or Num).
- *  - split() gives { rule, when, away, mine, child }: when a cell divides, how far away the daughter begins, what both get (Maps like `sets`), and what
- *    goes back to places. All that comes from what a cell carries once it has lived, and from the place to which it has moved.
- *  - law() gives Map(water -> how much there is of it after a step), if one thing depends on another; what isn't in it stays as it is. Otherwise `law` is null,
- *    and each water may have a `light`. */
-export function write(world) {
-  const lives = world.live(),
-    layout = new Layout(world, lives.rule),
-    lived = { ...lives, rule: withTaken(lives.rule) };
+ */
+export function write(world: WorldRule): { files: Record<string, string>; about: About; places: Places } {
+  const layout = new Layout(world, world.lives.rule),
+    lived = { ...world.lives, rule: withTaken(world.lives.rule) };
   check(world, layout, lived.rule);
-  const heads = headsOf(world, layout),
+  const heads = headsOf(layout),
     law = lawOf(world, layout),
-    files = { water: waterFile(layout, !!law, heads) };
+    files: Record<string, string> = { water: waterFile(layout, !!law, heads) };
   if (law) files.law = lawFile(layout, law, heads);
   files.cells = cellsFile(world, layout, lived, heads);
   files.order = orderFile(layout, heads);

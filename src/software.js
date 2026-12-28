@@ -1,7 +1,7 @@
 // A graphics card made of software: translates the programs of a world (WGSL) into JavaScript and runs them under the same run.js, one lane after the other.
 // It is slow, but every calculation in it is defined to the last bit: + - * round to the nearest f32, to the even one of two (Math.fround of a double does exactly that), and nothing is fused, reordered or flushed.
 // So it says what a program with exact numbers (exact.js) has to give, on any card. It is also strict where cards are lenient: reading or writing outside of a list, or packing a number that isn't exact, stops it.
-import { TOKEN, LEVEL } from "./exact.js";
+import { TOKEN, LEVEL } from "./exact.ts";
 
 const VEC = {};
 for (const n of [2, 3, 4])

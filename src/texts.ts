@@ -5,8 +5,8 @@
 
 // ---------- what all programs begin with
 
-/** The first lines of every program. `none` is always 0, but no compiler can know that: exact.js needs it. `tables`: how much of each substance fades and spreads, for waters with several substances. */
-export const start = ({ title, name, tables }) => `// ${title}. Written by Logos from world ${name}.
+/** The first lines of every program. Nothing that somebody has written in laws may stand in a program, not even in a remark: only names and numbers that the compiler gives. `none` is always 0, but no compiler can know that: exact.js needs it. `tables`: how much of each substance fades and spreads, for waters with several substances. */
+export const start = (tables: string): string => `// Written by Logos.
 struct Settings { tick: u32, seed: u32, rate: f32, none: u32${tables} }
 struct Cell { place: vec2f, speed: vec2f, energy: f32, age: u32, alive: u32, colour: u32 }
 @group(0) @binding(0) var<uniform> p: Settings;
@@ -15,7 +15,19 @@ struct Cell { place: vec2f, speed: vec2f, energy: f32, age: u32, alive: u32, col
 /** The buffers, and how one calculates with places. `float`: of what water is an array, f32 or vec4f. `genes`: the buffer for genes, or nothing.
  *  What lies in `given` are 65,536ths, because only whole numbers can be added up by many at once. INV is what one of them is worth.
  *  The angle of (0, 0) is 0 here, where cards may say that it is no number at all. */
-export const common = ({ float, genes, side, cells, reach }) => `\
+export const common = ({
+  float,
+  genes,
+  side,
+  cells,
+  reach,
+}: {
+  float: string;
+  genes: string;
+  side: number;
+  cells: number;
+  reach: number;
+}): string => `\
 @group(0) @binding(1) var<storage, read_write> cells: array<Cell>;
 @group(0) @binding(2) var<storage, read_write> state: array<f32>;            // what cells carry
 @group(0) @binding(3) var<storage, read> water: array<${float}>;
@@ -34,11 +46,12 @@ fn inside(v: vec2f) -> vec2f { let q = v - floor(v / f32(R)) * f32(R); return se
 fn angle_of(y: f32, x: f32) -> f32 { if (x == 0.0 && y == 0.0) { return 0.0; } return atan2(y, x); }
 `;
 
-export const geneBuffer = (binding) => `@group(0) @binding(${binding}) var<storage, read_write> genes: array<u32>;`;
+export const geneBuffer = (binding: number): string =>
+  `@group(0) @binding(${binding}) var<storage, read_write> genes: array<u32>;`;
 
 /** For looking between squares. `index`: which water it is, `at`: where it begins, `wide`: how many places a square has in it. */
-export const look = ({ index, at, wide }) => {
-  const of = (y, x) => `water[${at}u + (${y}.y * R + ${x}.x) * ${wide}u + e]`;
+export const look = ({ index, at, wide }: { index: number; at: number; wide: number }): string => {
+  const of = (y: string, x: string) => `water[${at}u + (${y}.y * R + ${x}.x) * ${wide}u + e]`;
   return `/// How much of substance e there is at a place, from the four squares around it.
 fn look_${index}(v: vec2f, e: u32) -> f32 {
   let g = v - 0.5; let c = vec2i(floor(g)); let t = g - floor(g); \
@@ -51,15 +64,16 @@ export const chance = `var<private> luck: u32;
 fn chance(k: u32) -> f32 { return f32(hash(luck ^ (k * 0x9E3779B1u)) >> 8u) / 16777216.0; }`;
 
 /** The colour of a cell, from three numbers. */
-export const colour = (red, green, blue) =>
+export const colour = (red: string, green: string, blue: string): string =>
   `pack4x8unorm(vec4f(clamp(vec3f(${red}, ${green}, ${blue}), vec3f(0.0), vec3f(1.0)), 0.0))`;
 
 // ---------- taking from the water and giving to it
 
 /** Puts a number down for others, at a place in `given`. */
-export const putDown = ({ much, to }) => `atomicAdd(&given[${to}], i32(round(${much} * 65536.0)));`;
+export const putDown = ({ much, to }: { much: string; to: string }): string =>
+  `atomicAdd(&given[${to}], i32(round(${much} * 65536.0)));`;
 /** What all together have put down there. */
-export const given = (at) => `f32(atomicLoad(&given[${at}])) * INV`;
+export const given = (at: string): string => `f32(atomicLoad(&given[${at}])) * INV`;
 
 /** Which part of what is there a cell wants, as something that can be added up. If all cells came one after the other, each would take its part of what it
  *  finds, and in the end exp(-sum) would be left. It is rounded by chance, so that small parts are right on the average. `roll_` is a number from 0 to 1, the
@@ -68,7 +82,7 @@ export const eagerly = `/// Which part of what is there a cell wants, so that it
 fn eagerly(part_: f32, roll_: f32) -> u32 { return u32(min(-log(max(1.0 - part_, 1e-30)), 7.0) * 4096.0 + roll_); }
 `;
 /** Says that the cell wants this part of it. `limit`: a further condition. */
-export const ask = ({ part, roll, to, limit }) =>
+export const ask = ({ part, roll, to, limit }: { part: string; roll: string; to: string; limit: string }): string =>
   `{ let n = eagerly(${part}, ${roll}); if (n > 0u${limit}) { atomicAdd(&given[${to}], i32(n)); } }`;
 /** What it gets: of all that is taken the share that it has in the sum. In whole 65,536ths, so that exactly this can be missing afterwards where it was.
  *  Two programs may round differently, so it isn't certain that its own wish is in the sum. Hence the max: without it something could be divided by nothing. */
@@ -79,12 +93,29 @@ export const taken = ({
   luck,
   from,
   to,
-}) => `var ${name} = 0.0; { let n = eagerly(${part}, ${roll}); if (n > 0u) { \
+}: {
+  name: string;
+  part: string;
+  roll: string;
+  luck: string;
+  from: string;
+  to: string;
+}): string => `var ${name} = 0.0; { let n = eagerly(${part}, ${roll}); if (n > 0u) { \
 let all = f32(max(atomicLoad(&given[${to}]), i32(n))); let have = water[${from}] * 65536.0; \
 ${name} = min(floor(have * (1.0 - exp(-all / 4096.0)) * f32(n) / all + ${luck}), floor(have)) * INV; } }`;
 
 /** Gives something to a square, in whole numbers. `rounded`: how x becomes one, `limit`: a further condition. */
-export const give = ({ much, rounded, to, limit }) => `{ let x = (${much}) * 65536.0; let n = i32(${rounded}); \
+export const give = ({
+  much,
+  rounded,
+  to,
+  limit,
+}: {
+  much: string;
+  rounded: string;
+  to: string;
+  limit: string;
+}): string => `{ let x = (${much}) * 65536.0; let n = i32(${rounded}); \
 if (n != 0${limit}) { atomicAdd(&given[${to}], n); } }`;
 
 // ---------- the water
@@ -94,9 +125,10 @@ export const overFour = `fn over_4(a: vec4f, b: vec4f) -> vec4f { \
 return select(a / b, select(vec4f(-1e30), vec4f(1e30), a > vec4f(0.0)), b == vec4f(0.0)); }`;
 
 /** The number of a lane, if there are so many. In one direction there can't be more than 65,535 groups of 64, so what is more comes in the next row. */
-const lane = (many) => (many > 64 * 65535 ? "(id.x + id.y * 4194240u)" : "id.x");
+const lane = (many: number): string => (many > 64 * 65535 ? "(id.x + id.y * 4194240u)" : "id.x");
 /** Which square a lane does, or with which one it begins if it does four. */
-const squareOf = ({ fours, squares }) => (fours ? `${lane(squares / 4)} * 4u` : lane(squares));
+const squareOf = ({ fours, squares }: { fours: boolean; squares: number }): string =>
+  fours ? `${lane(squares / 4)} * 4u` : lane(squares);
 
 /** What cells have given to four places in a row, and how one looks at four squares at once. */
 export const inFours = `\
@@ -114,20 +146,20 @@ vec4f(water[up + l].w, a.xyz) + vec4f(a.yzw, water[up + r].x) + vec4f(water[down
 `;
 
 /** `fours`: all waters have only one substance, so each lane does four squares. `lines`: what happens to each water. */
-export const change = ({ fours, squares, lines }) => `
+export const change = ({ fours, squares, lines }: { fours: boolean; squares: number; lines: string }): string => `
 @compute @workgroup_size(64) fn change(@builtin(global_invocation_id) id: vec3u) {
   let i = ${squareOf({ fours, squares })}; if (i >= R * R) { return; }
 ${lines}
 }
 `;
-export const spread = ({ fours, squares, lines }) => `
+export const spread = ({ fours, squares, lines }: { fours: boolean; squares: number; lines: string }): string => `
 @compute @workgroup_size(64) fn spread(@builtin(global_invocation_id) id: vec3u) {
   let i = ${squareOf({ fours, squares })}; if (i >= R * R) { return; }
 ${fours ? "" : neighbours}${lines}
 }
 `;
 /** A pass in which a lane does everything on a square. `luck`: what a square's luck comes from. */
-const eachSquare = ({ name, squares, luck, lines }) => `
+const eachSquare = ({ name, squares, luck, lines }: { name: string; squares: number; luck: string; lines: string }): string => `
 @compute @workgroup_size(64) fn ${name}(@builtin(global_invocation_id) id: vec3u) {
   let own = ${lane(squares)}; if (own >= R * R) { return; } let here = vec2f(f32(own % R), f32(own / R)) + 0.5; luck = ${luck};
   let x = here.x - f32(R / 2u); let y = here.y - f32(R / 2u);      // from the middle of the world
@@ -135,7 +167,7 @@ ${lines}
 }
 `;
 /** The same as `change`, if one thing depends on another. */
-export const law = ({ squares, lines }) =>
+export const law = ({ squares, lines }: { squares: number; lines: string }): string =>
   eachSquare({ name: "change", squares, luck: "hash(own ^ hash(p.tick ^ hash(p.seed)))", lines });
 const neighbours = `  let x = i % R; let l = (x + R - 1u) % R; let r = (x + 1u) % R; let own = i - x; \
 let up = (own + R * R - R) % (R * R); let down = (own + R) % (R * R);
@@ -143,7 +175,19 @@ let up = (own + R * R - R) % (R * R); let down = (own + R) % (R * R);
 
 /** What changes a water with several substances, four of them at a time. `law`: the lines that say what the light does.
  *  `n`: how many substances there are. In memory they take a multiple of four places (`wide`), and what is left over stays 0. */
-export const changeRow = ({ index, at, n, wide, law }) => `  for (var q = 0u; q < ${wide / 4}u; q++) {
+export const changeRow = ({
+  index,
+  at,
+  n,
+  wide,
+  law,
+}: {
+  index: number;
+  at: number;
+  n: number;
+  wide: number;
+  law: string;
+}): string => `  for (var q = 0u; q < ${wide / 4}u; q++) {
     let was = water[${at / 4}u + i * ${wide / 4}u + q]; let k = ${at}u + i * ${wide}u + 4u * q; let e = vec4f(0.0, 1.0, 2.0, 3.0) + 4.0 * f32(q);
     var v = was - p.fade_${index}[q] * was + brought(k) * INV;
 ${law}
@@ -151,7 +195,17 @@ ${law}
   }`;
 
 /** What changes a water with one substance, four squares at a time. `left`: what is left of it after fading, or nothing. */
-export const changeOne = ({ fours, at, left, law }) => `  ${fours ? "{" : "if (i % 4u == 0u) {"}
+export const changeOne = ({
+  fours,
+  at,
+  left,
+  law,
+}: {
+  fours: boolean;
+  at: number;
+  left: string;
+  law: string;
+}): string => `  ${fours ? "{" : "if (i % 4u == 0u) {"}
     var v = ${left}brought(${at}u + i) * INV;
 ${law}
     next[(${at}u + i) / 4u] = max(v, vec4f(0.0));
@@ -161,8 +215,8 @@ ${law}
 export const fromMiddle = `    let x = vec4f(0.5, 1.5, 2.5, 3.5) + f32(i % R) - f32(R / 2u); \
 let y = vec4f(f32(i / R) + 0.5 - f32(R / 2u));      // from the middle of the world`;
 
-export const spreadRow = ({ index, at, wide }) => {
-  const of = (square) => `water[${at / 4}u + (${square}) * ${wide / 4}u + q]`;
+export const spreadRow = ({ index, at, wide }: { index: number; at: number; wide: number }): string => {
+  const of = (square: string) => `water[${at / 4}u + (${square}) * ${wide / 4}u + q]`;
   const sides = [of("own + l"), of("own + r"), of("up + x"), of("down + x")].join(" + ");
   const corners = [of("up + l"), of("up + r"), of("down + l"), of("down + r")].join(" + ");
   return `  for (var q = 0u; q < ${wide / 4}u; q++) {
@@ -171,14 +225,34 @@ export const spreadRow = ({ index, at, wide }) => {
   }`;
 };
 
-export const spreadOne = ({ fours, at, spread }) => `  ${fours ? "{" : "if (i % 4u == 0u) {"} let a = around(${at}u, i); \
+export const spreadOne = ({
+  fours,
+  at,
+  spread,
+}: {
+  fours: boolean;
+  at: number;
+  spread: string;
+}): string => `  ${fours ? "{" : "if (i % 4u == 0u) {"} let a = around(${at}u, i); \
 next[(${at}u + i) / 4u] = max(a.own + ${spread} * (4.0 * a.sides + a.corners - 20.0 * a.own) * 0.2, vec4f(0.0)); }`;
 
 // ---------- the soup
 
 /** `places`: for how many words there is room on a square, `each`: how many numbers a square has.
  *  `wanted`, `table` and `more`: where in them the three parts begin that are only used during a step. */
-export const soup = ({ places, each, wanted, table, more }) => `\
+export const soup = ({
+  places,
+  each,
+  wanted,
+  table,
+  more,
+}: {
+  places: number;
+  each: number;
+  wanted: number;
+  table: number;
+  more: number;
+}): string => `\
 // --- the soup. All that belongs to a square lies side by side, ${each} numbers: what has happened there in this step \
 (which rows of the table are in use, WISHED, and which rows of the second table); places for ${places} words,
 // the used ones first (a word, and above it how much of it there is, in 65,536ths); how eagerly each of them is wanted; \
@@ -213,7 +287,11 @@ fn eager(chance_: f32) -> u32 { return u32(min(-log(max(1.0 - chance_, 1e-30)), 
 `;
 
 /** What cells do with the soup. */
-export const soupCells = ({ places }) => `var<private> news: u32;      // what the cell has to report to its square
+export const soupCells = ({
+  places,
+}: {
+  places: number;
+}): string => `var<private> news: u32;      // what the cell has to report to its square
 fn want(s: u32, word: u32, n: u32) { if (n == 0u) { return; } for (var k = 1u; k <= ${places}u; k++) { \
 let v = atomicLoad(&soup[s * EACH + k]); if (v == 0u) { break; } \
 if ((v & 0xffffu) == word) { atomicAdd(&soup[s * EACH + WANTED + k], n); news |= WISHED; } } }
@@ -232,7 +310,15 @@ atomicOr(&soup[s * EACH], 0x20000u << h);
 }
 `;
 /** How much there is of everything in the soup but `known` words. */
-export const strange = ({ name, places, known }) => `fn ${name}(s: u32, words: ptr<function, array<u32, ${known}>>) -> f32 {
+export const strange = ({
+  name,
+  places,
+  known,
+}: {
+  name: string;
+  places: number;
+  known: number;
+}): string => `fn ${name}(s: u32, words: ptr<function, array<u32, ${known}>>) -> f32 {
   var sum = 0u; for (var k = 1u; k <= ${places}u; k++) { let v = atomicLoad(&soup[s * EACH + k]); if (v == 0u) { break; } \
 var known = false; for (var e = 0u; e < ${known}u; e++) { if ((*words)[e] == (v & 0xffffu)) { known = true; } } \
 if (!known) { sum += v >> 16u; } } return f32(sum) * INV;
@@ -240,7 +326,7 @@ if (!known) { sum += v >> 16u; } } return f32(sum) * INV;
 `;
 
 /** `fade` and `stir`: how much of a word is lost in a step, and with which chance it goes over to the other square. */
-export const stir = ({ places, fade, stir }) => `\
+export const stir = ({ places, fade, stir }: { places: number; fade: string; stir: string }): string => `\
 var<private> luck: u32; var<private> put: array<array<u32, ${places}>, 2>; var<private> many: array<u32, 2>;
 fn roll() -> f32 { luck = hash(luck); return f32(luck >> 8u) / 16777216.0; }
 /// A word fades a little, and stays on its square or goes over to the other one. Equal words come together.
@@ -282,7 +368,7 @@ atomicStore(&soup[sides[q] + 1u + k], select(0u, put[q][k], k < many[q])); } }
 
 // ---------- cells
 
-export const readAlone = ({ words, looks }) => `
+export const readAlone = ({ words, looks }: { words: number; looks: string }): string => `
 fn any_word(i: u32, w: u32) -> u32 { return genes[i * ${words}u + w]; }
 fn set_word(i: u32, w: u32, v: u32) { genes[i * ${words}u + w] = v; }
 fn any_bits(i: u32, h: u32) -> u32 { return (any_word(i, h >> 1u) >> (16u * (h & 1u))) & 0xffffu; }
@@ -301,7 +387,37 @@ export const genePair = `fn gene_pair(i: u32, w: u32) -> vec2f { return unpack2x
  *  `feed`: the lines that put what it senses into in_. `own`: where in `state` its units keep what they have said last, `remember`: whether they do so now.
  *  `units`: how many of them a cell has, `most`: how many there can be. The rest says where its genes lie, in pairs.
  *  (Each unit stores at once what it says. In a loop of its own, at the end, Apple's cards found only zeros in out_ when a net was large.) */
-export const net = ({ said, many, when, feed, senses, wide, most, units, own, remember, at, out, each, bias }) => `\
+export const net = ({
+  said,
+  many,
+  when,
+  feed,
+  senses,
+  wide,
+  most,
+  units,
+  own,
+  remember,
+  at,
+  out,
+  each,
+  bias,
+}: {
+  said: string;
+  many: number;
+  when: string;
+  feed: string;
+  senses: number;
+  wide: number;
+  most: number;
+  units: string;
+  own: string;
+  remember: boolean;
+  at: number;
+  out: number;
+  each: number;
+  bias: number;
+}): string => `\
   var ${said}: array<f32, ${many}>; if (${when}) { var in_: array<f32, ${2 * wide}>; var out_: array<f32, ${2 * bias}>;
 ${feed}
     let units = ${units}; for (var u = 0u; u < units; u++) { in_[${senses}u + u] = state[${own} + u]; } \
@@ -314,7 +430,13 @@ let g = gene_pair(i, at + k); s += g.x * out_[2u * k] + g.y * out_[2u * k + 1u];
   }`;
 
 /** A pass over all cells, in which each lane works on one of them. */
-export const passAlone = ({ name, lines }) => `@compute @workgroup_size(64) fn ${name}(@builtin(global_invocation_id) id: vec3u) {
+export const passAlone = ({
+  name,
+  lines,
+}: {
+  name: string;
+  lines: string;
+}): string => `@compute @workgroup_size(64) fn ${name}(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= atomicLoad(&list[1])) { return; } var pt = cells[i]; if (pt.alive == 0u) { return; } \
 let here = pt.place; let own = square_of(here); luck = hash(pt.alive ^ hash(p.tick ^ hash(p.seed)));
 ${lines}
@@ -322,13 +444,27 @@ ${lines}
 `;
 
 /** Behind `live`. `row`: where in `list` it stands who divides. */
-export const whoDivides = ({ lines, when, row }) => `
+export const whoDivides = ({ lines, when, row }: { lines: string; when: string; row: number }): string => `
   { let here = pt.place; let own = square_of(here); luck = hash(pt.alive ^ hash(p.tick ^ hash(p.seed ^ 77u)));      // does it divide, where it is now?
 ${lines}
     if (${when}) { atomicStore(&list[${row}u + atomicAdd(&list[0], 1u)], i); } }`;
 
 /** `row`: where in `list` it stands who divides. `lines`: what has to be known, `away`: how far from its mother the new cell begins, `gets`: what both get. */
-export const splitAlone = ({ row, words, state, lines, away, gets }) => `\
+export const splitAlone = ({
+  row,
+  words,
+  state,
+  lines,
+  away,
+  gets,
+}: {
+  row: number;
+  words: number;
+  state: number;
+  lines: string;
+  away: string;
+  gets: string;
+}): string => `\
 /// A cell divides: the new one comes behind all others, until they are sorted the next time.
 @compute @workgroup_size(64) fn split(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= atomicLoad(&list[0])) { return; } let i = atomicLoad(&list[${row}u + id.x]); var pt = cells[i]; \
@@ -345,14 +481,32 @@ ${gets}
 `;
 
 /** Which two substances (a_ and b_) trade places in the genes of a new cell, if they do: r_ says so. `among`: how many substances there are. */
-export const trades = (among) => `    let r_ = chance(690u); let a_ = u32(chance(691u) * ${among}.0) % ${among}u; \
+export const trades = (
+  among: number,
+): string => `    let r_ = chance(690u); let a_ = u32(chance(691u) * ${among}.0) % ${among}u; \
 let b_ = (a_ + 1u + u32(chance(692u) * ${Math.max(among - 1, 1)}.0)) % ${among}u;      // two substances trade places`;
 /** From which place of its mother's row a gene comes. `swap`: how often two of them trade places. */
-export const traded = (swap) => `select(e, select(e, select(b_, a_, e == b_), e == a_ || e == b_), r_ < ${swap})`;
+export const traded = (swap: string): string => `select(e, select(e, select(b_, a_, e == b_), e == a_ || e == b_), r_ < ${swap})`;
 
 /** Keeps count of the cells, and sorts them. `row`: where in `list` it stands who divides, and while cells are sorted, how many there are on each square.
  *  `blocks`: where the sums of these are. */
-export const order = ({ side, cells, room, row, blocks, state, words }) => `\
+export const order = ({
+  side,
+  cells,
+  room,
+  row,
+  blocks,
+  state,
+  words,
+}: {
+  side: number;
+  cells: number;
+  room: number;
+  row: number;
+  blocks: number;
+  state: number;
+  words: number;
+}): string => `\
 @group(0) @binding(1) var<storage, read_write> list: array<atomic<u32>>;
 @group(0) @binding(2) var<storage, read_write> drawn: array<u32>;             // for the picture: how many places are to be looked at
 @group(0) @binding(3) var<storage, read_write> cells: array<Cell>;
@@ -400,7 +554,7 @@ for (var k = 0u; k < ${words}u; k++) { genes_[j * ${words}u + k] = genes[i * ${w
 // ---------- how it looks
 
 /** The colours of all cells. */
-export const tint = ({ lines, colour }) => `\
+export const tint = ({ lines, colour }: { lines: string; colour: string }): string => `\
 /// The colours of the cells. They have no effect on anything, and are only worked out when somebody looks.
 @compute @workgroup_size(64) fn tint(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= atomicLoad(&list[1])) { return; } let pt = cells[i]; if (pt.alive == 0u) { return; } \
@@ -411,7 +565,17 @@ ${lines}
 `;
 
 /** The colours of places. `lines`: what has to be calculated, `red`, `green` and `blue`: what comes out, one point for each square. */
-export const paint = ({ lines, red, green, blue }) => `@group(1) @binding(0) var picture: texture_storage_2d<rgba8unorm, write>;
+export const paint = ({
+  lines,
+  red,
+  green,
+  blue,
+}: {
+  lines: string;
+  red: string;
+  green: string;
+  blue: string;
+}): string => `@group(1) @binding(0) var picture: texture_storage_2d<rgba8unorm, write>;
 @compute @workgroup_size(16, 16) fn paint(@builtin(global_invocation_id) id: vec3u) {
   let own = id.y * R + id.x; let here = vec2f(id.xy) + 0.5; luck = hash(own ^ hash(p.tick ^ hash(p.seed)));
 ${lines}

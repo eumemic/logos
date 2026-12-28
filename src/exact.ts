@@ -13,8 +13,25 @@
 // What remains is an assumption: that every card rounds + and * to the nearest number, to the even one of two. WGSL doesn't promise it, IEEE and Direct3D do.
 // software.js says what a program has to give then, and checks that nothing else is assumed.
 
-const FLOATS = { f32: 1, vec2f: 2, vec3f: 3, vec4f: 4 },
-  VEC = {
+/** A type as WGSL calls it, "num" and "int" for numbers that have none yet, and { of } for arrays. */
+type Type = any;
+/** Part of a program that has a value. */
+interface Part {
+  /** As text. */
+  x: string;
+  t: Type;
+  /** The number, if it is known: `c` if it has a point, `whole` if not. */
+  c?: number;
+  whole?: number;
+  /** "gene" or "in": a factor in a net. The product of two such is exact. */
+  net?: string;
+  /** It has 24 bits at most. */
+  small?: boolean;
+}
+type Known = Omit<Part, "x">;
+
+const FLOATS: Record<string, number> = { f32: 1, vec2f: 2, vec3f: 3, vec4f: 4 },
+  VEC: Record<string, [string, number]> = {
     vec2f: ["f32", 2],
     vec3f: ["f32", 3],
     vec4f: ["f32", 4],
@@ -25,18 +42,18 @@ const FLOATS = { f32: 1, vec2f: 2, vec3f: 3, vec4f: 4 },
     vec3i: ["i32", 3],
     vec4i: ["i32", 4],
   },
-  isFloat = (t) => t in FLOATS || t === "num";
+  isFloat = (t: Type) => t in FLOATS || t === "num";
 
 // ---------- our own functions, for one number and for several at once
 
-const functions = (T) => {
+const functions = (T: string): string => {
   const n = FLOATS[T],
     U = n === 1 ? "u32" : `vec${n}u`,
     I = n === 1 ? "i32" : `vec${n}i`,
-    c = (v) => (n === 1 ? v : `${T}(${v})`),
-    u = (v) => (n === 1 ? `${v}u` : `${U}(${v}u)`),
-    i = (v) => (n === 1 ? `${v}` : `${I}(${v})`),
-    horner = (x, list) => list.slice(1).reduce((s, k) => `S${n}(S${n}(${s} * ${x}) + ${c(k)})`, c(list[0]));
+    c = (v: string) => (n === 1 ? v : `${T}(${v})`),
+    u = (v: string | number) => (n === 1 ? `${v}u` : `${U}(${v}u)`),
+    i = (v: string | number) => (n === 1 ? `${v}` : `${I}(${v})`),
+    horner = (x: string, list: string[]) => list.slice(1).reduce((s, k) => `S${n}(S${n}(${s} * ${x}) + ${c(k)})`, c(list[0]));
   return `
 fn S${n}(x: ${T}) -> ${T} { return bitcast<${T}>(bitcast<${U}>(x) | ${n === 1 ? "p.none" : `${U}(p.none)`}); }
 fn P${n}(x: ${T}) -> ${T} { let y = S${n}(x); return select(y, ${c("0.0")}, abs(y) < ${c("1e-30")}); }
@@ -80,7 +97,7 @@ export const library = [..."124"].map((n) => functions(n === "1" ? "f32" : `vec$
 
 export const TOKEN =
   /\s+|\/\/[^\n]*|((?:0x[0-9a-fA-F]+[ui]?)|(?:\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?)[uifh]?|[A-Za-z_]\w*|<<=|>>=|->|&&|\|\||==|!=|<=|>=|<<|>>|\+\+|--|\+=|-=|\*=|\/=|%=|&=|\|=|\^=|[-+*\/%&|^~!<>=(){}\[\],;:.@])/gy;
-export const LEVEL = {
+export const LEVEL: Record<string, number> = {
   "||": 1,
   "&&": 2,
   "|": 3,
@@ -102,27 +119,26 @@ export const LEVEL = {
 };
 
 /** The same program with exact numbers. */
-export function strict(code) {
-  const t = [];
+export function strict(code: string): string {
+  const t: string[] = [];
   for (const m of code.matchAll(TOKEN)) if (m[1]) t.push(m[1]);
   if (code.replace(TOKEN, "").trim()) throw new Error(`unknown sign in ${code.replace(TOKEN, "").trim().slice(0, 40)}`);
   let k = 0;
-  const structs = {},
-    fns = {},
-    globals = {};
-  let scope = [globals],
-    result = null;
-  const find = (n) => {
+  const structs: Record<string, Record<string, Type>> = {},
+    fns: Record<string, Type> = {},
+    globals: Record<string, Known> = {};
+  let scope = [globals];
+  const find = (n: string): Known | null => {
       for (let j = scope.length - 1; j >= 0; j--) if (Object.hasOwn(scope[j], n)) return scope[j][n];
       return null;
     },
-    fail = (s) => {
+    fail = (s: string): never => {
       throw new Error(`${s} at: ${t.slice(Math.max(0, k - 12), k + 8).join(" ")}`);
     },
-    eat = (x) => (t[k] === x ? t[k++] : fail(`${x} expected`)),
-    has = (x) => t[k] === x && (k++, true);
+    eat = (x: string): string => (t[k] === x ? t[k++] : fail(`${x} expected`)),
+    has = (x: string): boolean => t[k] === x && (k++, true);
   /** A type as text, and what it is made of: arrays are { of }. */
-  const type = () => {
+  const type = (): { text: string; t: Type } => {
     const name = t[k++];
     if (t[k] !== "<") return { text: name, t: name };
     if (name === "array" || name === "atomic" || name === "ptr") {
@@ -151,17 +167,20 @@ export function strict(code) {
     if (t[k] === ">>") t.splice(k, 1, ">", ">");
     eat(">");
   };
-  const S = (t_, x) => `S${FLOATS[t_] ?? 1}(${x})`,
-    P = (t_, x) => `P${FLOATS[t_] ?? 1}(${x})`,
-    wide = (a, b) => (a === "num" ? b : b === "num" ? a : FLOATS[a] > FLOATS[b] ? a : b),
-    as = (a, to) => (FLOATS[to] > 1 && !(FLOATS[a.t] > 1) ? `${to}(${a.x})` : a.x),
-    power = (c) => c !== undefined && c !== 0 && Number.isInteger(Math.log2(Math.abs(c)));
-  /** x: the text, t: the type, c: the number, if it is known; net: "gene" or "in" for the factors in a net, because the product of two such is exact. */
-  const binary = (a, op, b) => {
+  const S = (t_: Type, x: string) => `S${FLOATS[t_] ?? 1}(${x})`,
+    P = (t_: Type, x: string) => `P${FLOATS[t_] ?? 1}(${x})`,
+    wide = (a: Type, b: Type): Type => (a === "num" ? b : b === "num" ? a : FLOATS[a] > FLOATS[b] ? a : b),
+    as = (a: Part, to: Type) => (FLOATS[to] > 1 && !(FLOATS[a.t] > 1) ? `${to}(${a.x})` : a.x),
+    /** 1, 2, 4, 8 ...: times these a number stays exact, and gets no smaller. */
+    power = (c?: number) =>
+      c !== undefined &&
+      Math.abs(c) <= 2 ** 52 &&
+      [Math.abs(c)].some((v) => v >= 1 && Number.isInteger(v) && (BigInt(v) & (BigInt(v) - 1n)) === 0n);
+  const binary = (a: Part, op: string, b: Part): Part => {
     if (["==", "!=", "<", ">", "<=", ">="].includes(op))
       return { x: `(${a.x} ${op} ${b.x})`, t: a.t in VEC || b.t in VEC ? "boolvec" : "bool" };
     if (["||", "&&"].includes(op)) return { x: `(${a.x} ${op} ${b.x})`, t: "bool" };
-    const plain = {
+    const plain: Part = {
       x: `(${a.x} ${op} ${b.x})`,
       t:
         isFloat(a.t) || isFloat(b.t)
@@ -176,15 +195,15 @@ export function strict(code) {
                   ? b.t
                   : a.t,
     };
-    if (!isFloat(plain.t)) return op === ">>" && b.whole >= 8 ? { ...plain, small: true } : plain;
+    if (!isFloat(plain.t)) return op === ">>" && b.whole !== undefined && b.whole >= 8 ? { ...plain, small: true } : plain;
     if (a.c !== undefined && b.c !== undefined)
-      return { ...plain, c: { "+": a.c + b.c, "-": a.c - b.c, "*": a.c * b.c, "/": a.c / b.c }[op] };
+      return { ...plain, c: op === "+" ? a.c + b.c : op === "-" ? a.c - b.c : op === "*" ? a.c * b.c : a.c / b.c };
     const T = plain.t === "num" ? "f32" : plain.t;
     if (op === "*") {
       if (a.net && b.net) return plain;
       if (a.c === 1) return b;
       if (b.c === 1) return a;
-      if ((power(a.c) && Math.abs(a.c) >= 1) || (power(b.c) && Math.abs(b.c) >= 1)) return plain; // twice, four times ...: exact, and not smaller than before
+      if (power(a.c) || power(b.c)) return plain;
       return { x: P(T, plain.x), t: T };
     }
     if (op === "/") {
@@ -194,14 +213,23 @@ export function strict(code) {
     if (op === "%") fail("% of numbers that aren't whole");
     return { x: S(T, plain.x), t: T };
   };
-  const number = (v) => {
+  const number = (v: number) => {
     const s = String(Math.fround(v));
     return /[.e]/.test(s) ? s : `${s}.0`;
   };
-  const FN1 = { exp: "exp", exp2: "exp2_", log: "log", sin: "sin", cos: "cos", tanh: "tanh", sqrt: "sqrt", fract: "fract" };
-  const call = (name, args) => {
+  const FN1: Record<string, string> = {
+    exp: "exp",
+    exp2: "exp2_",
+    log: "log",
+    sin: "sin",
+    cos: "cos",
+    tanh: "tanh",
+    sqrt: "sqrt",
+    fract: "fract",
+  };
+  const call = (name: string, args: Part[]): Part => {
     const plain = `${name}(${args.map((a) => a.x).join(", ")})`,
-      T = args.reduce((s, a) => (isFloat(a.t) ? (s ? wide(s, a.t) : a.t) : s), null),
+      T = args.reduce<Type>((s, a) => (isFloat(a.t) ? (s ? wide(s, a.t) : a.t) : s), null),
       F = T === "num" ? "f32" : T;
     if (Object.hasOwn(fns, name)) return { x: plain, t: fns[name], net: name === "gene_pair" ? "genes" : undefined };
     if (Object.hasOwn(structs, name)) return { x: plain, t: name };
@@ -246,16 +274,16 @@ export function strict(code) {
     if (["all", "any"].includes(name)) return { x: plain, t: "bool" };
     return fail(`I don't know ${name}`);
   };
-  const list = (end) => {
-    const out = [];
+  const list = (end: string): Part[] => {
+    const out: Part[] = [];
     while (!has(end)) {
       out.push(expr());
       if (t[k] !== end) eat(",");
     }
     return out;
   };
-  const primary = () => {
-    let a;
+  const primary = (): Part => {
+    let a: Part;
     const w = t[k++];
     if (w === "(") {
       a = expr();
@@ -298,7 +326,7 @@ export function strict(code) {
       k++;
       a = call(w, list(")"));
     } else {
-      const v = find(w) ?? fail(`I don't know ${w}`);
+      const v: Known = find(w) ?? fail(`I don't know ${w}`);
       a = { x: w, t: v.t, c: v.c, whole: v.whole, net: v.net };
     }
     for (;;) {
@@ -318,7 +346,7 @@ export function strict(code) {
       } else return a;
     }
   };
-  const unary = () => {
+  const unary = (): Part => {
     if (has("-")) {
       const a = unary();
       return { ...a, x: `(-${a.x})`, c: a.c === undefined ? undefined : -a.c };
@@ -330,7 +358,7 @@ export function strict(code) {
       }
     return primary();
   };
-  const expr = (from = 0) => {
+  const expr = (from = 0): Part => {
     let a = unary();
     while (LEVEL[t[k]] > from) {
       const op = t[k++];
@@ -338,9 +366,9 @@ export function strict(code) {
     }
     return a;
   };
-  /** Which numbers go into a net, by the names that texts.js gives them. */
+  /** Which numbers go into a net, by the names that texts.ts gives them. */
   const NET = /^(in_|out_)/;
-  const stored = (left, right) => {
+  const stored = (left: Part, right: Part) => {
     if (NET.test(left.x)) return `B1(${right.x})`;
     if (isFloat(right.t) && (/^(next|state|cells)\b/.test(left.x) || /\.(place|speed|energy)$/.test(left.x)))
       return `K${FLOATS[right.t] ?? 1}(${right.x})`;
@@ -357,8 +385,8 @@ export function strict(code) {
       const name = t[k++],
         y = has(":") ? type() : null,
         v = has("=") ? expr() : null;
-      scope.at(-1)[name] = {
-        t: y?.t ?? (v.t === "num" ? "f32" : v.t === "int" ? "i32" : v.t),
+      scope.at(-1)![name] = {
+        t: y?.t ?? ({ num: "f32", int: "i32" } as Record<string, Type>)[v!.t] ?? v!.t,
         net: NET.test(name) ? "in" : v?.net === "genes" ? "genes" : undefined,
         c: word === "const" ? v?.c : undefined,
         whole: word === "const" ? v?.whole : undefined,
@@ -470,8 +498,8 @@ export function strict(code) {
     const at = attributes();
     if (has("struct")) {
       const name = t[k++],
-        parts = (structs[name] = {}),
-        s = [];
+        parts: Record<string, Type> = (structs[name] = {}),
+        s: string[] = [];
       eat("{");
       while (!has("}")) {
         const b = attributes(),
@@ -504,16 +532,8 @@ export function strict(code) {
       }
       out.push(`${at}fn ${name}(${s.join(", ")})${back} ${block()}`);
       scope = [globals];
-    } else if (["var", "const", "override"].includes(t[k])) {
-      const over = t[k] === "override";
-      if (over) t[k] = "const";
-      let s = simple();
-      if (over) {
-        s = s.replace("const", "override");
-        const last = s.match(/^override (\w+)/)[1];
-        delete globals[last].c;
-        delete globals[last].whole;
-      }
+    } else if (["var", "const"].includes(t[k])) {
+      const s = simple();
       eat(";");
       out.push(`${at}${s};`);
     } else fail("something new");
