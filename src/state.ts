@@ -18,6 +18,8 @@ export interface List {
   kind: Kind;
   shape: number[];
   data: Data;
+  /** Numbers with a point as they lie in the file, for lists that are read lazily: looking at bits is quicker than making numbers of them. */
+  bits?: Uint16Array | Uint32Array;
 }
 export interface State {
   side: number;
@@ -119,8 +121,27 @@ function halves(all: ArrayLike<number>): Uint16Array<ArrayBuffer> {
   return out;
 }
 let table: Float32Array | null = null; // what each number of 16 bits is worth
+const worths = (): Float32Array => {
+  if (table) return table;
+  table = new Float32Array(65536);
+  for (let h = 0; h < 65536; h++) table[h] = wide(h);
+  return table;
+};
+const wrongs = new Map<string, Uint8Array>();
+/** For each number of 16 bits: 1 if it doesn't lie between these two. */
+function wrongHalves(low: number, high: number): Uint8Array {
+  const key = `${low} ${high}`,
+    old = wrongs.get(key);
+  if (old) return old;
+  if (wrongs.size > 50) wrongs.clear();
+  const out = new Uint8Array(65536),
+    all = worths();
+  for (let h = 0; h < 65536; h++) out[h] = all[h] >= low && all[h] <= high ? 0 : 1;
+  wrongs.set(key, out);
+  return out;
+}
 function wides(all: Uint16Array): Float32Array<ArrayBuffer> {
-  table ??= Float32Array.from({ length: 65536 }, (_, h) => wide(h));
+  const table = worths();
   const out = new Float32Array(all.length);
   for (let i = 0; i < out.length; i++) out[i] = table[all[i]];
   return out;
@@ -251,6 +272,10 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
           get data() {
             return take();
           },
+          get bits() {
+            const raw = () => bytes.slice(8 + long + from, 8 + long + to).buffer;
+            return kind === "F16" ? new Uint16Array(raw()) : kind === "F32" ? new Uint32Array(raw()) : undefined;
+          },
         }
       : { kind, shape, data: take() };
   }
@@ -262,6 +287,36 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
 
 const said = (shape: number[]) => (shape.length ? shape.join(" x ") : "1"),
   isOptional = (f: Field) => f.usual !== undefined;
+/** Which number of a list is the first that lies outside of what the laws allow, and how many there are. States are large, so this goes through the numbers as quickly as it can. */
+function outside(l: List, f: Field, side: number): [first: number, many: number] {
+  const low = f.low ?? -Infinity,
+    high = f.kind === "BOOL" ? 1 : (f.high ?? Infinity),
+    below = f.below === "side" ? side : Infinity,
+    fits = (v: number) => v >= low && v <= high && v < below, // (nothing is true of what is no number)
+    { bits } = l;
+  let first = -1,
+    many = 0;
+  if (f.kind !== "F32" && f.kind !== "F16" && low === -Infinity && high === Infinity && below === Infinity) return [first, many]; // whole numbers without bounds can't be wrong
+  if (bits instanceof Uint16Array) {
+    const wrong = wrongHalves(low, high);
+    for (let k = 0; k < bits.length; k++) many += wrong[bits[k]];
+    if (many) first = bits.findIndex((h) => wrong[h]);
+    return [first, many];
+  }
+  if (bits && low === 0 && high === Infinity && below === Infinity) {
+    // As bits, all numbers from 0 to the largest one lie one behind the other; behind them are those that are none, and those below 0
+    for (let k = 0; k < bits.length; k++) if (bits[k] > 0x7f7fffff && bits[k] !== 0x80000000) many++;
+    if (many) first = bits.findIndex((b) => b > 0x7f7fffff && b !== 0x80000000);
+    return [first, many];
+  }
+  const { data } = l; // once: a state that is read lazily takes it out of its file each time
+  for (let k = 0; k < data.length; k++) {
+    if (fits(data[k])) continue;
+    if (first < 0) first = k;
+    many++;
+  }
+  return [first, many];
+}
 /** Everything in which a state doesn't fit to laws that have been compiled for its size, 40 things at most; an empty list if it fits. */
 export function misfits(compiled: Compiled, state: State): string[] {
   return allMisfits(compiled, state).slice(0, 40);
@@ -301,19 +356,8 @@ function allMisfits({ form, about }: Compiled, state: State): string[] {
       wrong.push(`\`${f.name}\` should be ${f.kind}, ${said(shape)}, and is ${l.kind}, ${said(l.shape)}.`);
       continue;
     }
-    const low = f.low ?? -Infinity,
-      high = f.high ?? Infinity,
-      below = f.below === "side" ? state.side : Infinity,
+    const [first, many] = outside(l, f, state.side),
       row = size(shape.slice(f.name.startsWith("place.") ? 2 : 1)) || 1;
-    const { data } = l; // once: a state that is read lazily takes it out of its file each time
-    let first = -1,
-      many = 0;
-    for (let k = 0; k < data.length; k++) {
-      const v = data[k];
-      if (v >= low && v <= high && v < below) continue; // (nothing is true of what is no number)
-      if (first < 0) first = k;
-      many++;
-    }
     if (many) {
       const one = Math.floor(first / row),
         where = f.name.startsWith("place.") ? `the square ${one % state.side}, ${Math.floor(one / state.side)}` : `cell ${one}`,
@@ -324,9 +368,11 @@ function allMisfits({ form, about }: Compiled, state: State): string[] {
               ? `has to lie within ${f.low} to ${f.high}`
               : f.low !== undefined
                 ? `can't be below ${f.low}`
-                : "has to be a number";
+                : f.kind === "BOOL"
+                  ? "has to be true or false, 1 or 0"
+                  : "has to be a number";
       wrong.push(
-        `\`${f.name}\` ${range}, and ${where} has ${data[first]}${many > 1 ? ` (${many.toLocaleString("en")} such numbers)` : ""}.`,
+        `\`${f.name}\` ${range}, and ${where} has ${f.kind === "BOOL" ? `the number ${l.data[first]}` : l.data[first]}${many > 1 ? ` (${many.toLocaleString("en")} such numbers)` : ""}.`,
       );
     }
   }
@@ -499,9 +545,11 @@ export function fromCard(
   }
   return out;
 }
-/** A fingerprint of a state: 16 digits that depend on every bit of it, and on nothing else. The seed doesn't belong to it. Also for a file. */
-export async function mark(state: State | Uint8Array<ArrayBuffer>): Promise<string> {
+/** A checksum of a state (SHA-256, 64 digits) that depends on every bit of it, and on nothing else. The seed doesn't belong to it. Also for a file. */
+export async function checksum(state: State | Uint8Array<ArrayBuffer>): Promise<string> {
   const file = state instanceof Uint8Array ? plain(state) : write({ ...state, seed: null }),
     sum = new Uint8Array(await crypto.subtle.digest("SHA-256", file));
-  return [...sum.subarray(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return [...sum].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+/** Its first 16 digits. That is short enough to be written down, and long enough that two states never have the same one by accident. (Whoever wants to make two that have can, with much work.) */
+export const mark = async (state: State | Uint8Array<ArrayBuffer>): Promise<string> => (await checksum(state)).slice(0, 16);

@@ -192,6 +192,9 @@ function refused(what: string, change: (lists: Record<string, any>, state: State
       (e) => e instanceof Misfits && words.test(e.message) && (assert.equal(e.list.length, 1, e.message), true),
     );
     await assert.rejects(openSlowly({ compiled, state }), Misfits);
+    // Read lazily from a file it is just as wrong
+    if (Object.values(state.lists).every((l) => l.data.length === l.shape.reduce((a, b) => a * b, 1)))
+      assert.deepEqual(misfits(compiled, read(write(state), { lazy: true })), misfits(compiled, read(write(state))));
   });
 }
 const resized = (l: List, shape: number[]) => ({
@@ -231,6 +234,16 @@ refused(
   /within -2 to 2, and cell 4 has 3 \(2 such numbers\)/,
 );
 refused("a cell outside of the world", (l) => (l["cell.place"].data[2] = 32), /from 0 to below 32, and cell 1 has 32/);
+refused(
+  "something between true and false",
+  (l) => (l["cell.awake"].data[3] = 7),
+  /`cell.awake` has to be true or false, 1 or 0, and cell 3 has the number 7/,
+);
+refused(
+  "a gene that is no number",
+  (l) => (l["cell.coat"].data[3] = NaN),
+  /`cell.coat` has to lie within 0 to 1, and cell 3 has NaN/,
+);
 refused("a cell without a key", (l) => (l["cell.key"].data[2] = 0), /`cell.key` can't be below 1/);
 
 test("refused: a world of another size", () => {
