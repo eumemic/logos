@@ -1,5 +1,6 @@
 // Worlds without a browser: opens them on this computer's graphics card, with Google's own WebGPU for Node.
 import { create, globals } from "webgpu";
+import { begin } from "./begin.ts";
 import { compile } from "./compile.ts";
 import type { Compiled } from "./compile.ts";
 import { open } from "./run.ts";
@@ -108,20 +109,13 @@ export async function openHere({
 }
 
 /** Makes a first state. With `rest`, places are alone for so many steps before the first cells come. */
-export async function startHere(
-  laws: string,
-  { rest = 0, ...recipe }: Recipe & { rest?: number },
-  name = "world",
-): Promise<State> {
+export async function startHere(laws: string, recipe: Recipe & { rest?: number }, name = "world"): Promise<State> {
   const compiled = compile(laws, { name, side: recipe.side });
-  if (!rest) return start(compiled, recipe);
-  const world = await openHere({
-    compiled,
-    state: start(compiled, { ...recipe, cells: 0, cell: {}, place: {} }),
-    seed: recipe.seed ?? 1,
-  });
-  await world.go(rest);
-  const places = await world.state();
-  world.close();
-  return start(compiled, recipe, places);
+  if (!recipe.rest) return start(compiled, recipe);
+  const d = await device(compiled.about.needs);
+  try {
+    return await begin(d, compiled, recipe);
+  } finally {
+    d.destroy();
+  }
 }
