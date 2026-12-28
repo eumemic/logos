@@ -249,7 +249,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       }),
     );
   }
-  /** How many divide, how many places are in use, how many cells live ... (see `order` in texts.js). */
+  /** How many divide, how many places are in use, how many cells live ... (see `order` in texts.ts). */
   async function counts() {
     const all = new Uint32Array((await fetched([[B.list, 24]]))[0]);
     if (all[5])

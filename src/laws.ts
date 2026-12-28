@@ -1281,7 +1281,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
       what === "age" ? node("real", [node("cell", [], null, "i", "age")]) : node("cell", [], null, "f", what);
   const gene = (e: Inherited): Num => {
     const g = node("gene", [], e.n, e.gene.kind === "bits" ? "i" : "f", e.gene);
-    return e.whole ? calc("floor", g) : g; // it is whole already; this way pairs.js can see it, too
+    return e.whole ? calc("floor", g) : g; // it is whole already; this way pairs.ts can see it, too
   };
   const asStored = (more: Partial<State>): State & Whole => ({
     own: new Map(own.map((e) => [e, e.carried ? stored(e.carried) : cell("energy")])),
@@ -1424,7 +1424,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
       at: n.at,
     };
   }
-  /** An arrow as flows.js wants to have it. */
+  /** An arrow as flows.ts wants to have it. */
   function arrow(s: Of<"arrow"> & Here, env: Env): void {
     const from = s.from.map((x) => side(x, env, false)),
       hunts = from.some((f) => f.kind === "other"),
@@ -2097,7 +2097,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
   for (const w of wide) {
     w.rounds = rounds;
     w.spread = w.spread.map((s) => s / 4 / rounds);
-  } // `spreads 40%`: so much of what lies on a square leaves it in a step. The formula in wgsl.js moves four times its number, and stays calm up to 80% in a round
+  } // `spreads 40%`: so much of what lies on a square leaves it in a step. The formula in wgsl.ts moves four times its number, and stays calm up to 80% in a round
   const simple = law.every(([e, v]) => {
     let ok = true;
     rebuilt(v, (x) => {
@@ -2165,7 +2165,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
 }
 
 /** Which lists a state of this world has, in the order in which they are written: { name, kind: "F32", "F16", "U32", "U16", "I16" or "BOOL", shape: how large it is ("side", "cells" or a number), and what belongs into it: low, high, or what: a word about it }.
- *  `lies`: where the numbers are while the world runs, for state.js: { water }, { soup }, { gene }, { carried }, { net, of } or { cell }. */
+ *  `lies`: where the numbers are while the world runs, for state.ts: { water }, { soup }, { gene }, { carried }, { net, of } or { cell }. */
 function formOf(waters: (Water | Soup)[], parts: (Gene | Carried | Net)[], names: Map<string, Entry>): Field[] {
   const form: Field[] = [],
     row = (n: number) => (n > 1 ? [n] : []),

@@ -11,7 +11,7 @@
 // - pack2x16float may round up or down. So numbers are rounded to 11 bits before.
 // - In a net, what comes in keeps 12 bits. Times a gene, which has 11, that is exact, so there no product has to be protected.
 // What remains is an assumption: that every card rounds + and * to the nearest number, to the even one of two. WGSL doesn't promise it, IEEE and Direct3D do.
-// software.js says what a program has to give then, and checks that nothing else is assumed.
+// software.ts says what a program has to give then, and checks that nothing else is assumed.
 
 /** A type as WGSL calls it, "num" and "int" for numbers that have none yet, and { of } for arrays. */
 type Type = any;

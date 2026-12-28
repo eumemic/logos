@@ -1,4 +1,4 @@
-// Reads the laws of a world and turns them into a tree. What the words mean, and whether they make sense together, is the business of laws.js.
+// Reads the laws of a world and turns them into a tree. What the words mean, and whether they make sense together, is the business of laws.ts.
 //
 // Blocks are made by indenting. A line that is indented further than the one before continues it, unless that one opens a block (cell, each step, if ...).
 

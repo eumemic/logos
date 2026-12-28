@@ -1,6 +1,6 @@
-// Turns what the laws of a world work out (graph.js) into programs for graphics cards, written in WGSL, and into what run.js has to know to run them.
+// Turns what the laws of a world work out (graph.ts) into programs for graphics cards, written in WGSL, and into what run.ts has to know to run them.
 // `write`, at the end of this file, is what others call. It also says there what a world has to look like. The parts of the programs that are always the same
-// are in texts.js. That all cards compute the same is the business of exact.js, through which every program goes at the end.
+// are in texts.ts. That all cards compute the same is the business of exact.ts, through which every program goes at the end.
 //
 // How the rule of a cell becomes a program:
 // - Nobody can go on before it is known what all cells on a square have put down together, and what all want to take. So there are two passes over all cells:
@@ -1319,7 +1319,7 @@ function headsOf(layout: Layout): Heads {
   return { start, whole };
 }
 
-// ---------- what run.js and state.js have to know
+// ---------- what run.ts and state.ts have to know
 
 function aboutOf(world: WorldRule, layout: Layout, law: boolean): About {
   const { side, cells, room, words, state, soup, waters } = layout,
@@ -1381,7 +1381,7 @@ function passesOf(world: WorldRule, layout: Layout, law: boolean): Record<string
   };
   return Object.fromEntries(Object.entries(files).flatMap(([file, passes]) => passes.map((pass) => [pass, file])));
 }
-/** The numbers that all passes can read, as words of 32 bits: the time, the seed, how often genes change, a 0 (see exact.js), and the tables. */
+/** The numbers that all passes can read, as words of 32 bits: the time, the seed, how often genes change, a 0 (see exact.ts), and the tables. */
 function settingsOf(rate: number, tables: Map<string, number[]>): number[] {
   const values = [...tables.values()].flat(),
     words = new Uint32Array(4 + values.length),
@@ -1394,7 +1394,7 @@ function settingsOf(rate: number, tables: Map<string, number[]>): number[] {
 // ---------- all together
 
 /** Writes the programs of a world.
- *  Gives back { files: { water, cells, ... }, about, places }: the text of each program, what run.js has to know about them, and where everything lies in memory, for state.js.
+ *  Gives back { files: { water, cells, ... }, about, places }: the text of each program, what run.ts has to know about them, and where everything lies in memory, for state.ts.
  */
 export function write(world: WorldRule): { files: Record<string, string>; about: About; places: Places } {
   const layout = new Layout(world, world.lives.rule),

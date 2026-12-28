@@ -1,11 +1,11 @@
-// The parts of the programs that are the same for all worlds, except for some numbers and names. wgsl.js writes what follows from the laws of a world,
+// The parts of the programs that are the same for all worlds, except for some numbers and names. wgsl.ts writes what follows from the laws of a world,
 // and puts it in between.
 //
 // A backslash at the end of a line breaks it only here: in the program the line goes on.
 
 // ---------- what all programs begin with
 
-/** The first lines of every program. Nothing that somebody has written in laws may stand in a program, not even in a remark: only names and numbers that the compiler gives. `none` is always 0, but no compiler can know that: exact.js needs it. `tables`: how much of each substance fades and spreads, for waters with several substances. */
+/** The first lines of every program. Nothing that somebody has written in laws may stand in a program, not even in a remark: only names and numbers that the compiler gives. `none` is always 0, but no compiler can know that: exact.ts needs it. `tables`: how much of each substance fades and spreads, for waters with several substances. */
 export const start = (tables: string): string => `// Written by Logos.
 struct Settings { tick: u32, seed: u32, rate: f32, none: u32${tables} }
 struct Cell { place: vec2f, speed: vec2f, energy: f32, age: u32, alive: u32, colour: u32 }

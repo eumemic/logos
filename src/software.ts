@@ -1,9 +1,72 @@
-// A graphics card made of software: translates the programs of a world (WGSL) into JavaScript and runs them under the same run.js, one lane after the other.
+// A graphics card made of software: translates the programs of a world (WGSL) into JavaScript and runs them under the same run.ts, one lane after the other.
 // It is slow, but every calculation in it is defined to the last bit: + - * round to the nearest f32, to the even one of two (Math.fround of a double does exactly that), and nothing is fused, reordered or flushed.
-// So it says what a program with exact numbers (exact.js) has to give, on any card. It is also strict where cards are lenient: reading or writing outside of a list, or packing a number that isn't exact, stops it.
+// So it says what a program with exact numbers (exact.ts) has to give, on any card. It is also strict where cards are lenient: reading or writing outside of a list, or packing a number that isn't exact, stops it.
 import { TOKEN, LEVEL } from "./exact.ts";
+import type { Compiled } from "./compile.ts";
+import { open } from "./run.ts";
+import type { World } from "./run.ts";
+import type { State } from "./state.ts";
 
-const VEC = {};
+/** A type: its name in WGSL, "num" or "int" for a number that is written without one, or a list. */
+type Type = string | List;
+interface List {
+  of: Type;
+  /** How long it is, as text; null: as long as the memory that belongs to it. */
+  n: string | null;
+}
+/** Something that has a value, in JavaScript. */
+interface Value {
+  t: Type;
+  x: string;
+  /** What it is worth, if that is known already. */
+  c?: number;
+  /** How something is put there; then it is also something that others can change. */
+  set?: (value: string) => string;
+  /** For atomics: the list, and the place in it. */
+  list?: string;
+  at?: string;
+  /** In memory that is bound to the program: its name there, and at which word it begins. */
+  mem?: [name: string, at: string];
+}
+interface Name {
+  t: Type;
+  c?: number;
+  kind?: "bound" | "shared" | "own" | "constant";
+}
+interface Entry {
+  size: number[];
+  /** Which number of the lane each argument is. */
+  takes: (string | undefined)[];
+  /** Do its lanes wait for each other? */
+  waits: boolean;
+}
+type Lane = Generator<unknown, unknown>;
+/** A translated program, with everything that it keeps. */
+interface Program {
+  bind(binding: number, buffer: ArrayBuffer, from: number, bytes: number): void;
+  entries: Record<string, (...args: unknown[]) => Lane | void>;
+  /** A new group, a new pass (-1) or lane, and what a lane has for itself. */
+  begin(): void;
+  next(lane: number): void;
+  fresh(): void;
+  mine(): unknown[];
+  restore(own: unknown[]): void;
+}
+interface Translated {
+  text: string;
+  entries: Record<string, Entry>;
+  make(): Program;
+}
+/** How exactly it is to behave where cards may differ. */
+export interface Way {
+  way?: keyof typeof WAYS;
+  /** Packs numbers even if they aren't exact. */
+  loose?: boolean;
+  /** Stops if two lanes use the same word in one pass and one of them writes it. */
+  races?: boolean;
+}
+
+const VEC: Record<string, [of: string, many: number]> = {};
 for (const n of [2, 3, 4])
   for (const [s, t] of [
     ["f", "f32"],
@@ -12,8 +75,10 @@ for (const n of [2, 3, 4])
     ["b", "bool"],
   ])
     VEC[`vec${n}${s}`] = [t, n];
-const vec = (n, t) => `vec${n}${t === "num" ? "f" : t === "int" ? "i" : t[0]}`,
-  ARRAYS = { f32: "Float32Array", u32: "Uint32Array", i32: "Int32Array" };
+const vec = (n: number | string, t: Type): string => `vec${n}${t === "num" ? "f" : t === "int" ? "i" : String(t)[0]}`,
+  ARRAYS: Record<string, string> = { f32: "Float32Array", u32: "Uint32Array", i32: "Int32Array" },
+  arrayOf = (t: Type): string | undefined => (typeof t === "string" ? ARRAYS[t] : undefined),
+  vecOf = (t: Type): [string, number] | undefined => (typeof t === "string" ? VEC[t] : undefined);
 
 // ---------- what the translated programs call
 
@@ -21,7 +86,6 @@ const HELP = `
 const F = Math.fround, fb = new Float32Array(1), ub = new Uint32Array(fb.buffer), ib = new Int32Array(fb.buffer);
 const f2u = (x) => { fb[0] = x; return ub[0]; }, f2i = (x) => { fb[0] = x; return ib[0]; }, u2f = (x) => { ub[0] = x; return fb[0]; };
 const ix = (i, n) => { if (!(i >= 0 && i < n)) throw new RangeError("place " + i + " of " + n); return i; };
-const table = (a, i) => i < a.length ? a[i] : 12345.678; // in worlds with large nets more lanes read a row than it has numbers, and those beyond its end may not use what they get
 const un = (f) => (a) => Array.isArray(a) ? a.map(f) : f(a);
 const each = (f) => (a, b) => Array.isArray(a) ? (Array.isArray(b) ? a.map((x, i) => f(x, b[i])) : a.map((x) => f(x, b))) : Array.isArray(b) ? b.map((y) => f(a, y)) : f(a, b);
 const addf = each((a, b) => F(a + b)), subf = each((a, b) => F(a - b)), mulf = each((a, b) => F(a * b)), divf = each((a, b) => F(a / b));
@@ -54,15 +118,14 @@ const wr = (a, i, v, n) => { const s = shadow(a), k = (a.byteOffset >> 2) + i, m
 const atomicLoad = (a, i) => a[ix(i, a.length)], atomicStore = (a, i, v) => { a[ix(i, a.length)] = v; };
 const at_ = (f) => (a, i, v) => { const old = a[ix(i, a.length)]; a[i] = f(old, v); return old; };
 const atomicAdd = at_((a, b) => a + b), atomicSub = at_((a, b) => a - b), atomicMax = at_(Math.max), atomicMin = at_(Math.min), atomicOr = at_((a, b) => a | b), atomicAnd = at_((a, b) => a & b), atomicXor = at_((a, b) => a ^ b), atomicExchange = at_((a, b) => b);
-function* uniformLoad(get) { yield; const v = get(); yield; return v; }
 const copy = (v) => v === null || typeof v !== "object" ? v : ArrayBuffer.isView(v) ? v.slice() : Array.isArray(v) ? v.map(copy) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copy(x)]));
 `;
 
 // The same for lists whose length is known, which is much faster: addf4vs is a list of four plus one number
 const FAST = [2, 3, 4]
   .map((n) => {
-    const row = (f) => `[${Array.from({ length: n }, (_, k) => f(k)).join(", ")}]`,
-      out = [];
+    const row = (f: (k: number) => string) => `[${Array.from({ length: n }, (_, k) => f(k)).join(", ")}]`,
+      out: string[] = [];
     for (const [name, f] of Object.entries({
       addf: "F(a + b)",
       subf: "F(a - b)",
@@ -95,7 +158,7 @@ const FAST = [2, 3, 4]
         ["vv", 1, 1],
         ["vs", 1, 0],
         ["sv", 0, 1],
-      ])
+      ] as const)
         out.push(
           `const ${name}${n}${kind} = (a, b) => ${row((k) => f.replace(/\ba\b/g, x ? `a[${k}]` : "a").replace(/\bb\b/g, y ? `b[${k}]` : "b"))};`,
         );
@@ -105,33 +168,33 @@ const FAST = [2, 3, 4]
 
 // ---------- the translator
 
+const LETTERS: Record<string, string> = { f32: "f", num: "f", u32: "u", i32: "i", int: "i", bool: "b" };
+
 /** What every protected result passes through, S(x). Cards may do either of the first two with numbers below 2^-126, and have any sign at a 0; the outcome has to be the same with all three. */
 const WAYS = {
   keep: "x",
   flush: "x < 1.1754943508222875e-38 && x > -1.1754943508222875e-38 ? 0 : x",
   minus: "x === 0 ? -0 : x",
 };
-/** Gives back { entries, make }: make(constants) is a program that can be run. `way`: one of WAYS. `loose`: packs numbers also if they aren't exact. `races`: stops if two lanes use the same word in one pass and one of them writes it. */
-export function translate(code, { way = "keep", loose = false, races = false } = {}) {
-  const t = [];
+export function translate(code: string, { way = "keep", loose = false, races = false }: Way = {}): Translated {
+  const t: string[] = [];
   for (const m of code.matchAll(TOKEN)) if (m[1]) t.push(m[1]);
   let k = 0;
-  const structs = {},
-    fns = {},
-    globals = {},
-    bound = [],
-    shared = [],
-    own = [],
-    entries = {},
-    overrides = [];
+  const structs: Record<string, [name: string, type: Type][]> = {},
+    fns: Record<string, { takes: Type[]; gives: Type; waits: boolean }> = {},
+    globals: Record<string, Name> = {},
+    bound: [binding: number, name: string][] = [],
+    shared: string[] = [],
+    own: [name: string, first: string][] = [],
+    entries: Record<string, Entry> = {};
   let scope = [globals],
     temps = 0;
-  const fail = (s) => {
-      throw new Error(`${s} at: ${t.slice(Math.max(0, k - 14), k + 8).join(" ")}`);
-    },
-    eat = (x) => (t[k] === x ? t[k++] : fail(`${x} expected`)),
-    has = (x) => t[k] === x && (k++, true),
-    find = (n) => {
+  const fail: (text: string) => never = (s) => {
+    throw new Error(`${s} at: ${t.slice(Math.max(0, k - 14), k + 8).join(" ")}`);
+  };
+  const eat = (x: string) => (t[k] === x ? t[k++] : fail(`${x} expected`)),
+    has = (x: string) => t[k] === x && (k++, true),
+    find = (n: string): Name | null => {
       for (let j = scope.length - 1; j >= 0; j--) if (Object.hasOwn(scope[j], n)) return scope[j][n];
       return null;
     },
@@ -139,7 +202,7 @@ export function translate(code, { way = "keep", loose = false, races = false } =
       if (t[k] === ">>") t.splice(k, 1, ">", ">");
       eat(">");
     },
-    type = () => {
+    type = (): Type => {
       const name = t[k++];
       if (name === "array") {
         eat("<");
@@ -170,17 +233,17 @@ export function translate(code, { way = "keep", loose = false, races = false } =
       }
       return name;
     },
-    composite = (y) => typeof y === "object" || y in VEC || y in structs,
-    float = (y) => y === "f32" || y === "num" || VEC[y]?.[0] === "f32",
-    base = (y) => VEC[y]?.[0] ?? y,
-    letter = (y) => ({ f32: "f", num: "f", u32: "u", i32: "i", int: "i", bool: "b" })[base(y)],
-    size = (y) => VEC[y]?.[1] ?? 1,
+    partsOf = (y: Type) => (typeof y === "string" ? structs[y] : undefined),
+    composite = (y: Type) => typeof y === "object" || y in VEC || y in structs,
+    base = (y: Type) => vecOf(y)?.[0] ?? y,
+    letter = (y: Type): string => LETTERS[String(base(y))] ?? fail("this is no number"),
+    size = (y: Type) => vecOf(y)?.[1] ?? 1,
     /** How many words a type takes in memory, and at which multiples it begins. */
-    lay = (y) => {
+    lay = (y: Type): [words: number, multiple: number] => {
       if (typeof y === "object") {
         const [s, a] = lay(y.of),
           step = Math.ceil(s / a) * a;
-        return [step * +y.n, a];
+        return [step * Number(y.n), a];
       }
       if (y in structs) {
         let at = 0,
@@ -195,9 +258,9 @@ export function translate(code, { way = "keep", loose = false, races = false } =
       const n = size(y);
       return [n, n === 3 ? 4 : n];
     },
-    offsets = (y) => {
+    offsets = (y: Type) => {
       let at = 0;
-      return structs[y].map(([n, z]) => {
+      return (partsOf(y) ?? fail("this has no parts")).map(([n, z]): [name: string, type: Type, at: number] => {
         const [s, a] = lay(z);
         at = Math.ceil(at / a) * a;
         const o = at;
@@ -205,9 +268,9 @@ export function translate(code, { way = "keep", loose = false, races = false } =
         return [n, z, o];
       });
     },
-    zero = (y) => {
+    zero = (y: Type): string => {
       if (typeof y === "object")
-        return ARRAYS[y.of] ? `new ${ARRAYS[y.of]}(${y.n})` : `Array.from({ length: ${y.n} }, () => ${zero(y.of)})`;
+        return arrayOf(y.of) ? `new ${arrayOf(y.of)}(${y.n})` : `Array.from({ length: ${y.n} }, () => ${zero(y.of)})`;
       if (y in structs) return `{ ${structs[y].map(([n, z]) => `${n}: ${zero(z)}`).join(", ")} }`;
       if (y in VEC)
         return `[${Array(size(y))
@@ -215,15 +278,16 @@ export function translate(code, { way = "keep", loose = false, races = false } =
           .join(", ")}]`;
       return y === "bool" ? "false" : "0";
     },
-    /** As a value of this type: numbers without a type become what is needed, and lists that somebody else holds are copied. */
-    as = (e, y) => {
+    /** As a value of this type: numbers without one become what is needed. */
+    as = (e: Value, y: Type): string => {
       if (e.t === "num" && base(y) === "f32") return e.c !== undefined ? String(Math.fround(e.c)) : `F(${e.x})`;
-      return e.set && composite(e.t) ? `copy(${e.x})` : e.x;
+      return e.set && composite(e.t) ? `copy(${e.x})` : e.x; // a list that somebody else holds
     };
-  const both = (a, b) =>
-    a.t === "num" || a.t === "int" ? b.t : b.t === "num" || b.t === "int" ? a.t : size(a.t) >= size(b.t) ? a.t : b.t;
-  const fast = (name, n, a, b) => `${name}${n}${size(a) > 1 ? "v" : "s"}${size(b) > 1 ? "v" : "s"}`;
-  const NAMES = {
+  /** Of which type something is that is made of these two. */
+  const both = (a: Type, b: Type): Type =>
+      a === "num" || a === "int" ? b : b === "num" || b === "int" ? a : size(a) >= size(b) ? a : b,
+    fast = (name: string, n: number, a: Type, b: Type) => `${name}${n}${size(a) > 1 ? "v" : "s"}${size(b) > 1 ? "v" : "s"}`;
+  const NAMES: Record<string, string> = {
     "+": "add",
     "-": "sub",
     "*": "mul",
@@ -241,10 +305,10 @@ export function translate(code, { way = "keep", loose = false, races = false } =
     "==": "eq",
     "!=": "ne",
   };
-  const binary = (a, op, b) => {
+  const binary = (a: Value, op: string, b: Value): Value => {
     if (op === "&&" || op === "||") return { x: `(${a.x} ${op} ${b.x})`, t: "bool" };
     const shift = op === "<<" || op === ">>",
-      y = shift ? a.t : both(a, b),
+      y = shift ? a.t : both(a.t, b.t),
       wide = Math.max(size(a.t), size(b.t)),
       l = as(a, y),
       r = as(b, y);
@@ -253,18 +317,19 @@ export function translate(code, { way = "keep", loose = false, races = false } =
         ? { x: `${fast(NAMES[op], wide, a.t, b.t)}(${l}, ${r})`, t: vec(wide, "bool") }
         : { x: `(${l} ${op === "==" ? "===" : op === "!=" ? "!==" : op} ${r})`, t: "bool" };
     if (y === "num" || y === "int") {
+      if (a.c === undefined || b.c === undefined) return fail("numbers without a type");
       const c =
-        a.c !== undefined && b.c !== undefined
-          ? {
-              "+": a.c + b.c,
-              "-": a.c - b.c,
-              "*": a.c * b.c,
-              "/": y === "int" ? Math.trunc(a.c / b.c) : a.c / b.c,
-              "%": a.c % b.c,
-              "<<": a.c << b.c,
-              ">>": a.c >> b.c,
-            }[op]
-          : fail("numbers without a type");
+        op === "+"
+          ? a.c + b.c
+          : op === "-"
+            ? a.c - b.c
+            : op === "*"
+              ? a.c * b.c
+              : op === "/"
+                ? y === "int"
+                  ? Math.trunc(a.c / b.c)
+                  : a.c / b.c
+                : fail(`${op} of numbers without a type`);
       return { x: String(c), t: a.t === "num" || b.t === "num" ? "num" : "int", c };
     }
     if (base(y) === "bool") return { x: `(${l} ${op} ${r} ? true : false)`, t: "bool" };
@@ -310,7 +375,7 @@ export function translate(code, { way = "keep", loose = false, races = false } =
     "atan2",
     "mix",
   ];
-  const convert = (e, to) => {
+  const convert = (e: Value, to: Type): string => {
     const from = letter(e.t),
       w = letter(to);
     if (e.t === "num" || e.t === "int") return w === "f" ? `F(${e.x})` : w === "u" ? `(${e.x} >>> 0)` : `(${e.x} | 0)`;
@@ -318,7 +383,7 @@ export function translate(code, { way = "keep", loose = false, races = false } =
     if (from === w) return e.x;
     return w === "f" ? `toF(${e.x})` : from === "f" ? `to${w.toUpperCase()}(${e.x})` : w === "u" ? `i2u(${e.x})` : `u2i(${e.x})`;
   };
-  const call = (name, a) => {
+  const call = (name: string, a: Value[]): Value => {
     if (Object.hasOwn(fns, name)) {
       const f = fns[name],
         x = `${name}$(${a.map((e, j) => (f.takes[j] !== undefined ? as({ ...e, set: undefined }, f.takes[j]) : e.x)).join(", ")})`;
@@ -342,13 +407,12 @@ export function translate(code, { way = "keep", loose = false, races = false } =
     if (["f32", "u32", "i32"].includes(name)) return { x: convert(a[0], name), t: name };
     if (name === "bool") return { x: `(${a[0].x} !== 0)`, t: "bool" };
     if (name.startsWith("atomic")) return { x: `${name}(${a[0].list}, ${a[0].at}${a[1] ? `, ${a[1].x}` : ""})`, t: a[0].t };
-    if (name === "workgroupUniformLoad") return { x: `(yield* uniformLoad(() => ${a[0].x}))`, t: a[0].t };
     if (name === "workgroupBarrier" || name === "storageBarrier") return { x: "yield", t: "void" };
     if (["all", "any"].includes(name)) return { x: `${name}(${a[0].x})`, t: "bool" };
     if (["countOneBits", "firstTrailingBit", "firstLeadingBit", "pack2x16float"].includes(name))
       return { x: `${name}(${a[0].x})`, t: "u32" };
     if (name === "unpack2x16float") return { x: `${name}(${a[0].x})`, t: "vec2f" };
-    const y = (name === "select" ? a.slice(0, 2) : a).reduce(both.length === 2 ? (s, e) => ({ t: both(s, e) }) : null).t;
+    const y = (name === "select" ? a.slice(0, 2) : a).map((e) => e.t).reduce(both);
     if (name === "select") return { x: `select(${as(a[0], y)}, ${as(a[1], y)}, ${a[2].x})`, t: y };
     if (SAME.includes(name)) {
       if (y === "num" && ["round", "floor", "min", "max", "abs"].includes(name))
@@ -360,8 +424,8 @@ export function translate(code, { way = "keep", loose = false, races = false } =
     }
     return fail(`I don't know ${name}`);
   };
-  const list = (end) => {
-    const out = [];
+  const list = (end: string): Value[] => {
+    const out: Value[] = [];
     while (!has(end)) {
       out.push(expr());
       if (t[k] !== end) eat(",");
@@ -369,33 +433,28 @@ export function translate(code, { way = "keep", loose = false, races = false } =
     return out;
   };
   /** Something in memory that is bound to the program: words from `at` on in the views name$f, name$u and name$i. */
-  const inMemory = (name, y, at) => {
-    if ((composite(y) || y in structs) && at.includes("atomic")) fail("the place would be worked out several times");
-    if (typeof y === "object" || y in structs)
+  const inMemory = (name: string, y: Type, at: string): Value => {
+    if (composite(y) && at.includes("atomic")) fail("the place would be worked out several times");
+    if (typeof y === "object") return { t: y, mem: [name, at], x: "" };
+    if (y in structs)
       return {
         t: y,
         mem: [name, at],
-        x:
-          y in structs
-            ? `{ ${offsets(y)
-                .map(([n, z, o]) => `${n}: ${inMemory(name, z, `${at} + ${o}`).x}`)
-                .join(", ")} }`
-            : null,
-        set:
-          y in structs
-            ? (v) => {
-                const v_ = `v_${temps++}`;
-                return `{ const ${v_} = ${v}; ${offsets(y)
-                  .map(([n, z, o]) => inMemory(name, z, `${at} + ${o}`).set(`${v_}.${n}`))
-                  .join("; ")}; }`;
-              }
-            : null,
+        x: `{ ${offsets(y)
+          .map(([n, z, o]) => `${n}: ${inMemory(name, z, `${at} + ${o}`).x}`)
+          .join(", ")} }`,
+        set: (v) => {
+          const v_ = `v_${temps++}`;
+          return `{ const ${v_} = ${v}; ${offsets(y)
+            .map(([n, z, o]) => inMemory(name, z, `${at} + ${o}`).set!(`${v_}.${n}`))
+            .join("; ")}; }`;
+        },
       };
     const w = letter(y),
       view = `${name}$${w}`,
       n = size(y);
-    const get = (i) => (races ? `rd(${view}, ${i}, "${name}")` : `${view}[${i}]`),
-      put = (i, v) => (races ? `wr(${view}, ${i}, ${v}, "${name}")` : `${view}[${i}] = ${v}`);
+    const get = (i: string) => (races ? `rd(${view}, ${i}, "${name}")` : `${view}[${i}]`),
+      put = (i: string, v: string) => (races ? `wr(${view}, ${i}, ${v}, "${name}")` : `${view}[${i}] = ${v}`);
     if (n === 1) return { t: y, x: get(at), list: view, at, set: (v) => put(at, v) };
     return {
       t: y,
@@ -407,8 +466,8 @@ export function translate(code, { way = "keep", loose = false, races = false } =
       },
     };
   };
-  const primary = () => {
-    let a;
+  const primary = (): Value => {
+    let a: Value;
     const w = t[k++];
     if (w === "(") {
       a = expr();
@@ -445,28 +504,29 @@ export function translate(code, { way = "keep", loose = false, races = false } =
       k--;
       const y = type();
       eat("(");
-      a = call(y, list(")"));
+      a = call(String(y), list(")"));
     } else if (w === "array") {
       k--;
       const y = type();
+      if (typeof y === "string") return fail("a list expected");
       eat("(");
       const v = list(")")
         .map((e) => as(e, y.of))
         .join(", ");
-      a = { x: !v ? zero(y) : ARRAYS[y.of] ? `${ARRAYS[y.of]}.of(${v})` : `[${v}]`, t: y };
+      a = { x: !v ? zero(y) : arrayOf(y.of) ? `${arrayOf(y.of)}.of(${v})` : `[${v}]`, t: y };
     } else if (has("(")) a = call(w, list(")"));
     else {
       const v = find(w) ?? fail(`I don't know ${w}`);
-      if (v.kind === "bound") a = { t: v.t, mem: [w, "0"], set: true };
+      if (v.kind === "bound") a = { t: v.t, mem: [w, "0"], x: "" };
       else if (v.kind === "shared" && !composite(v.t))
         a = { t: v.t, x: `${w}$[0]`, list: `${w}$`, at: "0", set: (e) => `${w}$[0] = ${e}` };
-      else a = { t: v.t, x: `${w}$`, set: (e) => `${w}$ = ${e}`, c: v.c, table: v.kind === "constant" && ARRAYS[v.t.of] };
+      else a = { t: v.t, x: `${w}$`, set: (e) => `${w}$ = ${e}`, c: v.c };
     }
     for (;;) {
       if (has("[")) {
         const at = expr();
         eat("]");
-        if (a.mem && typeof a.t === "object") {
+        if (typeof a.t === "object" && a.mem) {
           const [s, al] = lay(a.t.of),
             step = Math.ceil(s / al) * al,
             [name, from] = a.mem;
@@ -479,8 +539,7 @@ export function translate(code, { way = "keep", loose = false, races = false } =
                 : `ix(${at.x}, ${name}$u.length / ${step}) * ${step}`
               : `${from} + ix(${at.x}, ${a.t.n}) * ${step}`,
           );
-        } else if (typeof a.t === "object" && a.table) a = { t: a.t.of, x: `table(${a.x}, ${at.x})` };
-        else if (typeof a.t === "object") {
+        } else if (typeof a.t === "object") {
           const x = `${a.x}[ix(${at.x}, ${a.t.n})]`;
           a = { t: a.t.of, x, list: a.x, at: `ix(${at.x}, ${a.t.n})`, set: (e) => `${x} = ${e}` };
         } else {
@@ -489,7 +548,7 @@ export function translate(code, { way = "keep", loose = false, races = false } =
         }
       } else if (has(".")) {
         const f = t[k++];
-        if (a.t in VEC) {
+        if (vecOf(a.t)) {
           const js = [...f].map((c) => "xyzw".indexOf(c));
           if (js.includes(-1)) fail(`no part ${f}`);
           if (js.length > 1) a = { t: vec(js.length, base(a.t)), x: `pick(${a.x}, [${js.join(", ")}])` };
@@ -509,7 +568,7 @@ export function translate(code, { way = "keep", loose = false, races = false } =
       } else return a;
     }
   };
-  const unary = () => {
+  const unary = (): Value => {
     if (has("-")) {
       const a = unary();
       return {
@@ -529,7 +588,7 @@ export function translate(code, { way = "keep", loose = false, races = false } =
     if (has("&") || has("*")) return unary();
     return primary();
   };
-  const expr = (from = 0) => {
+  const expr = (from = 0): Value => {
     let a = unary();
     while (LEVEL[t[k]] > from) {
       const op = t[k++];
@@ -537,64 +596,59 @@ export function translate(code, { way = "keep", loose = false, races = false } =
     }
     return a;
   };
-  const settled = (y) => (y === "num" ? "f32" : y === "int" ? "i32" : y);
-  const simple = () => {
-    if (["let", "var", "const", "override"].includes(t[k])) {
+  const settled = (y: Type): Type => (y === "num" ? "f32" : y === "int" ? "i32" : y);
+  const simple = (): string => {
+    if (["let", "var", "const"].includes(t[k])) {
       const word = t[k++];
       let where = "";
       if (has("<")) while (!has(">")) where += t[k++];
       const name = t[k++],
         y = has(":") ? type() : null,
         v = has("=") ? expr() : null,
-        t_ = y ?? (word === "const" ? v.t : settled(v.t));
-      const known = word === "const" && v.c !== undefined ? v.c : undefined;
+        t_ = y ?? (!v ? fail("a type expected") : word === "const" ? v.t : settled(v.t)),
+        first = v ? as(v, t_) : zero(t_),
+        known = word === "const" ? v?.c : undefined;
       if (scope.length > 1) {
-        const text = `${word === "var" ? "let" : "const"} ${name}$ = ${v ? as(v, t_) : zero(t_)}`;
-        scope.at(-1)[name] = { t: t_, c: known };
+        const text = `${word === "var" ? "let" : "const"} ${name}$ = ${first}`;
+        scope.at(-1)![name] = { t: t_, c: known };
         return text;
       }
-      globals[name] = {
-        t: t_,
-        c: known,
-        kind:
-          where.startsWith("storage") || where === "uniform"
-            ? "bound"
-            : where === "workgroup"
-              ? "shared"
-              : where === "private"
-                ? "own"
-                : "constant",
-      };
-      if (word === "override") {
-        overrides.push(name);
-        return `const ${name}$ = constants.${name} ?? ${as(v, t_)}`;
+      const kind =
+        where.startsWith("storage") || where === "uniform"
+          ? "bound"
+          : where === "workgroup"
+            ? "shared"
+            : where === "private"
+              ? "own"
+              : "constant";
+      globals[name] = { t: t_, c: known, kind };
+      if (kind === "bound") {
+        bound.push([binding ?? fail("a binding expected"), name]);
+        return `let ${name}$f, ${name}$u, ${name}$i`;
       }
-      if (globals[name].kind === "bound") return (bound.push([binding, name]), `let ${name}$f, ${name}$u, ${name}$i`);
-      if (globals[name].kind === "shared") {
-        shared.push(`${name}$ = ${composite(t_) ? zero(t_) : `new ${ARRAYS[t_]}(1)`}`);
-        return `let ${name}$`;
-      }
-      if (globals[name].kind === "own") {
-        own.push([name, v ? as(v, t_) : zero(t_)]);
-        return `let ${name}$`;
-      }
-      return `const ${name}$ = ${as(v, t_)}`;
+      if (kind === "constant") return `const ${name}$ = ${first}`;
+      if (kind === "shared") shared.push(`${name}$ = ${composite(t_) ? first : `new ${arrayOf(t_)}(1)`}`);
+      else own.push([name, first]);
+      return `let ${name}$`;
     }
     const a = unary(),
-      op = t[k];
-    if (op === "++" || op === "--") return (k++, a.set(binary({ x: a.x, t: a.t }, op[0], { x: "1", t: "int", c: 1 }).x));
+      op = t[k],
+      set = (v: string) => (a.set ?? fail("this can't be set"))(v);
+    if (op === "++" || op === "--") {
+      k++;
+      return set(binary({ x: a.x, t: a.t }, op[0], { x: "1", t: "int", c: 1 }).x);
+    }
     if (op === "=") {
       k++;
-      const e = expr();
-      return a.set(as(e, a.t));
+      return set(as(expr(), a.t));
     }
     if (/^([-+*\/%&|^]|<<|>>)=$/.test(op)) {
       k++;
-      return a.set(binary({ x: a.x, t: a.t }, op.slice(0, -1), expr()).x);
+      return set(binary({ x: a.x, t: a.t }, op.slice(0, -1), expr()).x);
     }
     return a.x;
   };
-  const block = () => {
+  const block = (): string => {
     eat("{");
     scope.push({});
     let s = "{\n";
@@ -602,7 +656,7 @@ export function translate(code, { way = "keep", loose = false, races = false } =
     scope.pop();
     return s + "}";
   };
-  const statement = () => {
+  const statement = (): string => {
     if (t[k] === "{") return block();
     if (has(";")) return "";
     if (has("if")) {
@@ -623,31 +677,8 @@ export function translate(code, { way = "keep", loose = false, races = false } =
       scope.pop();
       return s;
     }
-    if (has("while")) return `while (${expr().x}) ${block()}`;
-    if (has("loop")) return `while (true) ${block()}`;
-    if (has("switch")) {
-      let s = `switch (${expr().x}) {\n`;
-      eat("{");
-      while (!has("}")) {
-        if (has("default")) s += "default: ";
-        else {
-          eat("case");
-          do s += has("default") ? "default: " : `case ${expr().x}: `;
-          while (has(","));
-        }
-        has(":");
-        s += `${block()} break;\n`;
-      }
-      return s + "}";
-    }
     if (has("return")) {
-      const s =
-        t[k] === ";"
-          ? "return;"
-          : (() => {
-              const e = expr();
-              return `return ${as(e, gives)};`;
-            })();
+      const s = t[k] === ";" ? "return;" : `return ${as(expr(), gives)};`;
       eat(";");
       return s;
     }
@@ -660,23 +691,19 @@ export function translate(code, { way = "keep", loose = false, races = false } =
     eat(";");
     return `${s};`;
   };
-  let binding = null,
-    gives = null;
+  let binding: number | null = null, // of what is declared next
+    gives: Type = "void"; // what the function gives back that is read just now
   const attributes = () => {
-    const out = {};
+    const out: Record<string, string[]> = {};
     while (has("@")) {
-      const n = t[k++];
-      out[n] = true;
-      if (has("(")) {
-        out[n] = [];
-        while (!has(")")) if (!has(",")) out[n].push(t[k++]);
-      }
+      const all = (out[t[k++]] = [] as string[]);
+      if (has("(")) while (!has(")")) if (!has(",")) all.push(t[k++]);
     }
     return out;
   };
   // Structs and functions are known before they are declared, and so is which functions wait for other lanes
   const heads = () => {
-    const bodies = {};
+    const bodies: Record<string, Set<string>> = {};
     for (let j = 0; j < t.length; j++) {
       if (t[j] === "struct") {
         k = j + 1;
@@ -703,7 +730,7 @@ export function translate(code, { way = "keep", loose = false, races = false } =
       if (t[j] === "fn") {
         k = j + 1;
         const name = t[k++],
-          takes = [];
+          takes: Type[] = [];
         eat("(");
         while (!has(")")) {
           attributes();
@@ -712,7 +739,7 @@ export function translate(code, { way = "keep", loose = false, races = false } =
           takes.push(type());
           has(",");
         }
-        let back = "void";
+        let back: Type = "void";
         if (has("->")) {
           attributes();
           back = type();
@@ -732,17 +759,14 @@ export function translate(code, { way = "keep", loose = false, races = false } =
       for (const [n, b] of Object.entries(bodies))
         if (
           !fns[n].waits &&
-          (b.has("workgroupBarrier") ||
-            b.has("storageBarrier") ||
-            b.has("workgroupUniformLoad") ||
-            Object.keys(fns).some((f) => fns[f].waits && b.has(f)))
+          (b.has("workgroupBarrier") || b.has("storageBarrier") || Object.keys(fns).some((f) => fns[f].waits && b.has(f)))
         )
           more = fns[n].waits = true;
     }
     k = 0;
   };
   heads();
-  const out = [];
+  const out: string[] = [];
   while (k < t.length) {
     if (has(";")) continue;
     const a = attributes();
@@ -751,7 +775,7 @@ export function translate(code, { way = "keep", loose = false, races = false } =
       k++;
     } else if (has("fn")) {
       const name = t[k++],
-        names = [];
+        names: [name: string, builtin: string | undefined][] = [];
       scope = [globals, {}];
       eat("(");
       while (!has(")")) {
@@ -778,20 +802,18 @@ export function translate(code, { way = "keep", loose = false, races = false } =
       } else out.push(`function${fns[name].waits ? "*" : ""} ${name}$(${names.map(([n]) => `${n}$`).join(", ")}) ${body}`);
       if (a.compute)
         entries[name] = {
-          size: [...a.workgroup_size.map((x) => +x), 1, 1].slice(0, 3),
+          size: [...a.workgroup_size.map(Number), 1, 1].slice(0, 3),
           takes: names.map(([, b]) => b),
           waits: fns[name].waits,
         };
     } else {
-      binding = a.binding ? +a.binding[0] : null;
+      binding = a.binding ? Number(a.binding[0]) : null;
       const s = simple();
       eat(";");
       out.push(`${s};`);
     }
   }
-  const uniform = Object.fromEntries(bound.map(([b, n]) => [n, b]));
   const text = `"use strict"; const LOOSE = ${loose};${HELP}\n${FAST}\n${out.join("\n")}
-const names_ = ${JSON.stringify(uniform)};
 return {
   bind(b, buffer, from, bytes) { switch (b) { ${bound.map(([b, n]) => `case ${b}: ${n}$f = new Float32Array(buffer, from, bytes >> 2); ${n}$u = new Uint32Array(buffer, from, bytes >> 2); ${n}$i = new Int32Array(buffer, from, bytes >> 2); break;`).join(" ")} } },
   entries: { ${Object.entries(entries)
@@ -803,17 +825,10 @@ return {
   mine() { return [${own.map(([n]) => `${n}$`).join(", ")}]; },
   restore(v) { ${own.map(([n], j) => `${n}$ = v[${j}]`).join("; ")} },
 };`;
-  let make;
-  try {
-    make = new Function("constants", text);
-  } catch (e) {
-    e.text = text;
-    throw e;
-  }
-  return { text, entries, make };
+  return { text, entries, make: new Function(text) as () => Program };
 }
 /** One dispatch: all groups one after the other, and in each group all lanes; those that wait for each other go on in turn. */
-function dispatch(program, entry, name, many) {
+function dispatch(program: Program, entry: Entry, name: string, many: [number, number, number]) {
   const f = program.entries[name],
     [sx, sy, sz] = entry.size;
   let number = 0; // of the lane, among all in this pass
@@ -822,7 +837,7 @@ function dispatch(program, entry, name, many) {
     for (let y = 0; y < many[1]; y++)
       for (let x = 0; x < many[0]; x++) {
         program.begin();
-        const lanes = [];
+        const lanes: [lane: Lane, own: unknown[]][] = [];
         for (let l = 0; l < sx * sy * sz; l++) {
           const lx = l % sx,
             ly = Math.floor(l / sx) % sy,
@@ -842,7 +857,7 @@ function dispatch(program, entry, name, many) {
             );
           program.fresh();
           program.next(entry.waits ? x + many[0] * (y + many[1] * z) : number++); // lanes that wait for each other count as one
-          if (entry.waits) lanes.push([f(...a), program.mine()]);
+          if (entry.waits) lanes.push([f(...a) as Lane, program.mine()]);
           else f(...a);
         }
         while (lanes.length) {
@@ -859,125 +874,108 @@ function dispatch(program, entry, name, many) {
       }
 }
 
-// ---------- the device, as far as run.js needs it
+// ---------- the device, as far as run.ts needs it
 
-/** `how`: what translate takes. `skip`: passes that aren't run, because nothing depends on them. */
-export function device({ skip = ["tint", "paint"], ...how } = {}) {
-  const buffer = ({ size }) => {
-      const b = {
-        size,
-        data: new ArrayBuffer(Math.ceil(size / 4) * 4),
-        destroy() {},
-        unmap() {},
-        mapAsync: async () => {},
-        getMappedRange: () => b.data,
-      };
-      return b;
+interface Memory {
+  size: number;
+  data: ArrayBuffer;
+}
+interface Module {
+  code: string;
+  js?: Translated;
+  program?: Program;
+}
+interface Pipeline {
+  name: string;
+  module: Module;
+}
+interface Layout {
+  entries: GPUBindGroupLayoutEntry[];
+}
+interface Group {
+  layout: Layout;
+  entries: { binding: number; resource: { buffer: Memory; offset?: number; size?: number } }[];
+}
+/** The same as a real one, for everything that is calculated. It draws nothing. */
+export function device(way: Way = {}): GPUDevice {
+  const buffer = ({ size }: { size: number }) => {
+      const data = new ArrayBuffer(Math.ceil(size / 4) * 4);
+      return { size, data, destroy() {}, unmap() {}, mapAsync: async () => {}, getMappedRange: () => data };
     },
-    module = ({ code }) => ({ code, getCompilationInfo: async () => ({ messages: [] }) }),
-    pipeline = async ({ compute: { module: m, entryPoint, constants = {} } }) => ({
-      name: entryPoint,
-      module: m,
-      constants,
-      getBindGroupLayout: () => ({}),
-    }),
-    ready = (p) => {
-      if (p.program) return p.program;
-      p.module.js ??= translate(p.module.code, how);
-      p.entry = p.module.js.entries[p.name];
-      const key = JSON.stringify(p.constants);
-      return (p.program = (p.module.made ??= {})[key] ??= p.module.js.make(p.constants));
-    },
+    bytes = (b: Memory, from = 0, size = b.size - from) => new Uint8Array(b.data, from, size),
     encoder = () => {
-      const jobs = [];
+      const jobs: (() => void)[] = [];
       return {
-        clearBuffer: (b, from = 0, size = b.size - from) => jobs.push(() => new Uint8Array(b.data, from, size).fill(0)),
-        copyBufferToBuffer: (a, from, b, to, size) =>
-          jobs.push(() => new Uint8Array(b.data, to, size).set(new Uint8Array(a.data, from, size))),
+        clearBuffer: (b: Memory, from?: number, size?: number) => jobs.push(() => bytes(b, from, size).fill(0)),
+        copyBufferToBuffer: (a: Memory, from: number, b: Memory, to: number, size: number) =>
+          jobs.push(() => bytes(b, to, size).set(bytes(a, from, size))),
         beginComputePass: () => {
-          let pipe, group, offsets;
+          let pipe: Pipeline, group: Group, offsets: number[];
           return {
-            setPipeline: (p) => {
+            setPipeline(p: Pipeline) {
               pipe = p;
             },
-            setBindGroup: (_, g, o = []) => {
+            setBindGroup(_: number, g: Group, o: number[] = []) {
               group = g;
               offsets = o;
             },
-            dispatchWorkgroups: (x, y = 1, z = 1) => {
+            dispatchWorkgroups(x: number, y = 1, z = 1) {
               const [p, g, o] = [pipe, group, offsets];
-              if (!skip.includes(p.name))
-                jobs.push(() => {
-                  const program = ready(p);
-                  let dynamic = 0;
-                  for (const e of g.entries) {
-                    const { buffer: b, offset = 0, size } = e.resource,
-                      from =
-                        offset +
-                        (g.layout.entries?.find((l) => l.binding === e.binding)?.buffer.hasDynamicOffset ? o[dynamic++] : 0);
-                    program.bind(e.binding, b.data, from, size ?? b.size - from);
-                  }
-                  dispatch(program, p.entry, p.name, [x, y, z]);
-                });
+              jobs.push(() => {
+                const js = (p.module.js ??= translate(p.module.code, way)),
+                  program = (p.module.program ??= js.make());
+                let moved = 0;
+                for (const { binding, resource } of g.entries) {
+                  const layout = g.layout.entries.find((l) => l.binding === binding),
+                    from = (resource.offset ?? 0) + (layout?.buffer?.hasDynamicOffset ? o[moved++] : 0);
+                  program.bind(binding, resource.buffer.data, from, resource.size ?? resource.buffer.size - from);
+                }
+                dispatch(program, js.entries[p.name], p.name, [x, y, z]);
+              });
             },
             end() {},
           };
         },
         finish: () => jobs,
       };
-    },
-    nothing = () => ({ getBindGroupLayout: () => ({}), createView: () => ({}), destroy() {} });
+    };
   return {
     features: new Set(),
     limits: {},
     queue: {
-      writeBuffer: (b, at, data, from = 0, many) => {
-        const e = data.BYTES_PER_ELEMENT ?? 1,
-          bytes = ArrayBuffer.isView(data)
-            ? new Uint8Array(data.buffer, data.byteOffset + from * e, (many ?? data.length - from) * e)
-            : new Uint8Array(data, from, many);
-        new Uint8Array(b.data, at, bytes.length).set(bytes);
+      writeBuffer(b: Memory, at: number, data: ArrayBufferView) {
+        bytes(b, at, data.byteLength).set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
       },
-      submit: (all) => all.forEach((jobs) => jobs.forEach((j) => j())),
+      submit: (all: (() => void)[][]) => all.forEach((jobs) => jobs.forEach((job) => job())),
       onSubmittedWorkDone: async () => {},
     },
     createBuffer: buffer,
-    createShaderModule: module,
-    createComputePipelineAsync: pipeline,
+    createShaderModule: ({ code }: { code: string }) => ({ code, getCompilationInfo: async () => ({ messages: [] }) }),
+    createComputePipelineAsync: async ({ compute }: { compute: { module: Module; entryPoint: string } }) => ({
+      name: compute.entryPoint,
+      module: compute.module,
+    }),
     createCommandEncoder: encoder,
-    createBindGroupLayout: (l) => l,
-    createPipelineLayout: (l) => l,
-    createBindGroup: (g) => g,
-    createRenderPipeline: nothing,
-    createRenderPipelineAsync: async () => nothing(),
-    createTexture: nothing,
-    createSampler: nothing,
+    createBindGroupLayout: (l: Layout) => l,
+    createPipelineLayout: (l: unknown) => l,
+    createBindGroup: (g: Group) => g,
     destroy() {},
-  };
+  } as unknown as GPUDevice;
 }
-/** Opens a compiled world on the software card; the same as openNative, as far as state.js needs it. */
-export async function openSoftware(source, { seed = 1, moment = null, ...how } = {}) {
-  globalThis.GPUBufferUsage ??= new Proxy({}, { get: () => 0 });
-  globalThis.GPUShaderStage ??= new Proxy({}, { get: () => 0 });
-  globalThis.GPUTextureUsage ??= new Proxy({}, { get: () => 0 });
-  globalThis.GPUMapMode ??= { READ: 1 };
-  const { open } = await import("../compiler/run.js"),
-    world = await open({
-      device: device(how),
-      format: "rgba8unorm",
-      read: async (f) => new TextEncoder().encode(source.files[f.replace(/\.wgsl$/, "")]).buffer,
-      about: source.about,
-      moment,
-      mutations: true,
-      seed,
-    });
-  return {
-    world,
-    errors: [],
-    card: "software",
-    device: { destroy() {} },
-    go: async (many) => {
-      while (many-- > 0) world.step(1);
-    },
-  };
+/** What programs for real cards are told with, so that run.ts can be used where there is no WebGPU at all. */
+const NUMBERS = {
+  GPUBufferUsage: { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 },
+  GPUShaderStage: { COMPUTE: 4 },
+  GPUMapMode: { READ: 1 },
+};
+/** Opens a world on the processor. Slow, and the same as on every card. */
+export async function openSlowly({
+  compiled,
+  state,
+  seed = null,
+  mutations = true,
+  ...way
+}: { compiled: Compiled; state: State; seed?: number | null; mutations?: boolean } & Way): Promise<World> {
+  for (const [name, numbers] of Object.entries(NUMBERS)) (globalThis as any)[name] ??= numbers;
+  return open({ device: device(way), compiled, state, seed, mutations });
 }

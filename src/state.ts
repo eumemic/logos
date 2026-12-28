@@ -58,7 +58,7 @@ export interface Memory {
 
 const ARRAYS = { F32: Float32Array, F16: Float32Array, U32: Uint32Array, U16: Uint16Array, I16: Int16Array, BOOL: Uint8Array },
   BYTES: Record<Kind, number> = { F32: 4, U32: 4, F16: 2, U16: 2, I16: 2, BOOL: 1 },
-  TINY = 1e-30, // smaller amounts are nothing, see exact.js
+  TINY = 1e-30, // smaller amounts are nothing, see exact.ts
   SMALL = 2 ** -14; // the same for numbers of 16 bits
 export const empty = (kind: Kind, many: number): Data => new ARRAYS[kind](many);
 /** How many numbers a list has. */

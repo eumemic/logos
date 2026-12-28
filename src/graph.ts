@@ -1,4 +1,4 @@
-// What a rule works out, as a graph. The rule of a world is gone through once, with stand-ins instead of numbers. What comes out is the calculation itself, and wgsl.js turns that into programs for graphics cards.
+// What a rule works out, as a graph. The rule of a world is gone through once, with stand-ins instead of numbers. What comes out is the calculation itself, and wgsl.ts turns that into programs for graphics cards.
 //
 // A Num is a number that is only known while the world runs, or a row of them (`shape`: how many). `kind`: "f" a number, "i" a whole number of which one can use single bits, "b" true or false. `op` and `args` say how it comes about,
 // `data` what else belongs to it. The same calculation is always the same Num, so nothing is worked out twice, and two Nums can be compared with ===.
@@ -224,7 +224,7 @@ export function softmax(row: Value): Num {
     e = calc("exp", sub(row, top));
   return div(e, max(sum(e), 1e-30));
 }
-// --- what a world is made of. wgsl.js says at its top how these are put together.
+// --- what a world is made of. wgsl.ts says at its top how these are put together.
 const row = (v: number | number[], n: number): number[] => (Array.isArray(v) ? v.map(Number) : Array(n).fill(Number(v)));
 /** Amounts that every square has: `n` of them. `fade` of each is gone after a step, `spread` goes over to the squares around, `rounds` times a step. `light(there, x, y)`: how much there is after what comes from outside, given what is there
  *  and how far the square is from the middle of the world. `kept`: which of them are never made nor lost: what is given of these is rounded by chance. */
