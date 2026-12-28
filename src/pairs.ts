@@ -1,6 +1,6 @@
 // What cells on the same square do to each other. A cell never sees another one, only sums over all of them. So an amount that depends on both ("a quarter of their energy, if my teeth fit their skin") has to be taken apart into products of
 // something that only I know and something that only they know: these can be added up over all cells of a square, and nobody has to look at anybody.
-import { calc, node, num, sub, where } from "./graph.ts";
+import { calc, node, num, sub, TURNED, where } from "./graph.ts";
 import type { Num } from "./graph.ts";
 import * as math from "./math.ts";
 
@@ -104,18 +104,21 @@ export function bounds(n: Num, seen = new Map<Num, Bounds>()): Bounds {
         const [a, b] = [g(0), g(1)];
         return [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
       }
-      case "which":
-        return [0, n.args[0].shape - 1];
+      case "which": {
+        const [a, b] = g(1); // that is what comes out if none is above 0
+        return [Math.min(a, 0), Math.max(b, n.args[0].shape - 1)];
+      }
       case "ones":
       case "lowest":
         return [0, 32];
       case "spot":
         return [-2048, 2048]; // how far a place can be from the middle
       case "luck":
+        return [0, 1 - 2 ** -24]; // so floor(4 * random()) is 3 at most
       case "rate":
         return [0, 1];
       case "gene":
-        return n.data.kind === "bits" ? [0, 65535] : n.data.kind === "angle" ? [0, 1] : [n.data.low, n.data.high];
+        return n.data.kind === "bits" ? [0, 65535] : n.data.kind === "angle" ? [0, TURNED] : [n.data.low, n.data.high];
       case "cell":
         return n.data === "energy" || n.data === "age" ? some : all;
       case "held":

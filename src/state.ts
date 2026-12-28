@@ -355,6 +355,7 @@ export function toCard({ form, about, places }: Compiled, state: State, seed: nu
       continue;
     }
     const where = placesOf(f, places),
+      angle = "gene" in lies && lies.gene.kind === "angle",
       [at, many] =
         "genes" in where ? [where.genes, 2 * about.words] : "carried" in where ? [where.carried, about.state] : [where.cell, 8],
       row = at.length;
@@ -362,7 +363,8 @@ export function toCard({ form, about, places }: Compiled, state: State, seed: nu
       for (let k = 0; k < row; k++) {
         const v = data[i * row + k],
           to = i * many + at[k];
-        if ("genes" in where) halves[to] = f.kind === "U16" ? v : gene(v);
+        if ("genes" in where)
+          halves[to] = f.kind === "U16" ? v : angle && v >= 1 - 2 ** -12 ? 0 : gene(v); // (an angle of 1 is a full turn)
         else if ("carried" in where) carried[to] = f.kind === "F32" ? kept(v) : v;
         else if (f.kind === "U32") cells[to] = v;
         else cellsF[to] = kept(v);

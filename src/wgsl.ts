@@ -13,6 +13,7 @@
 import { Carried, Gene, Net, Soup, XY, mul, node, num, Water } from "./graph.ts";
 import type { Num, NumKind, Rule } from "./graph.ts";
 import { strict } from "./exact.ts";
+import { bounds } from "./pairs.ts";
 import * as texts from "./texts.ts";
 import type { About, NetPlaces, Places } from "./compile.ts";
 
@@ -453,7 +454,7 @@ const WRITTEN: Record<string, Written> = {
   sigmoid: (p, n) => `(1.0 / (1.0 + exp(-${first(p, n)})))`,
   where: (p, n) => `select(${p.value(n.args[2])}, ${p.value(n.args[1])}, ${first(p, n)})`,
   // whole numbers and their bits
-  whole: call("u32"),
+  whole: (p, n) => `u32(${within(n.args[0], first(p, n), "")})`,
   real: call("f32"),
   ones: call("countOneBits"),
   lowest: (p, n) => `min(firstTrailingBit(${first(p, n)}), 32u)`,
@@ -486,6 +487,15 @@ const WRITTEN: Record<string, Written> = {
   much: (p, n) => `much(${p.square(whereOf(n))}, ${first(p, n)})`,
   caught: (p, n) => p.caught(n),
 };
+/** So large a number can become a whole one: beyond that cards may differ. */
+const LARGEST = 4294967040;
+/** A number that is to become a whole one. `four`: what stands around a limit, if it is four numbers. */
+function within(n: Num, v: string, four: string): string {
+  const [low, high] = bounds(n),
+    limit = (x: string) => (four ? `${four}(${x})` : x),
+    above = low >= 0 ? v : `max(${v}, ${limit("0.0")})`;
+  return high <= LARGEST ? above : `min(${above}, ${limit(lit(LARGEST))})`;
+}
 /** What is written for these is a name already, so they need no other. */
 const HAVE_NAMES = ["cell", "said", "caught", "spot"],
   hasName = (n: Num) => HAVE_NAMES.includes(n.op) || isOwnNow(n);
@@ -905,7 +915,6 @@ const WRITTEN_FOUR: Record<string, Four> = {
   "^": infixFour("^"),
   "<<": (a, b) => `(${a} << (${b} & vec4u(31u)))`,
   ">>": (a, b) => `(${a} >> (${b} & vec4u(31u)))`,
-  whole: callFour("vec4u"),
   real: callFour("vec4f"),
   atan2: (a, b) => `select(atan2(${a}, ${b}), vec4f(0.0), (${a} == vec4f(0.0)) & (${b} == vec4f(0.0)))`,
   exp: (a) => `exp(min(${a}, vec4f(80.0)))`,
@@ -920,6 +929,7 @@ const WRITTEN_FOUR: Record<string, Four> = {
 /** What can be written for four numbers at once. */
 const IN_FOURS = [
   ...Object.keys(WRITTEN_FOUR),
+  "whole",
   "+",
   "-",
   "*",
@@ -953,6 +963,7 @@ class Fours extends Pass {
   override written(n: Num): string {
     const all = () => n.args.map((a) => (a.shape > 1 ? this.value(a) : `${FOUR[a.kind]}(${this.value(a)})`));
     if (n.shape === 1 && n.op !== "where") return super.written(n);
+    if (n.op === "whole") return `vec4u(${within(n.args[0], all()[0], "vec4f")})`;
     if (n.op === "/" && low(n.args[1]) !== 1 && !n.args[1].constant) {
       this.shared.declare(texts.overFour);
       return `over_4(${all().join(", ")})`;
@@ -1269,7 +1280,7 @@ function mistake(gene: Gene, by: string, roll: (j: number) => string): string {
   if (kind === "number") return `select(v, clamp(v + (${roll(1)} + ${roll(2)} - 1.0) * ${by}, ${limits}), ${happens})`;
   if (kind === "count") return `select(v, clamp(v + select(-1.0, 1.0, ${roll(1)} < 0.5), ${limits}), ${happens})`;
   if (kind === "bits") return `select(v, v ^ (1u << u32(16.0 * ${roll(1)})), ${happens})`;
-  const drifts = `fract(v + (${roll(1)} - 0.5) * 0.02 + select(0.0, ${roll(3)}, ${roll(2)} < ${lit(jump ?? 0.002)}))`;
+  const drifts = `turn(v + (${roll(1)} - 0.5) * 0.02 + select(0.0, ${roll(3)}, ${roll(2)} < ${lit(jump ?? 0.002)}))`;
   return `select(v, ${drifts}, ${rate === null ? "p.rate > 0.0" : happens})`;
 }
 /** How often a gene changes when it is copied: like the others, or as it says itself. Whole numbers do so more often: they only go one step at a time. */

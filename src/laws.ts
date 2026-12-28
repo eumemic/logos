@@ -19,6 +19,7 @@ import {
   shifted,
   Soup,
   sub,
+  TURNED,
   unit,
   Water,
   where,
@@ -1320,7 +1321,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
       const k = number(ev(n.k, env), n.k.at);
       if (names.get(who_(n) ?? "")?.what === "soup") word = whole(k);
       else if (k.shape > 1) fail("One place at a time.", n.k.at);
-      else pick = { k, at: n.k.at };
+      else pick = { k: inRow(k, n), at: n.k.at };
       n = n.of;
     }
     const who = n.t === "dot" ? who_(n) : null;
@@ -1419,6 +1420,15 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
       share,
       at: n.at,
     };
+  }
+  /** A place in a row, as a whole number that surely lies in it. Reading does the same (`choose`): otherwise what goes to a place that there isn't would be lost. */
+  function inRow(k: Num, { of: row }: Extract<Expr, { t: "index" }>): Num {
+    const e = names.get(who_({ of: row }) ?? "");
+    if (k.constant || !e || !("n" in e)) return k;
+    let v = k.kind === "i" || ["floor", "real", "index"].includes(k.op) ? k : calc("floor", k);
+    if (!(bounds(v)[0] >= 0)) v = max(v, 0);
+    if (!(bounds(v)[1] <= e.n - 1)) v = calc("min", v, e.n - 1);
+    return v;
   }
   /** An arrow as flows.ts wants to have it. */
   function arrow(s: Of<"arrow"> & Here, env: Env): void {
@@ -1667,10 +1677,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
     // A gene that is set by the laws keeps within its bounds, too
     const g = number(v, at),
       x = e.whole ? calc("floor", g) : g,
-      [low, high] = bounds(x);
-    return e.gene.kind === "angle" || (low >= e.gene.low && high <= e.gene.high)
-      ? x
-      : calc("min", max(x, e.gene.low), e.gene.high);
+      [low, high] = bounds(x),
+      angle = e.gene.kind === "angle";
+    if (low >= e.gene.low && high <= (angle ? TURNED : e.gene.high)) return x;
+    if (!angle) return calc("min", max(x, e.gene.low), e.gene.high);
+    const turn = sub(x, calc("floor", x));
+    return where(calc(">=", turn, 1 - 2 ** -12), 0, turn); // what would be rounded to 1 is a full turn
   }
   function set_(s: Of<"set"> & Here, env: Env): void {
     const e = names.get(s.name),

@@ -151,6 +151,12 @@ const PARTS: Record<string, Parts> = {
   "whole results": {
     step: "    fear = (if (6 * age + 6) / 3 = 2 * age + 2 then 1 else 0) + mod(time, 3) + floor(time / 7) + sqrt((age + 3)^2) + 41 * age / 41",
   },
+  "places in rows that depend on something, even where there are none": {
+    step: "    k = 9 * random() - 2\n    energy -> food[k] at 0.1\n    food[k + 1] -> energy at 0.05\n    grass -> food[best(taste, 7)] at 0.01\n    fear = food[k] + taste[best(0 * taste, 7)]",
+  },
+  "large and small numbers as words": {
+    step: "    fear = ones(1e12 * (energy + 1) & 0xffff) + ones(-5 * energy | 1) + (1e6 * age & 7)",
+  },
   "rows within rows": {
     step: "    three = [taste[0], taste[floor(4 * random())], food[2]]\n    fear = sum(three.next - three.before) + max(taste * (0..3)) + (if count(taste > food) > 0 then 1 else 0)",
   },
@@ -187,6 +193,11 @@ const PARTS: Record<string, Parts> = {
   "a daughter": {
     divides:
       "    energy -> child.energy at 0.3 * energy\n    child.fear = 1\n    child.door = xor(door, bit(2))\n    fear = 0\n    away = 2 * direction(skin)",
+  },
+  "angles close to a full turn": {
+    cell: "  inherits way angle changes 0%",
+    step: "    energy -> food[floor(4 * way)] at 0.1",
+    divides: "    child.way = 0.9999 + 0.0002 * random()\n    child.skin = -0.00001",
   },
   "a daughter's genes, set": {
     top: "world\n  mutation = 0%",

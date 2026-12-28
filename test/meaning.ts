@@ -131,7 +131,7 @@ const PLAIN: Record<string, (...x: any[]) => number | boolean> = {
   "|": (a, b) => a || b,
   "!": (a) => !a,
   where: (yes, a, b) => (yes ? a : b),
-  whole: (a) => clamp(Math.trunc(a), 0, 4294967295),
+  whole: (a) => clamp(Math.trunc(a), 0, 4294967040),
   real: (a) => Number(a),
   ones: (a) => a.toString(2).replaceAll("0", "").length,
   lowest: (a) => (a ? 31 - Math.clz32(a & -a) : 32),

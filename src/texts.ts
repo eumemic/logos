@@ -376,6 +376,8 @@ fn set_bits(i: u32, h: u32, v: u32) { let k = 16u * (h & 1u); \
 set_word(i, h >> 1u, (any_word(i, h >> 1u) & (0xffff0000u >> k)) | ((v & 0xffffu) << k)); }
 fn any_gene(i: u32, h: u32) -> f32 { let g = unpack2x16float(any_word(i, h >> 1u)); return select(g.x, g.y, (h & 1u) == 1u); }
 fn set_gene(i: u32, h: u32, v: f32) { set_bits(i, h, pack2x16float(vec2f(v, 0.0)) & 0xffffu); }
+/// An angle from 0 to 1. What would be rounded to 1 in a gene is a full turn, 0.
+fn turn(x: f32) -> f32 { let t = fract(x); return select(t, 0.0, t >= 0.999755859375); }
 ${chance}
 ${looks}
 `;

@@ -4,10 +4,11 @@ import { test } from "node:test";
 import { compile } from "../src/compile.ts";
 import { read } from "../src/laws.ts";
 import { openSlowly } from "../src/software.ts";
-import { ALL, first } from "./help.ts";
+import { check } from "../src/state.ts";
+import { ALL, first, share } from "./help.ts";
 import { differences, moment, Step } from "./meaning.ts";
 
-for (const [name, text] of ALL)
+for (const [name, text] of share(ALL))
   test(`${name}: programs do what the laws mean`, async () => {
     const compiled = compile(text, { side: 32 }),
       // What laws.ts gives are objects, and they have to be the same ones for the laws and for the state
@@ -15,7 +16,7 @@ for (const [name, text] of ALL)
       programs = await openSlowly({ compiled, state: await first(name, compiled, 400), seed: 5, mutations: false });
     for (const many of [0, 1, 5]) {
       programs.step(many);
-      const before = await programs.state(),
+      const before = check(compiled, await programs.state()), // what comes out of a world has to be a state of it
         step = new Step(world, moment(form, before)),
         meant = step.go();
       programs.step(1);

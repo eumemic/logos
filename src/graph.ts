@@ -130,7 +130,10 @@ export function calc(op: string, ...args: Value[]): Num {
   }
   if (FOLD[op] && a.every((x) => x.constant)) return num(FOLD[op](...a.map((x) => x.data)));
   const is = (x: Num, v: number) => x.constant && Number(x.data) === v;
-  if (op === "*" && (is(a[0], 0) || is(a[1], 0))) return num(0);
+  if (op === "*" && (is(a[0], 0) || is(a[1], 0))) {
+    const many = Math.max(...a.map((x) => x.shape));
+    return num(many > 1 ? Array(many).fill(0) : 0);
+  }
   if ((op === "*" && is(a[0], 1)) || (op === "+" && is(a[0], 0))) return a[1];
   if (((op === "*" || op === "/") && is(a[1], 1)) || ((op === "+" || op === "-") && is(a[1], 0))) return a[0];
   return node(op, a, null, kindOf(op));
@@ -259,7 +262,9 @@ export class Soup {
     this.stir = o.stir ?? 0.5;
   }
 }
-/** Something inherited: a number, or `n` of them. `kind`: "number" changes by a little now and then when it is copied (by `size`, if not like the others, between `low` and `high`), "angle" (0 to 1) drifts, "count" goes up or down by one, "bits" only
+/** An angle, as it can be stored as a gene, goes from 0 to this: a gene has 11 bits, and whatever lies closer to 1 than that is a full turn, 0. */
+export const TURNED = 1 - 2 ** -11;
+/** Something inherited: a number, or `n` of them. `kind`: "number" changes by a little now and then when it is copied (by `size`, if not like the others, between `low` and `high`), "angle" (0 to 1, and 1 is 0 again) drifts, "count" goes up or down by one, "bits" only
  *  changes one bit. `of`: there is one for each substance, so substances can trade places in it. `rate`: how often it changes when it is copied, if not like the others. `jump`: how often an angle is drawn anew. */
 export class Gene {
   name: string;

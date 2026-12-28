@@ -144,7 +144,12 @@ wrong(
   "sigmoid(",
 );
 wrong("a bite below zero", { step: "    other.energy -> energy at teeth * other.energy" }, "can be below 0", "at teeth");
-wrong("giving to others", { step: "    energy -> other.energy at 0.1" }, "can't give anything to single others", "other.energy at");
+wrong(
+  "giving to others",
+  { step: "    energy -> other.energy at 0.1" },
+  "can't give anything to single others",
+  "other.energy at",
+);
 wrong("others at a place", { step: "    fear = sum(other.grass)" }, "lies at places", "other.grass");
 wrong("a number of this step", { step: "    x = 2 * energy\n    fear = sum(other.x)" }, "worked out in this step", "other.x");
 wrong("others when dividing", { divides: "    child.fear = others" }, "only counted while a cell lives", "child.fear");
@@ -304,7 +309,8 @@ for (const [v, words] of [
   test(`a knob set to "${v}"`, () => {
     const e = said(world({ top: "knob a = 0.01 from 0 to 1" }), { a: v });
     if (!words) return assert.equal(e, null);
-    assert.ok(e?.message.includes(words), e?.message ?? "it was understood");
+    assert.ok(e, "it was understood");
+    assert.ok(e.message.includes(words), e.message);
     assert.equal(e.list.length, 1);
   });
 test("a knob that there isn't", () => assert.match(said(world({}), { b: 1 })!.message, /no knob called `b`/));
@@ -329,6 +335,8 @@ test("only a soup at places: a message with its line", () => {
 });
 test("nothing that is written in laws gets into a program", () => {
   const odd = "Zq9 */ fn evil",
-    { files } = compile(`# ${odd}\n` + world({ cell: "  remembers strangename", step: "    strangename = 1 # Zq9" }), { side: 64 });
+    { files } = compile(`# ${odd}\n` + world({ cell: "  remembers strangename", step: "    strangename = 1 # Zq9" }), {
+      side: 64,
+    });
   for (const code of Object.values(files)) assert.ok(!/Zq9|strangename/.test(code));
 });
