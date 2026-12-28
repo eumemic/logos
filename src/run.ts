@@ -72,7 +72,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       about.buffers.map((name) => [name, buffer(size(name), name === "settings" ? U.UNIFORM | U.COPY_DST : inUse)]),
     ),
     TWO = ["cells", "state", "genes"], // cells are sorted from one room into another
-    drawn = buffer(16, U.INDIRECT | U.COPY_DST | U.STORAGE);
+    drawn = buffer(48, U.INDIRECT | U.COPY_DST | U.STORAGE); // how many places are to be drawn, and how many groups of lanes the passes over cells and over births need (see `order` in texts.ts)
   for (const name of TWO) B[name + "_"] = buffer(size(name), inUse);
   let room: 0 | 1 = 0, // in which of the two rooms the cells are
     side: 0 | 1 = 0, // in which of the two waters is what lies at places now: `water` or `next`
@@ -89,7 +89,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     q.writeBuffer(B.next, 0, m.water);
     if (m.soup) q.writeBuffer(B.soup, 0, m.soup);
     q.writeBuffer(B.list, 0, new Uint32Array([0, state.cells, state.cells, 0, 0, 0]));
-    q.writeBuffer(drawn, 0, new Uint32Array([4, state.cells, 0, 0]));
+    q.writeBuffer(drawn, 0, new Uint32Array([4, state.cells, 0, 0, Math.ceil(state.cells / 64), 1, 1, 0, 0, 1, 1, 0]));
   }
 
   // --- programs
@@ -162,10 +162,19 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     onSquares = Math.ceil(squares / (about.fours ? 256 : 64)),
     rows = (many: number): [number, number] => [Math.min(many, 65535), Math.ceil(many / 65535)]; // more than 65,535 groups have to come in rows
   type Pass = GPUComputePassEncoder;
+  const CELLS = 16,
+    BIRTHS = 32; // where in `drawn` it stands how many groups they need
   const go = (c: Pass, name: string, at: number, x: number, y = 1) => {
       c.setBindGroup(0, life[room][side], [at * STRIDE]);
       c.setPipeline(P[name]);
       c.dispatchWorkgroups(x, y);
+    },
+    /** The same for as many cells, or births, as there are. In small worlds going through all places is quicker than asking how many are in use. */
+    goOver = (c: Pass, name: string, at: number, what: number) => {
+      if (onCells < 1000) return go(c, name, at, onCells);
+      c.setBindGroup(0, life[room][side], [at * STRIDE]);
+      c.setPipeline(P[name]);
+      c.dispatchWorkgroupsIndirect(drawn, what);
     },
     tidy = (c: Pass, name: string, at: number, x = 1) => {
       c.setBindGroup(0, order[room], [at * STRIDE]);
@@ -174,11 +183,11 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     };
   /** `at`: which of the settings hold for the cells; for the places it is the next, because time has gone on. */
   function one(enc: GPUCommandEncoder, at: number) {
-    watch.part(enc, "ask", (c) => asks.forEach((ask) => go(c, ask, at, onCells)));
-    watch.part(enc, "live", (c) => go(c, "live", at, onCells));
+    watch.part(enc, "ask", (c) => asks.forEach((ask) => goOver(c, ask, at, CELLS)));
+    watch.part(enc, "live", (c) => goOver(c, "live", at, CELLS));
     watch.part(enc, "births", (c) => {
       tidy(c, "plan", at);
-      go(c, "split", at, onCells);
+      goOver(c, "split", at, BIRTHS);
       tidy(c, "close", at);
     });
     if (about.soup) watch.part(enc, "stir", (c) => go(c, "stir", at, about.side / 16, about.side / 16));
@@ -252,6 +261,10 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   /** How many divide, how many places are in use, how many cells live ... (see `order` in texts.ts). */
   async function counts() {
     const all = new Uint32Array((await fetched([[B.list, 24]]))[0]);
+    if (all[5] && n < 1.4 * about.room)
+      throw new Error(
+        `On this device there is memory for ${n.toLocaleString("en")} cells of this world, and now there are more. So it can't go on here: from now on it would be another world.`,
+      );
     if (all[5])
       throw new Error(
         `So many cells were born and died at once that ${all[5]} births found no place in memory. From there on this world isn't the same on every card. Laws under which cells live longer avoid that, or more \`room\`.`,

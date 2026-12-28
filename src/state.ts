@@ -278,6 +278,10 @@ function allMisfits({ form, about }: Compiled, state: State): string[] {
     wrong.push(
       `There are ${state.cells.toLocaleString("en")} cells, and in a world of this size the laws have room for ${about.room.toLocaleString("en")}.`,
     );
+  else if (state.cells > about.cells)
+    wrong.push(
+      `There are ${state.cells.toLocaleString("en")} cells, and on this device there is memory for ${about.cells.toLocaleString("en")} of this world.`,
+    );
   for (const name of Object.keys(lists))
     if (!known.includes(name)) {
       const near = nearest(

@@ -1,6 +1,6 @@
 // Runs the test (suite.ts) in a browser. If the page has a `data-report`, it tells that address what came of it, so that nobody has to copy anything.
 // ?worlds=3290,3281: only these. ?pace=: doesn't measure how fast worlds are.
-import { suite } from "../suite.ts";
+import { alsoLarge, suite } from "../suite.ts";
 import type { Known, Marks } from "../suite.ts";
 
 const { report = "", version = "" } = document.documentElement.dataset,
@@ -85,7 +85,7 @@ try {
       known.map((w) => w.name),
     );
   result = await suite({
-    worlds: known.filter((w) => some.includes(w.name)),
+    worlds: alsoLarge(known.filter((w) => some.includes(w.name))),
     ...{ marks, device, say, now, pace: list("pace", ["3290", "3281", "3287"]) },
   });
   end = result.other

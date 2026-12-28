@@ -63,7 +63,7 @@ world.step(16);
 world.draw({ target: context.getCurrentTexture().createView(), width, height, x: 0.5, y: 0.5, zoom: 1 });
 ```
 
-`logos/node` has the same for Node: `openHere` finds the graphics card, `tryOut` lets a world live and says what becomes of it, `openSlowly` needs no graphics card at all.
+`logos/node` has the same for Node: `openHere` finds the graphics card, `tryOut` lets a world live and says what becomes of it, `openSlowly` needs no graphics card at all. With `compile(laws, { memory: 500e6 })` a world takes so many bytes at most, for phones; it stays the same world.
 
 ## The guide
 

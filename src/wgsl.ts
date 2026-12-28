@@ -39,6 +39,8 @@ export interface WorldRule {
   rate: number;
   size: Num;
   swap: number;
+  /** So many bytes it may take at most, if somebody has said that. */
+  memory?: number;
   knobs: Record<string, [number, number, number]>;
   waters: (Water | Soup)[];
   /** What cells inherit and carry, in the order of the laws. */
@@ -209,6 +211,17 @@ class Layout implements Places {
     this.placeCarried(world.parts);
     this.rounds = askingRounds(rule);
     this.placeAsked(rule);
+    if (world.memory) this.fitInto(world.memory);
+  }
+  /** Leaves out so many places for cells that everything together takes no more than this. What happens in a world doesn't depend on how many there are, as long as they are enough; if they aren't, that is noticed. */
+  fitInto(memory: number) {
+    const usual = this.cells,
+      bytes = memoryOf(this);
+    if (bytes <= memory) return;
+    this.cells = 64; // what it takes without cells, and with each of them
+    const least = memoryOf(this),
+      each = (bytes - least) / (usual - 64);
+    this.cells = Math.min(Math.max(64 * Math.floor((memory - least) / each / 64), 64), usual);
   }
 
   /** `room`: so many cells can live, `cells`: so many places there are for them, half as many again, because those of the dead are free only after the cells have been sorted. */
@@ -1342,7 +1355,7 @@ function aboutOf(world: WorldRule, layout: Layout, law: boolean): About {
     largest = Math.max(...Object.values(sizes));
   return {
     needs: { maxStorageBuffersPerShaderStage: soup ? 8 : 7, maxStorageBufferBindingSize: largest, maxBufferSize: largest },
-    memory: Object.values(sizes).reduce((sum, size) => sum + size, (32 + 4 * state + 4 * words) * cells), // cells are sorted from one room into another
+    memory: memoryOf(layout),
     side,
     cells,
     room,
@@ -1364,6 +1377,12 @@ function aboutOf(world: WorldRule, layout: Layout, law: boolean): About {
     ...(soup ? { soup: { places: soup.places, each: soupNumbers(soup).each } } : {}),
   };
 }
+/** How many bytes all of it takes. Cells are sorted from one room into another, so these are there twice. */
+const memoryOf = (layout: Layout): number =>
+  Object.values(sizesOf(layout)).reduce(
+    (sum, size) => sum + size,
+    (32 + 4 * Math.max(layout.state, 1) + 4 * layout.words) * layout.cells,
+  );
 /** How many bytes each buffer has. */
 function sizesOf(layout: Layout): Record<string, number> {
   const { cells, state, words, squares, floats, given, soup } = layout;

@@ -522,8 +522,9 @@ const R = ${side}u; const N = ${cells}u; const ROOM = ${room}u; const ROW = ${ro
 // The list: how many cells divide in this step, how many places are in use, how many cells live, how many there are after sorting, \
 for how many more there is room, how many births have failed because all places were in use (that should never happen); \
 and from ROW on who divides.
-fn lead(top: u32) { atomicStore(&list[0], 0u); atomicStore(&list[1], top); drawn[0] = 4u; drawn[1] = top; drawn[2] = 0u; drawn[3] = 0u; }
-@compute @workgroup_size(1) fn plan() { atomicStore(&list[4], ROOM - min(atomicLoad(&list[2]), ROOM)); }
+// And how many groups of 64 lanes the passes over cells need (from drawn[4] on), and that over births (from drawn[8] on): so nobody goes through places that are empty.
+fn lead(top: u32) { atomicStore(&list[0], 0u); atomicStore(&list[1], top); drawn[0] = 4u; drawn[1] = top; drawn[2] = 0u; drawn[3] = 0u; drawn[4] = (top + 63u) / 64u; drawn[5] = 1u; drawn[6] = 1u; }
+@compute @workgroup_size(1) fn plan() { atomicStore(&list[4], ROOM - min(atomicLoad(&list[2]), ROOM)); drawn[8] = (atomicLoad(&list[0]) + 63u) / 64u; drawn[9] = 1u; drawn[10] = 1u; }
 @compute @workgroup_size(1) fn close() { lead(min(atomicLoad(&list[1]), N)); }
 
 // Now and then the cells are sorted by where they are, so that those that are close to each other also lie close in memory: \

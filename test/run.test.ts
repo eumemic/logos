@@ -141,3 +141,40 @@ test("no pictures without a format", async () => {
     w = await openSlowly({ compiled, state: anything(compiled, 10) });
   assert.throws(() => w.draw({ target: {} as GPUTextureView, width: 1, height: 1, x: 0, y: 0, zoom: 1 }), /without a format/);
 });
+/** Laws compiled for so little memory that there are about so many places for cells. */
+function tight(laws: string, places: number) {
+  const { about } = compile(laws, { side: 32 });
+  for (let memory = about.memory; ; memory -= 1000) {
+    const small = compile(laws, { side: 32, memory });
+    assert.ok(small.about.memory <= memory);
+    if (small.about.cells <= places) return small;
+  }
+}
+test("with less memory a world is the same, as long as its cells find room", async () => {
+  const laws = world({ step: "    speed = 0.3 * jitter()\n    energy -> nothing at 0.02" }),
+    usual = compile(laws, { side: 32 }),
+    small = tight(laws, 1100),
+    state = anything(usual, 100),
+    marks: string[] = [];
+  assert.ok(small.about.cells > 1000 && usual.about.cells > 2000);
+  assert.equal(small.about.room, usual.about.room);
+  for (const compiled of [usual, small]) {
+    const w = await openSlowly({ compiled, state, seed: 3 });
+    w.step(60);
+    marks.push(await mark(await w.state()));
+  }
+  assert.equal(marks[0], marks[1]);
+  assert.equal(compile(laws, { side: 32, memory: 1e9 }).about.cells, usual.about.cells);
+});
+test("if they don't, that is said", async () => {
+  const laws = world({ step: "    grass -> energy", place: "  -> grass at 1" }),
+    usual = compile(laws, { side: 32 }),
+    small = tight(laws, 300),
+    w = await openSlowly({ compiled: small, state: anything(usual, 100) });
+  w.step(30);
+  await assert.rejects(w.count(), /memory for [0-9,]+ cells of this world, and now there are more/);
+  await assert.rejects(
+    openSlowly({ compiled: small, state: anything(usual, small.about.cells + 1) }),
+    /on this device there is memory for/,
+  );
+});

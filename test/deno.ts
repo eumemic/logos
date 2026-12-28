@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { compile } from "../src/compile.ts";
 import { lawsOf, recipeOf, WORLDS } from "./help.ts";
-import { suite } from "./suite.ts";
+import { alsoLarge, suite } from "./suite.ts";
 
 const names = process.argv.slice(2).filter((n) => WORLDS.includes(n)),
   worlds = await Promise.all(
@@ -14,7 +14,7 @@ const names = process.argv.slice(2).filter((n) => WORLDS.includes(n)),
   needs: Record<string, number> = {};
 if (!adapter) throw new Error("There is no graphics card here that wgpu can use.");
 for (const { laws } of worlds)
-  for (const [k, v] of Object.entries(compile(laws, { side: 128 }).about.needs)) needs[k] = Math.max(needs[k] ?? 0, v);
+  for (const [k, v] of Object.entries(compile(laws, { side: 512 }).about.needs)) needs[k] = Math.max(needs[k] ?? 0, v);
 // One device for everything: on some computers a second one finds no memory, because wgpu doesn't give back that of the first
 const device = await adapter.requestDevice({ requiredLimits: needs });
 device.addEventListener("uncapturederror", (e) =>
@@ -23,6 +23,6 @@ device.addEventListener("uncapturederror", (e) =>
 device.destroy = () => undefined;
 const { vendor, architecture, description } = adapter.info;
 console.log("wgpu,", [vendor, architecture, description].filter(Boolean).join(", "));
-const { same, other } = await suite({ worlds, marks, device: async () => device, say: console.log });
+const { same, other } = await suite({ worlds: alsoLarge(worlds), marks, device: async () => device, say: console.log });
 console.log(`${same} the same, ${other} different`);
 process.exit(other ? 1 : 0);

@@ -924,21 +924,28 @@ export function device(way: Way = {}): GPUDevice {
               offsets = o;
             },
             dispatchWorkgroups(x: number, y = 1, z = 1) {
-              const [p, g, o] = [pipe, group, offsets];
-              jobs.push(() => {
-                const js = (p.module.js ??= translate(p.module.code, way)),
-                  program = (p.module.program ??= js.make());
-                let moved = 0;
-                for (const { binding, resource } of g.entries) {
-                  const layout = g.layout.entries.find((l) => l.binding === binding),
-                    from = (resource.offset ?? 0) + (layout?.buffer?.hasDynamicOffset ? o[moved++] : 0);
-                  program.bind(binding, resource.buffer.data, from, resource.size ?? resource.buffer.size - from);
-                }
-                dispatch(program, js.entries[p.name], p.name, [x, y, z]);
-              });
+              run(() => [x, y, z]);
+            },
+            /** How many groups there are says a buffer, once it is their turn. */
+            dispatchWorkgroupsIndirect(b: Memory, at: number) {
+              run(() => [...new Uint32Array(b.data, at, 3)] as [number, number, number]);
             },
             end() {},
           };
+          function run(many: () => [number, number, number]) {
+            const [p, g, o] = [pipe, group, offsets];
+            jobs.push(() => {
+              const js = (p.module.js ??= translate(p.module.code, way)),
+                program = (p.module.program ??= js.make());
+              let moved = 0;
+              for (const { binding, resource } of g.entries) {
+                const layout = g.layout.entries.find((l) => l.binding === binding),
+                  from = (resource.offset ?? 0) + (layout?.buffer?.hasDynamicOffset ? o[moved++] : 0);
+                program.bind(binding, resource.buffer.data, from, resource.size ?? resource.buffer.size - from);
+              }
+              dispatch(program, js.entries[p.name], p.name, many());
+            });
+          }
         },
         finish: () => jobs,
       };

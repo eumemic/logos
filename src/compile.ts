@@ -90,14 +90,19 @@ export interface CompileOptions {
   set?: Record<string, number | string>;
   /** Without the sources of the places. */
   dark?: boolean;
+  /** So many bytes it may take on the card. Then there are fewer places for cells than the laws have room for. That changes nothing in the world, unless it gets more cells than that: then it can't go on on this device, and says so. */
+  memory?: number;
 }
 
 /** Compiles laws for a world of this size, or throws Mistakes. */
-export function compile(text: string, { name = "world", side = 512, dark = false, set = {} }: CompileOptions = {}): Compiled {
+export function compile(
+  text: string,
+  { name = "world", side = 512, dark = false, set = {}, memory }: CompileOptions = {},
+): Compiled {
   const { world, form, notes, remarks, things, spots, facts } = read(text, { side, dark, set });
   let written: Pick<Compiled, "files" | "about" | "places">;
   try {
-    written = write(world);
+    written = write({ ...world, memory });
   } catch (e) {
     // What the writer can't do (yet) is told like any other mistake, with the line that it is about
     const why = (e as Error).message,

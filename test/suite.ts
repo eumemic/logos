@@ -17,13 +17,23 @@ export interface Known {
   name: string;
   laws: string;
   recipe: Recipe;
+  /** How large it is to be; if nobody says, 128 squares along each side, which is quick. */
+  side?: number;
 }
+/** Large worlds are run in another way (run.ts, goOver), so a few of them are there in full size, too. */
+export const alsoLarge = (worlds: Known[]): Known[] => [
+  ...worlds,
+  ...worlds
+    .filter((w) => ["3290", "3291", "3281"].includes(w.name))
+    .map((w) => ({ ...w, name: `${w.name} in full size`, side: 512 })),
+];
 /** The first state for the test: as the recipe says, but with something of everything at places, so that much happens at once. */
 function first(compiled: Compiled, recipe: Recipe): State {
   const place: Record<string, Amount> = { ...recipe.place };
   for (const { name, lies } of compiled.form) if ("water" in lies) place[name.slice(6)] ??= { from: 0, to: 1 };
-  const { cells, seed, cell } = resized(recipe, SIDE);
-  return start(compiled, { seed, cell, side: SIDE, cells: Math.min(Math.max(cells, 2000), compiled.about.room), place });
+  const { side } = compiled,
+    { cells, seed, cell } = resized(recipe, side);
+  return start(compiled, { seed, cell, side, cells: Math.min(Math.max(cells, 2000), compiled.about.room), place });
 }
 /** In which lists two states differ, and where first. */
 export function apart(a: State, b: State): string[] {
@@ -64,9 +74,9 @@ export async function suite({
   let same = 0,
     other = 0;
   const wait = (d: GPUDevice) => d.queue.onSubmittedWorkDone(),
-    opened = async ({ laws, recipe }: Known) => {
+    opened = async ({ laws, recipe, side = SIDE }: Known) => {
       const d = await device(),
-        compiled = compile(laws, { side: SIDE }),
+        compiled = compile(laws, { side }),
         state = first(compiled, recipe),
         world = await open({ device: d, compiled, state, seed: 1 });
       return {
@@ -108,7 +118,7 @@ export async function suite({
     }
     w.close();
     if (odd === null) say(`${one.name}: the same`);
-    else if (odd <= 10) {
+    else if (odd <= 10 && !one.side) {
       now(`World ${one.name} is different. Finding out why…`);
       const again = await opened(one),
         slow = await software.openSlowly({ compiled: again.compiled, state: again.state, seed: 1 });
@@ -141,8 +151,8 @@ export async function suite({
 /** What should come out, as this device has it. */
 export async function noted(worlds: Known[], device: Suite["device"]): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {};
-  for (const { name, laws, recipe } of worlds) {
-    const compiled = compile(laws, { side: SIDE }),
+  for (const { name, laws, recipe, side = SIDE } of worlds) {
+    const compiled = compile(laws, { side }),
       d = await device(),
       world = await open({ device: d, compiled, state: first(compiled, recipe), seed: 1 });
     out[name] = [];
