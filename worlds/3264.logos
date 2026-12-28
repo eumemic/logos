@@ -55,4 +55,4 @@ cell
 
 show
   cells by lowest(off) / 15
-  places by heat, light
+  places by heat / 12, light

@@ -41,5 +41,5 @@ cell
 
 show
   cells by pace
-  places by snow
+  places by snow / 2
   glow by heat / 4
