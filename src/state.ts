@@ -300,7 +300,7 @@ function outside(l: List, f: Field, side: number): [first: number, many: number]
   if (bits instanceof Uint16Array) {
     const wrong = wrongHalves(low, high);
     for (let k = 0; k < bits.length; k++) many += wrong[bits[k]];
-    if (many) first = bits.findIndex((h) => wrong[h]);
+    if (many) first = bits.findIndex((h) => wrong[h] === 1);
     return [first, many];
   }
   if (bits && low === 0 && high === Infinity && below === Infinity) {
