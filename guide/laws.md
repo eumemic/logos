@@ -1,0 +1,291 @@
+# How to write laws
+
+The laws of a world are a text. They say what lies at places, what cells have, inherit and remember, and by which rule they live. These are complete:
+
+```
+# Cells that eat what light lets grow, and leave something behind that others can eat.
+
+knob bright = 0.015 from 0.002 to 0.1
+knob upkeep = 0.012 from 0.002 to 0.1
+
+place
+  has food[4]  fades 1%, spreads 24%
+  has scent    worth 0, fades 10%, spreads 40%
+  -> food[0]   at bright
+
+cell
+  has energy
+  inherits taste[food]
+  remembers fear
+
+  each step
+    eats = share(sigmoid(taste))               # whoever likes everything is good at nothing
+    food -> energy + 40% food.next   at 0.2 * eats * food
+    energy -> nothing                at upkeep
+    -> scent                         at 0.1
+    fear = mix(fear, scent, 10%)
+    speed = 0.1 * jitter() - 0.3 * clamp(fear, 0, 1) * toward(scent)
+
+  divides when energy > 1
+  dies when energy = 0
+
+show
+  cells by best(taste)
+  places by food, scent
+```
+
+Laws say nothing about how a world begins: how large it is, what lies where, and what the first cells are like stands in a [state](states.md). The same laws hold for every state that fits to them.
+
+Remarks begin with `#`. Blocks are made by indenting. A line that is indented further than the one before continues it.
+
+`logos check FILE.logos` says what is wrong and in which line, and what a state of this world needs. More examples are in `worlds/`: 3290 (places with a law of their own: snow that melts and freezes), 3286 (hunters, shells and reefs), 3289 (a small net), 3291 (a soup of germs), 3267 (nests and carriers), 3266 (matter that is kept). [advice.md](advice.md) has numbers to begin with, and what others have learned while writing worlds.
+
+## Two kinds of things: places and cells
+
+The world is flat, made of squares, and wraps around at its edges. **Places** are its squares, **cells** live on them; many can be on the same square. Each has amounts, and a law that knows only what is near: nobody looks or reaches farther than 8 squares. All cells live by the same rule at the same time; what makes them differ is what they inherit.
+
+You choose all names. The language knows nothing about food, energy or scent.
+
+## Two kinds of statements: `=` and `->`
+
+`x = ...` says what a number is.
+
+`food -> energy at 0.1` says what becomes of an amount. **Only arrows change amounts, and nothing appears unless an arrow says so.**
+
+```
+food -> energy at 0.1 * food                    # a tenth of the food on my square becomes my energy
+food -> energy + 40% waste at 0.1 * food        # 40% becomes waste. What stands without a number gets what is left over: 60%
+stone -> 70% energy at 0.2 * stone              # 30% are lost
+energy -> nothing at 0.01                       # what living costs
+energy -> scent at 0.02                         # I put something down where I am
+energy -> scent(-2 * unit(speed)) at 0.02       # two squares behind me
+red + light -> 1 green + energy at 0.1 * red    # both are used up, one of each; what is left over after 1 green is energy
+-> scent at 0.1                                 # out of nothing: it has nothing on its left. Cells can only do that with what is worth nothing
+meal: food -> energy at 0.1 * food              # `meal` is how much it really was
+ore -> load                                     # without `at`: everything
+```
+
+- **An arrow can't make more than it takes, and nothing is worth nothing.** So energy and matter can't come about by accident, nor on purpose: out of nothing cells can only make things that are declared as worth nothing (`has scent worth 0`), and of these nothing of worth can ever be made. They are there to be sensed. All that feeds anybody comes from outside, at places (`-> grass at 0.01` below `place`), and there it needs a limit.
+- If one thing is worth more than another, say so where it is declared: `has food worth 2.5`. Without that everything is worth 1.
+- All arrows of a step happen together at its end. Until then every amount is what it was at the beginning of the step.
+- Nobody gets more than there is. If several cells take from the same square, it is as if they came one after the other: ten cells that each want 10% leave 35%. What a cell has itself, and what it gets in this step, it pays out in the order in which its arrows are written.
+- An amount below 0 counts as 0.
+- What stands behind `at` is an amount, not a share: a tenth of the grass is `10% * grass`.
+
+## Places
+
+```
+place
+  has grass                                     # an amount on every square
+  has stone      fades 0.02%                    # so much of it is gone after a step
+  has scent      worth 0, fades 10%, spreads 40%      # only there to be sensed, so cells can make it out of nothing. So much of it goes over to the squares around in a step (up to 400%)
+  has food[4]    fades 1%, spreads 24%          # a row of four: food[0] to food[3]
+  has matter[red, green, blue]  kept            # a row whose places have names, matter[red]; `kept`: nothing of it can get lost
+  has soup[word] fades 0.1%, spreads 50%        # very many different things: each is a word of 16 bits
+  rich = 0.5 + 0.5 * sin(2 * pi * x / side)     # a formula. x and y: how far from the middle of the world, in squares
+  -> grass          at 0.01 * rich * (1 - grass)      # what comes from outside. It needs a limit: 0.1 * grass alone would grow for ever
+  -> food           at 0.01                     # so much of each food
+  scraps -> grass   at 0.01 * scraps            # places can change things by themselves, too
+  if stone > 1                                  # and decide
+    stone -> scraps at 0.1 * stone
+  scent -> scent(1, 0)  at 20% * scent          # and pass something on to another square: a wind from the left
+```
+
+Rivers need an arrow for each direction: `water -> water(1, 0) at 20% * max(level - level(1, 0), 0)`, with `level = height + water`.
+
+A thing that fades by 1% and gets 0.01 in every step gathers up to 1.
+
+## Cells
+
+```
+cell
+  has energy                                    # amounts: only arrows change them. The first one is what most cells live on
+  has shell
+  inherits teeth                                # a number; now and then it changes when it is copied, by up to 0.3 (see `mutation`)
+  inherits greed within 0 to 0.1 by 0.02        # it can't leave these bounds (without them: -8 to 8), and changes by up to so much. Small numbers need a small `by`, or they jump from one end to the other
+  inherits taste[food]                          # one for each food
+  inherits skin angle                           # 0 to 1, a full turn, and 1 is 0 again; it drifts slowly
+  inherits kind whole within 0 to 5             # whole numbers, which change by one
+  inherits door word                            # 16 bits; now and then one of them changes
+  inherits climbs whole within 0 to 1 changes 0.01%      # how often it changes when it is copied, if not like the others
+  remembers fear                                # a number that is set with `=` and kept from step to step
+  remembers awake flag                          # yes or no
+  remembers home direction                      # two numbers, home.x and home.y
+  remembers guest word                          # 16 bits
+  remembers coat angle                          # a number like any other; only `show` treats it as an angle
+  hunter = sigmoid(4 * teeth)                   # a formula: can be used everywhere in `cell` and `show`
+  nice(d) = sum(taste * food(d))                # a function
+
+  each step
+    ...
+  divides when energy > 1 and shell > 0.5
+  dies when energy = 0
+```
+
+**What a cell knows:** what lies on its own square (`grass`), what lies elsewhere (`grass(1, 0)`: one square to the right; `grass(2 * unit(speed))`: two ahead), what it has, inherits and remembers, its `speed` and `age`, how many `others` are on its square, sums over them (`sum(other.energy)`), and how much they have taken from it (`lost(energy)`).
+
+**Rows** are calculated as a whole: `taste * food` multiplies place by place, `sum(taste * food)` adds up. `0..3` is the row 0, 1, 2, 3, and `[0.1, 0.5, 2]` one that you write out: `-> scent at 0.1 * fit(skin, (0..3) / 4)` puts down something of each of four scents. `if 0..3 = kind then 1 else 0` is 1 at the place of my kind. A place that depends on something, `food[kind]`, is made a whole number that lies in the row.
+
+**Moving:** `speed = 0.3 * toward(grass)`: a direction, in squares a step. It is kept until something else is said.
+
+**Dividing:** everything a cell has is halved, the daughter remembers what her mother does, inherits her genes with small mistakes, and begins half a square away. What is to be different stands below, indented:
+
+```
+  divides when energy > 1
+    energy -> child.energy at 30% * energy      # she gets less
+    child.way = random()                        # she remembers something else
+    away = 2 * direction(way)                   # she begins somewhere else
+```
+
+A gene can be set in the same way, `child.teeth = 0.5 * teeth`, and is then copied without mistakes.
+
+**Dying:** what a cell still has is lost, unless arrows below say where it goes: `shell -> stone`.
+
+## What happens in a step
+
+1. All cells look at the world as it is, and live: what stands below `each step` is worked out, and all arrows happen together. Then `dies when` is asked, with the amounts that a cell has now.
+2. Those that go on living move by their `speed` and are one step older.
+3. `divides when` is asked, where they are now. New cells can't do anything before the next step.
+4. `time` goes on by one.
+5. Places change: what lies there fades, and what cells have given or taken is added; then the arrows in `place` happen, all together; then things spread.
+
+## Others
+
+Cells never see each other one by one, only sums over all others on a square. They can take from each other, too:
+
+```
+other.energy -> energy + 40% scraps   at 10% * bites * fit(teeth, other.skin) * other.energy
+other(ahead).energy -> energy         at 10% * bites * other.energy        # with ahead = 1.5 * unit(speed)
+crowd = sum(other.energy)
+```
+
+`other.x` is what each of the others has, inherits or remembers, `other.speed` and `other.age` too. How much is taken can depend on both sides as long as it can be added up: products and sums, angles (`fit(a, b)`: 1 if they are the same, 0 if opposite; `fit(a, b)^4` is choosier), rows (`sum(teeth * other.smell)`), and comparisons of few whole numbers (`if other.kind < kind then ...`). A maximum or an absolute value of something that depends on both can't, and no factor may be below 0. Nobody loses more than it has, and what one loses the others get.
+
+A number for each of the others can have a name, too: `bites = 10% * fit(teeth, other.skin)`, and then `other.energy -> energy at bites * other.energy`, or `sum(bites)`. `lost(energy)` says how much the others have taken from me. Nobody can give something to a single other cell, only put it down for all.
+
+## Decisions
+
+```
+    if energy < 0.3 and scent > 0.5
+      speed = 0.4 * toward(scent)
+    else if awake
+      food -> energy at 0.1 * food
+    else
+      speed = (0, 0)
+
+    every 10 steps
+      home = mix(home, (0, 0), 10%)
+
+    pull = if hungry then 1 else -1             # inside of a calculation
+```
+
+`and`, `or`, `not`, `<`, `<=`, `=` (or `==`), `!=`, `yes`, `no`. True counts as 1 where a number is wanted. Powers are written `x^2`.
+
+## A small net that decides
+
+```
+    think with 8 units
+      about grass(left), grass(right), slope(scent), energy, 1
+      says turn, push, tone[4]
+    speed = 0.5 * sigmoid(push) * direction(way)
+```
+
+`about`: anything the cell knows; numbers, rows, directions. `says`: names for what comes out; these are plain numbers without bounds, so squeeze them: `sigmoid(push)`, `tanh(turn)`, `softmax(tone)`. The weights are inherited without being mentioned. The units keep their values from step to step, so a net remembers. Give it a constant 1 as one of its senses. For directions let it say how strongly it wants to go somewhere: `speed = 0.3 * tanh(to_grass * toward(grass) + to_scent * toward(scent))`. Where numbers differ by powers of ten, their logarithm is easier to sense: `log(0.01 + scent)`.
+
+A net has 32 units at most, and all nets of a cell together 700 connections: units * (senses + units + outputs), for example 12 units with 40 senses and 4 outputs. If the cell needs what the net says later on, for example when it divides, let it remember it: `remembers ready`, and then `says ready`.
+
+## Soups: very many different things
+
+```
+place
+  has soup[word]  fades 0.1%, spreads 50%, worth ones(word)      # each word of 16 bits is a thing of its own; here a word is worth as much as it has bits
+cell
+  inherits door word
+  each step
+    soup[door] -> 1 soup[without(door, bit(3))] + energy   at 20% * soup[door]      # one bit is taken off, and its worth is mine
+    energy -> soup[door]                                   at 0.01
+```
+
+On a square there is room for 15 different words (or `holds 7`, `holds 31`). The word 0 is none. `soup[door]` is how much there is of one word; one word at a time. Only cells can make and use up words, places can't; what comes from outside needs an amount of its own.
+
+## Settings
+
+```
+world
+  room = 1.5                                    # for how many cells there is room, on a square on the average
+  mutation = 5% by 0.3                          # how often a gene changes when it is copied, and by how much
+  swap = 2%                                     # in so many daughters two places of a row trade places, in all genes that have one for each (taste[food], greed[food]) together
+```
+
+All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a world with nets), `mutation` as it stands here, and nothing trades places. Where there is no more room, luck decides who can have a daughter. A good world never gets that far.
+
+`knob upkeep = 0.01 from 0.002 to 0.1` gives a number a name and a range. A search can turn knobs, and so can you: `--set upkeep=0.02`.
+
+## What is worth looking at
+
+`show` has nothing to do with the laws of a world. It only says what one should see; which colours that gets isn't said. `cells by hunter` (now: blue is little, then green, yellow, red), `cells by skin, hunter` (an angle goes around all colours; a second thing makes cells paler), `cells by speed`. `places by grass, stone` is the ground below them, and `glow by heat` something that shines; both are bright where there is about 1 of it. Take a share of it if it is too bright: `places by grass / 4`. Without it, or with `cells by kin`, cells are coloured by kinship: relatives look alike.
+
+## Words
+
+<!-- words -->
+| Function | |
+| --- | --- |
+| `min(a, b, ...)` | the smallest; of a single row its smallest number |
+| `max(a, b, ...)` | the largest; of a single row its largest number |
+| `clamp(x, low, high)` | x, but not below low and not above high |
+| `mix(a, b, t)` | a if t is 0, b if t is 1, and in between; numbers or directions |
+| `abs(x)` | x without its sign |
+| `sqrt(x)` | the square root, 0 for x below 0 |
+| `exp(x)` | e to the power of x |
+| `log(x)` | the natural logarithm |
+| `sin(x)` | x in radians |
+| `cos(x)` | x in radians |
+| `tanh(x)` | from -1 to 1, for any x; of a direction: the same direction, never longer than 1 |
+| `sigmoid(x)` | from 0 to 1, for any x; 0.5 at 0 |
+| `floor(x)` | the next whole number below |
+| `round(x)` | the nearest whole number |
+| `mod(a, b)` | what is left when a is divided by b |
+| `sign(x)` | 1, -1 or 0 |
+| `sum(row)` | all numbers of a row together; sum(other.energy): of all other cells on the square |
+| `count(taste > 0)` | for how many of a row it is true |
+| `best(row)` | the place of the largest number in a row; best(row, 5): 5 if none is above 0 (without that, 0) |
+| `share(row)` | each number as a share of all together |
+| `softmax(row)` | shares that are 1 together, the larger the larger a number is |
+| `length(v)` | how long a direction is |
+| `limit(v, most)` | the same direction, but not longer than most |
+| `unit(v)` | the same direction with the length 1 (or none, if it has none) |
+| `dot(v, w)` | how far one goes along the other; dot(v, v) is the length squared |
+| `cross(v, w)` | above 0 if w lies to the one side of v, below if to the other |
+| `direction(angle)` | of length 1; angles go from 0 to 1 for a full turn |
+| `angle(v)` | the angle of a direction, from 0 to 1 |
+| `turned(v, angle)` | a direction, turned by an angle (0.25: a quarter) |
+| `slope(grass)` | the direction in which there is more of it, the longer the steeper; for anything that depends on places. slope(grass, 3) compares places 3 squares away |
+| `toward(grass)` | the same with the length 1 |
+| `smooth(grass)` | what lies at places, worked out from the four nearest squares instead of only one; slope and toward do that by themselves |
+| `random()` | a number from 0 to 1, each time another one; random(4): a row of 4 |
+| `chance(10%)` | true in so many cases |
+| `bell()` | a random number around 0, mostly between -1 and 1 (normally distributed) |
+| `jitter()` | a random direction, mostly shorter than 2 |
+| `fit(a, b)` | how well two angles fit: 1 if they are the same, 0 if they are opposite |
+| `whole(x)` | x as a word of bits, what is behind the point is cut off |
+| `ones(word)` | how many of its bits are set |
+| `lowest(word)` | the place of the lowest bit that is set (0 to 15; 32 if there is none) |
+| `highest(word)` | the place of the highest bit that is set (32 if there is none) |
+| `bit(k)` | the word in which only the bit at place k is set (0 to 15) |
+| `xor(word, word)` | the bits in which two words differ; xor(w, bit(k)) turns one over |
+| `without(word, bits)` | a word without these bits |
+| `lost(energy)` | how much of it others have taken from the cell in this step |
+| `besides(soup, words)` | how much there is of everything in a soup except these words |
+
+| Always there | |
+| --- | --- |
+| `speed` | how a cell moves: a direction, squares a step (at most 8); it is kept until something else is said |
+| `age` | how many steps a cell has lived |
+| `others` | how many other cells are on the same square |
+| `time` | how many steps the world has made |
+| `side` | how many squares the world has along each side |
+| `x` | in `place`: how far right of the middle of the world, in squares |
+| `y` | in `place`: how far below the middle, in squares |
+| `pi` | 3.14159 |
+| `mutation` | how often a gene changes when it is copied (0 in a run without mutations) |
+<!-- end of words -->

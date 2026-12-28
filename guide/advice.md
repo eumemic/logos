@@ -1,0 +1,40 @@
+# Advice for those who write worlds
+
+## Numbers to begin with
+
+- A source gives 0.005 to 0.03 a step and square. Living costs 0.005 to 0.03. So a square feeds one cell, more or less: at most `source * squares / upkeep` cells can live.
+- A cell takes 5% to 30% of what lies on its square. It divides at an energy of 1 to 3, and has less than that at the beginning.
+- Signals are worth nothing: `has scent worth 0`. `fades 10%, spreads 40%` reaches one or two squares, `fades 1%, spreads 80%` about five, `fades 0.5%, spreads 300%` about twelve.
+- Speeds of 0.1 to 1 square a step.
+- On 512 x 512 squares, 1,000 to 10,000 cells at the beginning.
+
+## Trying a world out
+
+    logos try NAME.logos NAME.start.json --side 256 --steps 20000
+
+It lets the world live and looks at it eight times. Below `step` and `cells` stands how much there was on the average of everything that the laws declare: of each amount on a square, of what cells have, inherit and remember, and in the last column how much cells differ in it. Look there first when something doesn't work (is there any grass?), and to see what evolution does: a gene that stays where it began, as far apart as at the beginning, doesn't matter to anybody.
+
+Then the world lives once more without anything that comes from outside. There all have to die out, or they live on something that they make out of nothing. In the end it says PASSED or FAILED, and why. The picture shows the eight moments, and below them four times a close look at where most cells are, 20 steps apart, so that one can see how things move.
+
+`--at 500,1000,1500` looks at other moments, `--seed 2` begins otherwise, `--set upkeep=0.02` turns a knob.
+
+## What others have learned
+
+- Worlds in which cells need each other die out at the beginning. More first cells help, or a little for those who are alone: `clamp(scent, 0.05, 1)`.
+- What begins rarely (a fire, a plague, a new kind) makes large patterns, what begins often makes an even mixture.
+- What grows out of itself (`-> grass at 0.01 * grass * (1 - grass)`) comes back slowly where it has been eaten, so cells have to move on; what falls evenly from the sky lets them stay.
+- If a kind wins everywhere, let it pay for what makes it strong, or let the rare have it better.
+- What pays if neighbours do something else makes an even mixture; what pays if they do the same makes countries with borders.
+- Groups only form where a lone cell can hardly live. Endless straight fronts break up where the land has barren patches.
+- Most worlds that fail die within the first 1,000 steps: the first cells eat everything bare at once. Fewer of them help, and food that can't be eaten to the last bit: `max(grass - 0.05, 0)`.
+- A landscape made of waves has to fit into every side that you want to use, or it gets a seam: `sin(2 * pi * x / 128)` fits into 128, 256, 512 and so on.
+- 20,000 steps are the beginning. Let a good world live for 100,000: does it still change?
+
+## What makes a world worth watching
+
+Something new keeps happening. One can tell things apart: different kinds, a skin and a core. The whole look of the world changes, more than once. Dull are an even carpet, a uniform swarm, chaos that looks like a fluid, and bodies that just stand there, however beautiful.
+
+- **Few and simple laws.** All that is complex should come about by itself.
+- **No law may know who is related to whom,** or what a body is.
+- **What drives change:** matter that is finite and goes in circles, living off others (biting, stealing, living on waste), something that lasts longer than those who made it, prices that make it impossible to be good at everything, crowding that lets the rare win.
+- If a world needs more energy, let more come from outside.

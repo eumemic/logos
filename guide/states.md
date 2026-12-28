@@ -1,0 +1,113 @@
+# States
+
+A state is everything that there is in a world at one moment. **The same laws, the same state and the same seed make the same world, on every device, bit by bit.** How a world begins is a state like any other: there is nothing else that a world would begin with.
+
+A state is a file in the format [safetensors](https://github.com/huggingface/safetensors): a short head, and then plain lists of numbers. There are readers and writers for it in many languages, so you can look into a state, change it or make one with whatever you like.
+
+Which lists there have to be follows from the laws. `logos check` tells:
+
+```
+$ logos check 3290.logos
+a state of this world has these lists:
+  place.snow     F32   side x side       at least 0
+  place.water    F32   side x side       at least 0
+  place.heat     F32   side x side       at least 0
+  cell.place     F32   cells x 2         from 0 to below side
+  cell.speed     F32   cells x 2         may be left out
+  cell.age       U32   cells             may be left out
+  cell.key       U32   cells             at least 1, may be left out
+  cell.kin       F16   cells             0 to 1, may be left out
+  cell.energy    F32   cells             at least 0
+  cell.pace      F16   cells             0 to 2
+  ...
+```
+
+`side` is how many squares the world has along each side, a power of 2 from 32 to 4096, and `cells` how many cells there are. Both follow from the lists themselves: a state with 256 x 256 squares is a world of that size.
+
+## The lists
+
+| List                                     | Numbers                                 |                                                                                                                           |
+| ---------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `place.NAME`                             | F32, side x side (x n)                  | what lies on each square: first all squares of the uppermost row. For a row like `food[4]` its n numbers lie side by side |
+| `place.SOUP.words`, `place.SOUP.amounts` | U16, side x side x 7, 15 or 31          | the words on each square, and how much there is of each, in 65,536ths. The used places come first                         |
+| `cell.place`                             | F32, cells x 2                          | where each cell is, in squares from the left and from the top                                                             |
+| `cell.speed`                             | F32, cells x 2                          | where it goes, in squares a step                                                                                          |
+| `cell.age`                               | U32, cells                              | how many steps it has lived                                                                                               |
+| `cell.key`                               | U32, cells                              | what its luck is drawn from, from 1 on                                                                                    |
+| `cell.kin`                               | F16, cells                              | an angle by which relatives look alike                                                                                    |
+| `cell.NAME` of what it `has`             | F32, cells (x n)                        |                                                                                                                           |
+| `cell.NAME` of what it `inherits`        | F16, cells (x n)                        | a `word` is U16, a `whole` number I16. An angle of 1 is the same as 0                                                     |
+| `cell.NAME` of what it `remembers`       | F32, cells (x n)                        | a `word` is U16, a `flag` BOOL, a `direction` F32 with x and y                                                            |
+| `cell.net.units`                         | F32, cells x units                      | what the units of a net have said last                                                                                    |
+| `cell.net.senses`, `.loops`              | F16, cells x units x senses, or x units | how strongly each unit hears each sense, and each unit                                                                    |
+| `cell.net.says`, `.bias`                 | F16, cells x outputs x units, or x 1    | how each output is made of the units, and what is added to it. A second net is called `net2`                              |
+
+In the head, `__metadata__` can say three things, as texts: `logos` (the version of this format: `"1"`), `time` (how many steps the world has made) and `seed` (what all chance is drawn from). Without `time` it is 0. Without `seed` any will do, and whoever lets the world live can choose one.
+
+`cell.speed`, `cell.age`, `cell.key`, `cell.kin` and `cell.net.units` may be left out: then cells stand still, are new, and keys and kin are drawn from the seed. Everything else has to be there.
+
+## What doesn't fit is refused
+
+A state is checked against the laws before a world begins. If a list is missing, if there is one that the laws don't know, if numbers have another kind or shape, lie outside of their bounds or are no numbers at all, or if there are more cells than room, the world isn't opened, and all that is wrong is told at once. Nothing is guessed, and nothing is left out silently.
+
+So you can go on from the same state with changed laws, as long as the lists stay the same: with other knobs, other arrows, other conditions. If the laws declare something new, the state needs a list for it first; it is up to you what stands in it.
+
+## Making a state
+
+For the usual case, cells at random places with genes by chance, there is a helper. A recipe says how many there are, and what they have:
+
+```json
+{
+  "side": 512,
+  "cells": 5000,
+  "seed": 1,
+  "place": { "snow": 2 },
+  "cell": { "energy": 0.6, "pace": { "from": 0, "to": 2 } }
+}
+```
+
+    logos start 3290.logos 3290.start.json first.safetensors
+
+An amount can be a number, a row, `{ "from": ..., "to": ... }` for anything in between by chance, or, if the recipe is a program (`.js`, with `export default`), a function that gets `random()`, for places `x`, `y` and `side`, for cells what has been said about this `cell` before. What isn't mentioned is 0; genes lie between -1 and 1, or within their bounds. `"rest": 300` lets the places alone for so many steps before the first cells come.
+
+The helper is only a helper. In Python, for example:
+
+```python
+import numpy as np
+from safetensors.numpy import load_file, save_file
+
+side, cells = 256, 1000
+luck = np.random.default_rng(1)
+state = {
+    "place.snow": np.full((side, side), 2, np.float32),
+    "place.water": np.zeros((side, side), np.float32),
+    "place.heat": np.zeros((side, side), np.float32),
+    "cell.place": (side * luck.random((cells, 2), np.float32)) % side,
+    "cell.energy": np.full(cells, 0.6, np.float32),
+    "cell.pace": luck.uniform(0, 2, cells).astype(np.float16),
+}
+for name in ["to_heat", "to_water", "to_snow"]:
+    state[f"cell.{name}"] = luck.uniform(-1, 1, cells).astype(np.float16)
+save_file(state, "first.safetensors", {"seed": "1"})
+
+later = load_file("later.safetensors")
+print(later["cell.pace"].mean())
+```
+
+And in a program:
+
+```js
+import { check, compile, mark, open, read, start, write } from "logos";
+
+const compiled = compile(laws, { side: 256 }),
+  state = start(compiled, { cells: 1000, place: { snow: 2 }, cell: { energy: 0.6 } });
+check(compiled, state); // throws Misfits with a `list` of all that is wrong
+
+const world = await open({ device, compiled, state });
+world.step(1000);
+const file = write(await world.state());
+```
+
+## Its mark
+
+Two states that are equal make the same file, byte by byte: cells are written in the order of their keys. `mark(state)`, or `logos state FILE`, gives 16 digits that depend on every bit of a state (but not on the seed). If two devices let the same world live and their marks agree, everything in it does.
