@@ -1,5 +1,5 @@
 // From the laws of a world to programs for the graphics card. Works in a page, in Node and wherever else JavaScript runs.
-import { Mistake } from "./parse.js";
+import { Mistake } from "./parse.ts";
 import { Mistakes, read } from "./laws.js";
 import { write } from "./wgsl.js";
 import type { Carried, Gene, Net, Water } from "./graph.ts";

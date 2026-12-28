@@ -3,6 +3,8 @@
 // A Num is a number that is only known while the world runs, or a row of them (`shape`: how many). `kind`: "f" a number, "i" a whole number of which one can use single bits, "b" true or false. `op` and `args` say how it comes about,
 // `data` what else belongs to it. The same calculation is always the same Num, so nothing is worked out twice, and two Nums can be compared with ===.
 
+import * as math from "./math.ts";
+
 /** "f": a number, "i": a whole number of which one can use single bits, "b": true or false. */
 export type NumKind = "f" | "i" | "b";
 /** Whatever can stand for a number. */
@@ -91,14 +93,14 @@ const FOLD: Record<string, (...x: any[]) => number | boolean> = {
   min: Math.min,
   max: Math.max,
   abs: Math.abs,
-  exp: Math.exp,
-  exp2: (a) => 2 ** a,
+  exp: math.exp,
+  exp2: math.exp2,
   sqrt: (a) => Math.sqrt(Math.max(a, 0)),
-  log: (a) => Math.log(Math.max(a, 1e-30)),
-  cos: Math.cos,
-  sin: Math.sin,
-  tanh: Math.tanh,
-  sigmoid: (a) => 1 / (1 + Math.exp(-a)),
+  log: (a) => math.log(Math.max(a, 1e-30)),
+  cos: math.cos,
+  sin: math.sin,
+  tanh: math.tanh,
+  sigmoid: math.sigmoid,
   "<": (a, b) => a < b,
   "<=": (a, b) => a <= b,
   ">": (a, b) => a > b,

@@ -1,5 +1,5 @@
 // The functions and values that every world may use. `like`: how one writes it, `says`: what it is; the guide and the messages take their words from here.
-import { bounds } from "./pairs.js";
+import { bounds } from "./pairs.ts";
 import {
   add,
   best,
@@ -7,7 +7,6 @@ import {
   clamp,
   div,
   dot,
-  each,
   length,
   min,
   max,
@@ -18,7 +17,6 @@ import {
   num,
   Num,
   ones,
-  shifted,
   softmax,
   sub,
   sum,
@@ -29,9 +27,35 @@ import {
   XY,
 } from "./graph.ts";
 
+/** What a function gets, besides its arguments. */
+export interface Call {
+  /** Says what is wrong with them. */
+  fail(text: string, hint?: string): never;
+  /** What something is, in words. */
+  kind(v: Num | XY): string;
+  /** A new number by chance, or a row of them. */
+  luck(shape: number): Num;
+}
+/** A function of the language. */
+export interface Word {
+  /** How many arguments it has, at least and at most. */
+  args: [number, number];
+  /** How one writes it, and what it is. */
+  like: string;
+  says: string;
+  /** Without it laws.ts knows what to do. */
+  f?: (v: any[], c: Call) => Num | XY;
+  /** It also takes directions. */
+  pairs?: boolean;
+  /** It is about things that lie at places, about soups, or about what others have taken. */
+  lies?: boolean;
+  soup?: boolean;
+  loses?: boolean;
+}
+
 export const TURN = 2 * Math.PI;
 /** What functions of other languages are called here, or what to write instead. */
-export const ELSEWHERE = {
+export const ELSEWHERE: Record<string, string> = {
   normalize: "unit",
   normalized: "unit",
   norm: "length",
@@ -72,13 +96,13 @@ export const ELSEWHERE = {
   neighbours: "`others` says how many other cells are on the square.",
 };
 /** e to the power of x, but never so large that the graphics card loses it. */
-const exp = (x) => calc("exp", bounds(x)[1] <= 60 ? x : min(x, 60)),
-  exp2 = (x) => calc("exp2", bounds(x)[1] <= 90 ? x : min(x, 90));
+const exp = (x: Num) => calc("exp", bounds(x)[1] <= 60 ? x : min(x, 60)),
+  exp2 = (x: Num) => calc("exp2", bounds(x)[1] <= 90 ? x : min(x, 90));
 /** x to the power of y. Small whole powers are multiplied out. */
-export function power(x, y) {
+export function power(x: Num, y: Num): Num {
   const n = y.constant ? Number(y.data) : null;
   if (n === 0) return num(1);
-  if (Number.isInteger(n) && Math.abs(n) <= 8) {
+  if (n !== null && Number.isInteger(n) && Math.abs(n) <= 8) {
     let out = x;
     for (let k = 1; k < Math.abs(n); k++) out = calc("*", out, x);
     return n < 0 ? calc("/", 1, out) : out;
@@ -86,12 +110,12 @@ export function power(x, y) {
   if (n === 0.5) return calc("sqrt", x);
   return x.constant && Number(x.data) === 2 ? exp2(y) : exp(calc("*", y, calc("log", x)));
 }
-const one = (op) => ({ args: [1, 1], f: ([x]) => calc(op, x) }),
-  angleOf = (v) => {
+const one = (op: string): Pick<Word, "args" | "f"> => ({ args: [1, 1], f: ([x]) => calc(op, x) }),
+  angleOf = (v: XY) => {
     const a = div(calc("atan2", v.y, v.x), TURN);
     return where(calc("<", a, 0), add(a, 1), a);
   };
-const many = (op, name) => ({
+const many = (op: typeof min, name: string): Pick<Word, "args" | "f" | "pairs"> => ({
   args: [1, 9],
   pairs: true,
   f: (v, c) => {
@@ -100,10 +124,10 @@ const many = (op, name) => ({
     return name === "max" ? most(v[0]) : mul(-1, most(mul(-1, v[0])));
   },
 });
-const isRow = (v, c, f) => (v instanceof Num && v.shape > 1 ? v : c.fail(`${f}() is for rows, and this is ${c.kind(v)}.`));
+const isRow = (v: Num | XY, c: Call, f: string): Num =>
+  v instanceof Num && v.shape > 1 ? v : c.fail(`${f}() is for rows, and this is ${c.kind(v)}.`);
 
-/** args: how many at least and at most. pairs: it also takes directions. f(values, c): c.fail(text, hint), c.kind(value), c.luck(n) a new random number, c.flow for things that lie at places. */
-export const functions = {
+export const functions: Record<string, Word> = {
   min: { ...many(min, "min"), like: "min(a, b, ...)", says: "the smallest; of a single row its smallest number" },
   max: { ...many(max, "max"), like: "max(a, b, ...)", says: "the largest; of a single row its largest number" },
   clamp: {
@@ -345,14 +369,13 @@ export const functions = {
     says: "how much there is of everything in a soup except these words",
   },
 };
-export { each, shifted };
 /** What is there without being declared. */
-export const values = {
+export const values: Record<string, string> = {
   speed: "how a cell moves: a direction, squares a step (at most 8); it is kept until something else is said",
   age: "how many steps a cell has lived",
   others: "how many other cells are on the same square",
   time: "how many steps the world has made",
-  side: "how many squares the world has along each side (half as many in the small version)",
+  side: "how many squares the world has along each side",
   x: "in `place`: how far right of the middle of the world, in squares",
   y: "in `place`: how far below the middle, in squares",
   pi: "3.14159",

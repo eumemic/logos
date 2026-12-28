@@ -2,13 +2,93 @@
 //
 // Blocks are made by indenting. A line that is indented further than the one before continues it, unless that one opens a block (cell, each step, if ...).
 
-/** What is wrong with a text: `line` and `from` (counted from 0), `to`: where the marked piece ends. */
+/** Where something stands: its line, and from which sign to which, all counted from 0. */
+export interface At {
+  line: number;
+  from: number;
+  to: number;
+}
+/** What is wrong with a text. */
 export class Mistake extends Error {
-  constructor(text, at, hint = "") {
+  at: At;
+  hint: string;
+  constructor(text: string, at: At, hint = "") {
     super(text);
     this.at = at;
     this.hint = hint;
   }
+}
+
+/** Something that has a value. */
+export type Expr = { at: At; inside?: boolean } & (
+  | { t: "number"; v: number; bits: boolean; share: boolean; text: string }
+  | { t: "truth"; v: boolean }
+  | { t: "nothing" }
+  | { t: "name"; name: string }
+  | { t: "pair"; x: Expr; y: Expr }
+  | { t: "minus" | "not"; a: Expr }
+  | { t: "calc" | "compare" | "logic"; op: string; a: Expr; b: Expr }
+  | { t: "power" | "range"; a: Expr; b: Expr }
+  | { t: "if"; c: Expr; yes: Expr; no: Expr }
+  | { t: "row"; items: Expr[] }
+  | { t: "index"; of: Expr; k: Expr }
+  | { t: "dot"; of: Expr; name: string; nameAt: At }
+  | { t: "call"; f: Expr; args: Expr[] }
+);
+/** What an arrow takes or makes: an amount, with how much of it in front, if that is said. */
+export interface SideText {
+  share: Expr | null;
+  what: Expr;
+  at: At;
+}
+/** A property that is said behind a name: fades 5%, within 0 to 8. */
+export interface Prop {
+  at: At;
+  v?: Expr;
+  to?: Expr;
+}
+export interface Declared {
+  name: string;
+  at: At;
+  /** What stands in square brackets. */
+  size: Expr[] | null;
+}
+export type Statement = { at: At } & (
+  | { t: "knob"; name: string; nameAt: At; value: Expr; low: Expr; high: Expr }
+  | { t: "world" | "place" | "cell" | "show"; block: Statement[] }
+  | { t: "setting"; name: string; value: Expr; by: Expr | null }
+  | { t: "cells" | "places" | "glow"; by: Expr[] }
+  | { t: "has" | "inherits" | "remembers"; names: Declared[]; props: Record<string, Prop> }
+  | { t: "each step"; block: Statement[] }
+  | { t: "divides" | "dies"; when: Expr; block: Statement[] }
+  | { t: "if" | "else"; c: Expr | null; block: Statement[] }
+  | { t: "every"; n: Expr; block: Statement[] }
+  | { t: "arrow"; label: { name: string; at: At } | null; from: SideText[]; to: SideText[]; much: Expr | null }
+  | { t: "set"; name: string; nameAt: At; params: { name: string; at: At }[] | null; value: Expr }
+  | { t: "set other"; target: Expr; value: Expr }
+  | {
+      t: "think";
+      units: Expr;
+      size: Expr | null;
+      about: Expr[];
+      gate: Expr | null;
+      says: { name: string; at: At; many: Expr | null }[];
+    }
+);
+/** The statement of this sort. */
+export type Of<T extends Statement["t"], S = Statement> = S extends { t: infer U } ? (T extends U ? S : never) : never;
+
+interface Token {
+  kind: "number" | "name" | "sign" | "end" | "broken";
+  text: string;
+  value?: number;
+  bits?: boolean;
+  at: At;
+}
+interface Line {
+  indent: number;
+  tokens: Token[];
+  block: Line[];
 }
 
 const KEYWORDS = new Set([
@@ -31,7 +111,7 @@ const KEYWORDS = new Set([
   "knob",
 ]);
 /** Habits from other languages, and what to write here. */
-const FOREIGN = {
+const FOREIGN: Record<string, string> = {
   "**": "Write ^ for powers: x^2.",
   "&&": "Write `and`.",
   "||": "Write `or`.",
@@ -48,13 +128,13 @@ const FOREIGN = {
 const TOKEN =
   /(\s+)|(#.*)|(0x[0-9a-fA-F_]+|0b[01_]+)|(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?%?|\.\d+(?:[eE][+-]?\d+)?%?)|([A-Za-z_]\w*)|(->|\.\.|<<|>>|<=|>=|==|!=|\*\*|&&|\|\||\+=|-=|\*=|\/=|=>|[-+*\/^&|~()[\],.:=<>;{}?!])|(.)/y;
 
-/** Cuts one line into tokens: { kind: "number", "name", "sign" or "end", text, value, at }. */
-function tokens(text, line) {
-  const out = [];
+/** Cuts one line into tokens. */
+function tokens(text: string, line: number): Token[] {
+  const out: Token[] = [];
   TOKEN.lastIndex = 0;
   while (TOKEN.lastIndex < text.length) {
     const from = TOKEN.lastIndex,
-      m = TOKEN.exec(text),
+      m = TOKEN.exec(text)!,
       at = { line, from, to: TOKEN.lastIndex };
     if (m[1] || m[2]) continue;
     if (m[7])
@@ -109,42 +189,34 @@ const OPEN_END = new Set([
   ">>",
 ]);
 /** The one of these words that is nearly the same, if there is one. */
-export function nearest(word, words) {
-  const far = (a, b) => {
+export function nearest(word: string, words: string[]): string | null {
+  const far = (a: string, b: string) => {
     let row = Array.from({ length: b.length + 1 }, (_, j) => j);
     for (let i = 1; i <= a.length; i++) {
       const next = [i];
-      for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] !== b[j - 1]));
+      for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + Number(a[i - 1] !== b[j - 1]));
       row = next;
     }
     return row[b.length];
   };
-  const all = words.map((w) => [far(word.toLowerCase(), w.toLowerCase()), w]).sort((a, b) => a[0] - b[0])[0];
+  const all = words.map((w): [number, string] => [far(word.toLowerCase(), w.toLowerCase()), w]).sort((a, b) => a[0] - b[0])[0];
   return all && all[0] <= Math.max(1, Math.floor(word.length / 3)) && all[0] < word.length ? all[1] : null;
 }
 /** Does this line begin a block? */
-function opens(t) {
+function opens(t: Token[]): boolean {
   const words = t.map((x) => x.text),
     [a, b] = words;
   if (["world", "place", "cell", "show"].includes(a)) return words.length === 1 || words[1] === ":";
-  return (
-    (a === "each" && b === "step") ||
-    a === "every" ||
-    a === "if" ||
-    a === "else" ||
-    a === "divides" ||
-    a === "dies" ||
-    (a === "when" && false)
-  );
+  return (a === "each" && b === "step") || a === "every" || a === "if" || a === "else" || a === "divides" || a === "dies";
 }
 /** Puts lines together that belong together, and sorts them into blocks: [{ indent, tokens, block: [...] }]. */
-function lines(text, mistakes) {
-  const out = [];
+function lines(text: string, mistakes: Mistake[]): Line[] {
+  const out: Line[] = [];
   let open = 0,
     tabs = false;
   text.split("\n").forEach((raw, line) => {
-    const lead = raw.match(/^[ \t]*/)[0];
-    let t;
+    const lead = raw.match(/^[ \t]*/)![0];
+    let t: Token[];
     if (lead.includes("\t") && raw.trim() && !tabs)
       mistakes.push(new Mistake("Indent with spaces, not with tabs.", { line, from: 0, to: lead.length }));
     if (lead.includes("\t") && raw.trim()) tabs = true;
@@ -161,7 +233,7 @@ function lines(text, mistakes) {
       hangs =
         last &&
         ((open > 0 && (indent > last.indent || ")]".includes(t[0].text || "?"))) ||
-          (OPEN_END.has(last.tokens.at(-1).text) && last.tokens.length > 1 && indent > last.indent) ||
+          (OPEN_END.has(last.tokens.at(-1)!.text) && last.tokens.length > 1 && indent > last.indent) ||
           (indent > last.indent && !opens(last.tokens)));
     if (hangs) last.tokens.push(...t);
     else out.push({ indent, tokens: t, block: [] });
@@ -169,11 +241,11 @@ function lines(text, mistakes) {
     for (const x of t) if (x.kind === "sign") open += "([".includes(x.text) ? 1 : ")]".includes(x.text) ? -1 : 0;
     if (open < 0) open = 0;
   });
-  const root = { indent: -1, block: [] },
+  const root: Line = { indent: -1, tokens: [], block: [] },
     path = [root];
   for (const l of out) {
-    while (path.at(-1).indent >= l.indent) path.pop();
-    const parent = path.at(-1),
+    while (path.at(-1)!.indent >= l.indent) path.pop();
+    const parent = path.at(-1)!,
       first = parent.block[0];
     if (first && first.indent !== l.indent)
       mistakes.push(
@@ -187,11 +259,13 @@ function lines(text, mistakes) {
 
 /** Reads the tokens of one line, one after the other. */
 class Reader {
-  constructor(line) {
+  t: Token[];
+  k: number;
+  end: Token;
+  constructor(line: Line) {
     this.t = line.tokens;
     this.k = 0;
-    this.line = line;
-    const last = this.t.at(-1).at;
+    const last = this.t.at(-1)!.at;
     this.end = { kind: "end", text: "", at: { line: last.line, from: last.to, to: last.to + 1 } };
     if (this.t.some((x) => x.kind === "broken")) throw new Skip();
   }
@@ -204,14 +278,14 @@ class Reader {
   get over() {
     return this.k >= this.t.length;
   }
-  is(...texts) {
+  is(...texts: string[]): boolean {
     return this.now.kind !== "number" && this.now.kind !== "end" && texts.includes(this.now.text);
   }
-  take(...texts) {
+  take(...texts: string[]): Token | null {
     if (!this.is(...texts)) return null;
     return this.t[this.k++];
   }
-  want(text, why = "") {
+  want(text: string, why = ""): Token {
     return (
       this.take(text) ??
       this.fail(
@@ -220,7 +294,7 @@ class Reader {
       )
     );
   }
-  name(what) {
+  name(what: string): Token {
     if (this.now.kind !== "name" || KEYWORDS.has(this.now.text))
       this.fail(
         `Here I expected ${what}${this.over ? ", but the line ends" : `, not ${this.now.text}`}.`,
@@ -228,10 +302,10 @@ class Reader {
       );
     return this.t[this.k++];
   }
-  fail(text, hint = "", at = this.now.at) {
+  fail(text: string, hint = "", at = this.now.at): never {
     throw new Mistake(text, at, hint);
   }
-  done(what = "") {
+  done(what = ""): void {
     this.take(":");
     if (this.over) return;
     if (this.k > 0 && this.now.at.line > this.t[this.k - 1].at.line)
@@ -243,16 +317,17 @@ class Reader {
   }
 }
 class Skip extends Error {} // the line is broken, and that has been said already
-const span = (a, b) => (a.line === b.line ? { line: a.line, from: a.from, to: b.to } : { ...a, to: Math.max(a.to, a.from + 1) });
+const span = (a: At, b: At): At =>
+  a.line === b.line ? { line: a.line, from: a.from, to: b.to } : { ...a, to: Math.max(a.to, a.from + 1) };
 
-// --- expressions. Each node: { t: what it is, at: where it stands, ... }
+// --- expressions
 const LEVELS = [["or"], ["and"]],
   COMPARE = ["<", "<=", ">", ">=", "=", "==", "!="],
   BINARY = [["|"], ["&"], ["<<", ">>"], ["+", "-"], ["*", "/"]];
 /** Any expression. With `term` one without + and - at the top, as on the right side of an arrow, where + separates what comes out. */
-function expression(r, term = false) {
+function expression(r: Reader, term = false): Expr {
   if (r.is("if")) {
-    const a = r.take("if"),
+    const a = r.take("if")!,
       c = expression(r);
     r.want("then", "An if inside of a calculation needs all three: if a then b else c.");
     const yes = expression(r);
@@ -262,10 +337,10 @@ function expression(r, term = false) {
   }
   return term ? binary(r, 4) : logic(r, 0);
 }
-function logic(r, k) {
+function logic(r: Reader, k: number): Expr {
   if (k === LEVELS.length) {
     if (r.is("not")) {
-      const n = r.take("not"),
+      const n = r.take("not")!,
         a = logic(r, k);
       return { t: "not", a, at: span(n.at, a.at) };
     }
@@ -273,57 +348,57 @@ function logic(r, k) {
   }
   let a = logic(r, k + 1);
   while (r.is(...LEVELS[k])) {
-    const op = r.take(...LEVELS[k]).text,
+    const op = r.take(...LEVELS[k])!.text,
       b = r.is("if") ? expression(r) : logic(r, k + 1);
     a = { t: "logic", op, a, b, at: span(a.at, b.at) };
   }
   return a;
 }
-function comparison(r) {
+function comparison(r: Reader): Expr {
   let a = range(r),
-    all = null;
+    all: Expr | null = null;
   while (r.is(...COMPARE)) {
-    const op = r.take(...COMPARE).text,
+    const op = r.take(...COMPARE)!.text,
       b = range(r),
-      one = { t: "compare", op: op === "=" ? "==" : op, a, b, at: span(a.at, b.at) };
+      one: Expr = { t: "compare", op: op === "=" ? "==" : op, a, b, at: span(a.at, b.at) };
     all = all ? { t: "logic", op: "and", a: all, b: one, at: span(all.at, b.at) } : one;
     a = b;
   }
   return all ?? a; // 0 < x < 1 is fine, too
 }
-function range(r) {
+function range(r: Reader): Expr {
   const a = binary(r, 0);
   if (!r.is("..")) return a;
   r.take("..");
   const b = binary(r, 0);
   return { t: "range", a, b, at: span(a.at, b.at) };
 }
-function binary(r, k) {
+function binary(r: Reader, k: number): Expr {
   if (k === BINARY.length) return signed(r);
   let a = binary(r, k + 1);
   while (r.is(...BINARY[k])) {
-    const op = r.take(...BINARY[k]).text,
+    const op = r.take(...BINARY[k])!.text,
       b = r.is("if") ? expression(r) : binary(r, k + 1);
     a = { t: "calc", op, a, b, at: span(a.at, b.at) };
   }
   return a;
 }
-function signed(r) {
+function signed(r: Reader): Expr {
   if (r.is("-", "+")) {
-    const s = r.take("-", "+"),
+    const s = r.take("-", "+")!,
       a = signed(r);
     return s.text === "+" ? a : { t: "minus", a, at: span(s.at, a.at) };
   }
   return power(r);
 }
-function power(r) {
+function power(r: Reader): Expr {
   const a = after(r);
   if (!r.is("^")) return a;
   r.take("^");
   const b = signed(r);
   return { t: "power", a, b, at: span(a.at, b.at) };
 }
-function after(r) {
+function after(r: Reader): Expr {
   let a = primary(r);
   for (;;) {
     if (r.is("(") && a.t === "index" && r.now.at.from === r.t[r.k - 1].at.to) {
@@ -346,9 +421,9 @@ function after(r) {
   }
 }
 /** What stands between two brackets, separated by commas. */
-function list(r, open, close) {
+function list(r: Reader, open: string, close: string): [Expr[], At] {
   r.want(open);
-  const out = [];
+  const out: Expr[] = [];
   while (!r.is(close)) {
     out.push(expression(r));
     if (!r.take(",")) break;
@@ -356,11 +431,11 @@ function list(r, open, close) {
   const end = r.want(close, "Brackets have to be closed.").at;
   return [out, end];
 }
-function primary(r) {
+function primary(r: Reader): Expr {
   const x = r.now;
   if (x.kind === "number") {
     r.k++;
-    return { t: "number", v: x.value, bits: !!x.bits, share: x.text.endsWith("%"), text: x.text, at: x.at };
+    return { t: "number", v: x.value!, bits: !!x.bits, share: x.text.endsWith("%"), text: x.text, at: x.at };
   }
   if (r.take("yes", "true")) return { t: "truth", v: true, at: x.at };
   if (r.take("no", "false")) return { t: "truth", v: false, at: x.at };
@@ -389,19 +464,21 @@ function primary(r) {
     r.k++;
     return { t: "name", name: x.text, at: x.at };
   }
-  r.fail(
+  return r.fail(
     r.over ? "The line ends too early: here should be a value." : `Here should be a value, not ${x.text}.`,
-    { "->": "An arrow is a statement of its own: food -> energy at 0.1 * food", at: "`at` says how much an arrow moves." }[
-      x.text
-    ] ?? "",
+    x.text === "->"
+      ? "An arrow is a statement of its own: food -> energy at 0.1 * food"
+      : x.text === "at"
+        ? "`at` says how much an arrow moves."
+        : "",
   );
 }
 
 // --- statements
-const formula = (r, body) => {
+const formula = (r: Reader, body: string): Of<"set"> => {
   // name = ...   or   name(a, b) = ...
   const n = r.name("a name"),
-    params = [];
+    params: Token[] = [];
   if (r.is("(")) {
     r.take("(");
     while (!r.is(")")) {
@@ -423,9 +500,8 @@ const formula = (r, body) => {
     at: span(n.at, value.at),
   };
 };
-/** What an arrow takes or makes: an amount, with how much of it in front, if that is said. */
-function side(r, whole) {
-  const out = [];
+function side(r: Reader, whole: boolean): SideText[] {
+  const out: SideText[] = [];
   do {
     const from = r.now.at,
       a = expression(r, true);
@@ -449,12 +525,12 @@ function side(r, whole) {
   } while (r.take("+"));
   return out;
 }
-function arrow(r, label) {
+function arrow(r: Reader, label: { name: string; at: At } | null): Of<"arrow"> {
   const start = r.now.at,
     from = r.is("->") ? [] : side(r, false);
   r.want("->");
   const to = side(r, true);
-  let much = null;
+  let much: Expr | null = null;
   if (r.take("at")) much = expression(r);
   if (much?.t === "number" && much.share)
     r.fail(
@@ -462,17 +538,17 @@ function arrow(r, label) {
       `${much.text} * grass is a share of what lies there, and ${much.v} without the % a fixed amount.`,
       much.at,
     );
-  const at = span(start, (much ?? to.at(-1)).at);
+  const at = span(start, (much ?? to.at(-1)!).at);
   r.done("How much an arrow moves stands behind `at`, at the end: food -> energy + 40% waste at 0.1 * food");
   return { t: "arrow", label, from, to, much, at };
 }
 /** Names with what is said about them: has food[4] fades 1%, spreads 5% */
-function declaration(r, verb, properties) {
+function declaration(r: Reader, verb: "has" | "inherits" | "remembers", properties: Record<string, Property>): Of<"has"> {
   const start = r.k++,
-    names = [];
+    names: Declared[] = [];
   do {
     const n = r.name("the name of what it " + verb),
-      d = { name: n.text, at: n.at, size: null };
+      d: Declared = { name: n.text, at: n.at, size: null };
     if (r.is("[")) {
       const [items, end] = list(r, "[", "]");
       if (!items.length) r.fail("How many? For example food[4], or taste[food]: one for each food.", "", span(n.at, end));
@@ -481,7 +557,7 @@ function declaration(r, verb, properties) {
     }
     names.push(d);
   } while (r.take(","));
-  const props = {};
+  const props: Record<string, Prop> = {};
   while (!r.over) {
     const w = r.now;
     if (w.kind !== "name" || !(w.text in properties)) {
@@ -491,8 +567,8 @@ function declaration(r, verb, properties) {
         `I don't understand \`${w.text}\` here.${near ? ` Did you mean \`${near}\`?` : ""}`,
         !near && properties === MEMORY && w.text in GENE
           ? `What a cell remembers can be any number, so it needs no bounds.`
-          : `Behind a name there can be: ${Object.entries(properties)
-              .map(([k, v]) => v.like ?? k)
+          : `Behind a name there can be: ${Object.values(properties)
+              .map((v) => v.like)
               .join(", ")}.`,
       );
     }
@@ -503,25 +579,35 @@ function declaration(r, verb, properties) {
   }
   return { t: verb, names, props, at: r.t[start].at };
 }
-const one = (r) => {
+/** What can be said behind a name: how it is read, and an example. */
+interface Property {
+  read?: (r: Reader) => { v: Expr; to?: Expr };
+  like: string;
+}
+const one = (r: Reader) => {
     const v = expression(r);
     return { v };
   },
-  span2 = (r) => {
+  span2 = (r: Reader) => {
     const v = expression(r);
     r.want("to", "From where to where: from -1 to 1.");
     return { v, to: expression(r) };
   };
-const AMOUNT = {
+const AMOUNT: Record<string, Property> = {
   fades: { read: one, like: "fades 5%" },
   spreads: { read: one, like: "spreads 10%" },
   worth: { read: one, like: "worth 2" },
   kept: { like: "kept" },
   holds: { read: one, like: "holds 15" },
 };
-const OWN = { worth: AMOUNT.worth, kept: AMOUNT.kept },
-  MEMORY = { word: { like: "word" }, angle: { like: "angle" }, flag: { like: "flag" }, direction: { like: "direction" } };
-const GENE = {
+const OWN: Record<string, Property> = { worth: AMOUNT.worth, kept: AMOUNT.kept },
+  MEMORY: Record<string, Property> = {
+    word: { like: "word" },
+    angle: { like: "angle" },
+    flag: { like: "flag" },
+    direction: { like: "direction" },
+  };
+const GENE: Record<string, Property> = {
   angle: { like: "angle" },
   word: { like: "word" },
   whole: { like: "whole" },
@@ -530,7 +616,7 @@ const GENE = {
   changes: { read: one, like: "changes 0.1%" },
 };
 /** What there is at the beginning isn't the laws' business. */
-const BEGINNING = {
+const BEGINNING: Record<string, string> = {
   starts:
     "How much of something there is at the beginning, and what the first cells are like, stands in the state from which a world goes on, not in its laws.",
   from: "Between which numbers a gene lies in the first cells stands in the state from which a world goes on, not in its laws. Which bounds it can never leave is said with `within 0 to 8`.",
@@ -547,16 +633,17 @@ const HELP = {
   step: "Here a line is a calculation (x = ...), an arrow (food -> energy at 0.1 * food), `if ...`, `every 2 steps`, or `think with 8 units ...`",
 };
 /** One line of a block, with what is indented below it. */
-function statement(line, where, mistakes) {
+type Where = keyof typeof HELP;
+function statement(line: Line, where: Where, mistakes: Mistake[]): Statement {
   const r = new Reader(line),
     [a, b] = [r.now.text, r.next.text],
-    inside = (kind) => block(line, kind, mistakes),
+    inside = (kind: Where) => block(line.block, kind, mistakes),
     first = r.now.at,
     deep = where === "step" || where === "law",
     place = where === "place" || where === "law",
     within = deep || place || where === "cell",
     body = place ? "law" : "step";
-  const alone = (s) => {
+  const alone = (s: Statement): Statement => {
     if (line.block.length && !mistakes.some((m) => m.at.line === line.tokens[0].at.line))
       mistakes.push(new Mistake("Nothing can be indented below this line.", line.block[0].tokens[0].at));
     return s;
@@ -572,7 +659,7 @@ function statement(line, where, mistakes) {
       r.done();
       return alone({ t: "knob", name: n.text, nameAt: n.at, value: v, low, high, at: span(first, high.at) });
     }
-    if (["world", "place", "cell", "show"].includes(a) && (r.t.length === 1 || b === ":")) {
+    if ((a === "world" || a === "place" || a === "cell" || a === "show") && (r.t.length === 1 || b === ":")) {
       if (!line.block.length) mistakes.push(new Mistake(`There is nothing in this part.`, first, HELP[a]));
       return { t: a, block: inside(a), at: first };
     }
@@ -581,17 +668,16 @@ function statement(line, where, mistakes) {
     const n = r.name("a setting");
     r.want("=", HELP.world);
     const value = expression(r);
-    let by = null;
-    if (r.take("by")) by = expression(r);
+    const by = r.take("by") ? expression(r) : null;
     r.done(HELP.world);
     return alone({ t: "setting", name: n.text, value, by, at: n.at });
   }
   if (where === "show") {
-    if (!["cells", "places", "glow"].includes(a)) r.fail("I don't understand this line.", HELP.show);
+    if (a !== "cells" && a !== "places" && a !== "glow") return r.fail("I don't understand this line.", HELP.show);
     r.k++;
     if (r.now.text !== "by") r.want("by", HELP.show);
     r.k++;
-    const by = [];
+    const by: Expr[] = [];
     do by.push(expression(r));
     while (r.take(","));
     r.done(HELP.show);
@@ -618,7 +704,7 @@ function statement(line, where, mistakes) {
     }
   }
   if ((within && a === "if") || ((deep || place) && a === "else")) {
-    let c = null;
+    let c: Expr | null = null;
     if (a === "else") {
       r.k++;
       if (r.is("if")) {
@@ -637,7 +723,7 @@ function statement(line, where, mistakes) {
     r.done();
     if (where === "cell") r.fail("What a cell does stands below `each step`.", "", first);
     if (!line.block.length) r.fail(`What is to happen? It stands in the lines below, indented.`, "", first);
-    return { t: a, c, block: inside(body), at: first };
+    return { t: a as "if" | "else", c, block: inside(body), at: first };
   }
   if ((deep || place) && a === "every") {
     r.k++;
@@ -658,7 +744,7 @@ function statement(line, where, mistakes) {
       a === "for" || a === "while" ? "Calculate with whole rows at once: sum(taste * food)." : HELP[where],
     );
   if (where !== "top" && r.t.some((x) => x.text === "->" && x.kind === "sign")) {
-    let label = null;
+    let label: { name: string; at: At } | null = null;
     if (r.now.kind === "name" && b === ":") {
       label = { name: a, at: first };
       r.k += 2;
@@ -674,21 +760,21 @@ function statement(line, where, mistakes) {
   }
   if (r.now.kind === "name" && (b === "=" || b === "(") && !KEYWORDS.has(a)) return alone(formula(r, HELP[where]));
   if (["colour", "color"].includes(a)) r.fail("Which colours there are is not the world's business.", HELP.show);
-  r.fail(
+  return r.fail(
     where === "top" && ["has", "inherits", "remembers", "each", "divides", "dies"].includes(a)
       ? `\`${a}\` belongs into the part \`cell\`, indented.`
       : "I don't understand this line.",
     HELP[where],
-    span(first, r.t.at(-1).at),
+    span(first, r.t.at(-1)!.at),
   );
 }
 /** think with 8 units about a, b, c says turn, push, tone[4] */
-function think(r) {
+function think(r: Reader): Of<"think"> {
   const first = r.now.at,
     like = "think with 8 units about grass, slope(grass), energy says turn, push";
   r.k++;
   r.want("with", like);
-  let size = null,
+  let size: Expr | null = null,
     n = expression(r);
   if (r.now.text === "of") {
     r.k++;
@@ -700,8 +786,8 @@ function think(r) {
   r.take(",");
   if (r.now.text !== "about") r.want("about", like);
   r.k++;
-  const about = [];
-  let gate = null;
+  const about: Expr[] = [];
+  let gate: Expr | null = null;
   do about.push(expression(r));
   while (r.take(",") && !["says", "through"].includes(r.now.text));
   if (r.now.text === "through") {
@@ -710,21 +796,17 @@ function think(r) {
   }
   if (r.now.text !== "says") r.want("says", "At the end stands what comes out: says turn, push");
   r.k++;
-  const says = [];
+  const says: Of<"think">["says"] = [];
   do {
     const n = r.name("the name of what comes out");
-    let many = null;
-    if (r.is("[")) {
-      const [items] = list(r, "[", "]");
-      many = items[0];
-    }
+    const many = r.is("[") ? list(r, "[", "]")[0][0] : null;
     says.push({ name: n.text, at: n.at, many });
   } while (r.take(","));
   r.done(like);
   return { t: "think", units: n, size, about, gate, says, at: first };
 }
-function block(line, kind, mistakes) {
-  return (line.block ?? line).flatMap((l) => {
+function block(all: Line[], kind: Where, mistakes: Mistake[]): Statement[] {
+  return all.flatMap((l) => {
     try {
       return [statement(l, kind, mistakes)];
     } catch (e) {
@@ -736,12 +818,12 @@ function block(line, kind, mistakes) {
   });
 }
 
-/** The tree of a text: { statements, mistakes, remarks: the first lines that begin with # }. */
-export function parse(text) {
+/** The tree of a text. remarks: the first lines that begin with #. */
+export function parse(text: string): { statements: Statement[]; mistakes: Mistake[]; remarks: string[] } {
   text = text.replaceAll("\r\n", "\n");
-  const mistakes = [],
-    statements = block({ block: lines(text, mistakes) }, "top", mistakes),
-    remarks = [];
+  const mistakes: Mistake[] = [],
+    statements = block(lines(text, mistakes), "top", mistakes),
+    remarks: string[] = [];
   for (const l of text.split("\n")) {
     if (!l.startsWith("#")) {
       if (l.trim()) break;
@@ -753,7 +835,7 @@ export function parse(text) {
   return { statements, mistakes, remarks };
 }
 /** All mistakes as text, each with the line in which it is. */
-export function told(mistakes, text, file = "") {
+export function told(mistakes: Mistake[], text: string, file = ""): string {
   const lines = text.split("\n");
   return [...mistakes]
     .sort((a, b) => a.at.line - b.at.line || a.at.from - b.at.from)

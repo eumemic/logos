@@ -2,7 +2,7 @@
 //
 // Here a state is { side, cells: how many, time, seed, lists: { name: { kind, shape, data } } }. Which lists there are follows from the laws (`form`, from compile). `data` is a typed array, one number after the other, the last place in `shape` first.
 // Numbers of 16 bits (F16) are Float32Arrays here, and rounded when they are written.
-import { nearest } from "./parse.js";
+import { nearest } from "./parse.ts";
 import type { Carried, Gene, Net, Soup, Water } from "./graph.ts";
 import type { Compiled, NetPlaces } from "./compile.ts";
 

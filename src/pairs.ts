@@ -1,15 +1,27 @@
 // What cells on the same square do to each other. A cell never sees another one, only sums over all of them. So an amount that depends on both ("a quarter of their energy, if my teeth fit their skin") has to be taken apart into products of
 // something that only I know and something that only they know: these can be added up over all cells of a square, and nobody has to look at anybody.
 import { calc, node, num, sub, where } from "./graph.ts";
+import type { Num } from "./graph.ts";
+import * as math from "./math.ts";
+
+/** The lowest and the highest that something can be. */
+export type Bounds = [number, number];
+/** Something of mine times something of theirs. */
+export type Pair = [mine: Num, theirs: Num];
 
 /** Between which numbers this surely lies: [lowest, highest]. */
-export function bounds(n, seen = new Map()) {
-  if (seen.has(n)) return seen.get(n);
-  const all = [-Infinity, Infinity],
-    some = [0, Infinity],
-    g = (k) => bounds(n.args[k], seen),
-    mult = (a, b) => (a === 0 || b === 0 ? 0 : a * b);
-  const of = () => {
+export function bounds(n: Num, seen = new Map<Num, Bounds>()): Bounds {
+  const old = seen.get(n);
+  if (old) return old;
+  const all: Bounds = [-Infinity, Infinity],
+    some: Bounds = [0, Infinity],
+    g = (k: number) => bounds(n.args[k], seen),
+    each = (k: number, f: (v: number) => number): Bounds => {
+      const [a, b] = g(k);
+      return [f(a), f(b)];
+    },
+    mult = (a: number, b: number) => (a === 0 || b === 0 ? 0 : a * b);
+  const of = (): Bounds => {
     switch (n.op) {
       case "const":
         return [Number(n.data), Number(n.data)];
@@ -60,22 +72,22 @@ export function bounds(n, seen = new Map()) {
         return a >= 0 ? [a, b] : b <= 0 ? [-b, -a] : [0, Math.max(-a, b)];
       }
       case "exp":
-        return g(0).map(Math.exp);
+        return each(0, math.exp);
       case "exp2":
-        return g(0).map((v) => 2 ** v);
+        return each(0, math.exp2);
       case "sigmoid":
-        return g(0).map((v) => 1 / (1 + Math.exp(-v)));
+        return each(0, math.sigmoid);
       case "tanh":
-        return g(0).map(Math.tanh);
+        return each(0, math.tanh);
       case "sqrt":
-        return g(0).map((v) => Math.sqrt(Math.max(v, 0)));
+        return each(0, (v) => Math.sqrt(Math.max(v, 0)));
       case "log":
-        return g(0).map((v) => Math.log(Math.max(v, 1e-30)));
+        return each(0, (v) => math.log(Math.max(v, 1e-30)));
       case "cos":
       case "sin":
         return [-1, 1];
       case "floor":
-        return g(0).map(Math.floor);
+        return each(0, Math.floor);
       case "real":
       case "whole":
       case "theirs":
@@ -118,7 +130,7 @@ export function bounds(n, seen = new Map()) {
       case "tick":
         return some;
       case "total":
-        return n.args.length > 2 ? all : all;
+        return all;
       default:
         return n.kind === "b" ? [0, 1] : n.kind === "i" ? some : all;
     }
@@ -127,24 +139,27 @@ export function bounds(n, seen = new Map()) {
   seen.set(n, b);
   return b;
 }
-/** The most that this can be, however much lies at places: Infinity if nothing limits it. It is tried out with everything between nothing and very much, in pieces, and in each piece the bounds are certain. */
-export function highest(n) {
+/** So many things that lie at places can be tried out together: more would take too long. */
+export const TRIED = 6;
+/** The most that this can be, however much lies at places: Infinity if nothing limits it, null if it depends on too many things to find out. It is tried out with everything between nothing and very much, in pieces, and in each piece the bounds are certain. */
+export function highest(n: Num): number | null {
   const plain = bounds(n)[1];
   if (plain < 1e29) return plain;
-  const free = new Set();
+  const free = new Set<Num>();
   rebuilt(n, (x) => {
     if (["here", "square", "look", "much", "strange", "tick"].includes(x.op)) free.add(x);
     return null;
   });
+  if (free.size > TRIED) return null;
   const vars = [...free],
     many = Math.max(Math.floor(4000 ** (1 / Math.max(vars.length, 1))), 6),
     LOW = 1e-5,
     FAR = 1e5,
     END = 1e7, // more than that never lies on a square
-    cuts = [0, ...Array.from({ length: many }, (_, k) => LOW * (END / LOW) ** (k / (many - 1)))];
+    cuts = [0, ...Array.from({ length: many }, (_, k) => math.exp(math.log(LOW) + (math.log(END / LOW) * k) / (many - 1)))];
   let most = -Infinity,
     near = -Infinity; // the most of all, and the most as long as there is less than FAR of everything
-  const go = (k, seen, far) => {
+  const go = (k: number, seen: [Num, Bounds][], far: boolean) => {
     if (k === vars.length) {
       const v = bounds(n, new Map(seen))[1];
       most = Math.max(most, v);
@@ -157,7 +172,7 @@ export function highest(n) {
   return most < 1e29 && most <= 1.5 * near + 1e-9 ? most : Infinity; // if it goes on growing with what lies there, nothing limits it
 }
 /** Is this surely a whole number? */
-function isWhole(n) {
+function isWhole(n: Num): boolean {
   if (
     n.kind === "i" ||
     n.op === "floor" ||
@@ -173,21 +188,26 @@ function isWhole(n) {
       : ["real", "theirs", "whole"].includes(n.op) && isWhole(n.args[0]);
 }
 
-const about = new Map();
+const known = new WeakMap<Num, number>();
 /** What this depends on: 1 on me, 2 on the others, 3 on both, 0 on neither. */
-export function depends(n) {
+export function depends(n: Num): number {
   if (n.op === "theirs") return 2;
   if (n.constant || n.op === "table") return 0;
   if (!n.args.length) return 1;
-  return n.args.reduce((s, a) => s | depends(a), ["caught", "scoop", "total", "look", "square", "said"].includes(n.op) ? 1 : 0);
+  let d = known.get(n);
+  if (d === undefined) {
+    d = n.args.reduce((s, a) => s | depends(a), ["caught", "scoop", "total", "look", "square", "said"].includes(n.op) ? 1 : 0);
+    known.set(n, d);
+  }
+  return d;
 }
 /** The same calculation as the others see it: for themselves it is about them. */
-const open = (n) => rebuilt(n, (x) => (x.op === "theirs" ? x.args[0] : null));
+const open = (n: Num) => rebuilt(n, (x) => (x.op === "theirs" ? x.args[0] : null));
 /** The same graph with some nodes replaced. `swap(node)`: what to put there, or null. */
-export function rebuilt(n, swap, done = new Map()) {
-  if (done.has(n)) return done.get(n);
-  const other = swap(n);
-  let out = other;
+export function rebuilt(n: Num, swap: (n: Num) => Num | null, done = new Map<Num, Num>()): Num {
+  const old = done.get(n);
+  if (old) return old;
+  let out = swap(n);
   if (!out) {
     const args = n.args.map((a) => rebuilt(a, swap, done));
     out = args.every((a, k) => a === n.args[k]) ? n : again(n, args);
@@ -196,8 +216,8 @@ export function rebuilt(n, swap, done = new Map()) {
   return out;
 }
 /** The same operation on other arguments. */
-function again(n, args) {
-  if (n.op === "where") return where(...args);
+function again(n: Num, args: Num[]): Num {
+  if (n.op === "where") return where(args[0], args[1], args[2]);
   const same = args.every((a, k) => a.shape === n.args[k].shape),
     folds =
       [
@@ -233,7 +253,7 @@ function again(n, args) {
 const ONE = num(1),
   ZERO = num(0);
 /** Splits a sum into a part of mine and a part of theirs, or says null. */
-function linear(n) {
+function linear(n: Num): Pair | null {
   const d = depends(n);
   if (!(d & 2)) return [n, ZERO];
   if (!(d & 1)) return [ZERO, open(n)];
@@ -252,16 +272,20 @@ function linear(n) {
   return null;
 }
 class Tangled extends Error {}
-const times = (a, b) => (a.id <= b.id || a.constant ? calc("*", a, b) : calc("*", b, a)),
-  cross = (p, q) => p.flatMap(([x, y]) => q.map(([u, v]) => [times(x, u), times(y, v)])),
-  minus = (p) => p.map(([x, y]) => [calc("*", -1, x), y]);
+const MOST = 4096; // products: an amount that needs more of them is refused
+const times = (a: Num, b: Num) => (a.id <= b.id || a.constant ? calc("*", a, b) : calc("*", b, a)),
+  cross = (p: Pair[], q: Pair[]): Pair[] => {
+    if (p.length * q.length > MOST) throw new Tangled();
+    return p.flatMap(([x, y]) => q.map(([u, v]): Pair => [times(x, u), times(y, v)]));
+  },
+  minus = (p: Pair[]) => p.map(([x, y]): Pair => [calc("*", -1, x), y]);
 /** A number that depends on both sides, as a sum of products: [[mine, theirs], ...]. */
-function parts(n) {
+function parts(n: Num): Pair[] {
   const d = depends(n);
   if (!(d & 2)) return [[n, ONE]];
   if (!(d & 1)) return [[ONE, open(n)]];
   const [a, b] = n.args,
-    both = (f) => {
+    both = (f: (p: Num, q: Num) => Pair[]) => {
       const h = linear(a);
       if (!h) throw new Tangled();
       return f(...h);
@@ -277,8 +301,8 @@ function parts(n) {
       return parts(a);
     case "/": {
       const e = depends(b);
-      if (!(e & 2)) return parts(a).map(([p, q]) => [calc("/", p, b), q]);
-      if (!(e & 1)) return parts(a).map(([p, q]) => [p, calc("/", q, open(b))]);
+      if (!(e & 2)) return parts(a).map(([p, q]): Pair => [calc("/", p, b), q]);
+      if (!(e & 1)) return parts(a).map(([p, q]): Pair => [p, calc("/", q, open(b))]);
       throw new Tangled();
     }
     case "cos":
@@ -296,17 +320,17 @@ function parts(n) {
       return both((p, q) => [[calc(n.op, p), calc(n.op, q)]]);
     case "where": {
       const c = truth(n.args[0]),
-        no = [[ONE, ONE], ...c.map(([p, q]) => [calc("*", -1, p), q])],
+        no: Pair[] = [[ONE, ONE], ...c.map(([p, q]): Pair => [calc("*", -1, p), q])],
         [, yes_, no_] = n.args;
       return [...cross(c, parts(yes_)), ...(no_.constant && Number(no_.data) === 0 ? [] : cross(no, parts(no_)))];
     }
     case "sum":
-      return parts(a).flatMap(([x, y]) =>
+      return parts(a).flatMap(([x, y]): Pair[] =>
         x.shape === 1
           ? [[x, y.shape === 1 ? calc("*", y, a.shape) : node("sum", [y], 1)]]
           : y.shape === 1
             ? [[node("sum", [x], 1), y]]
-            : Array.from({ length: a.shape }, (_, k) => [node("pick", [x], 1, "f", k), node("pick", [y], 1, "f", k)]),
+            : Array.from({ length: a.shape }, (_, k): Pair => [node("pick", [x], 1, "f", k), node("pick", [y], 1, "f", k)]),
       ); // my row times theirs: one product for each place in it
     case "max":
     case "min": {
@@ -320,9 +344,9 @@ function parts(n) {
       throw new Tangled();
   }
 }
-const yes = (c) => where(c, 1, 0);
+const yes = (c: Num) => where(c, 1, 0);
 /** The same for something that is true or false: 1 or 0. */
-function truth(n) {
+function truth(n: Num): Pair[] {
   const d = depends(n);
   if (!(d & 2)) return [[yes(n), ONE]];
   if (!(d & 1)) return [[ONE, yes(open(n))]];
@@ -341,29 +365,30 @@ function truth(n) {
     if (!p || !q) throw new Tangled();
     const mine = sub(p[0], q[0]),
       theirs = sub(q[1], p[1]),
-      few = (v) => {
+      few = (v: Num) => {
         const [lo, hi] = bounds(v);
         return isWhole(v) && hi - lo <= 16 ? Array.from({ length: hi - lo + 1 }, (_, k) => lo + k) : null;
       }; // mine ? theirs
     const t = few(theirs);
-    if (t) return t.map((v) => [yes(calc(n.op, mine, v)), yes(calc("==", theirs, v))]);
+    if (t) return t.map((v): Pair => [yes(calc(n.op, mine, v)), yes(calc("==", theirs, v))]);
     const m = few(mine);
-    if (m) return m.map((v) => [yes(calc("==", mine, v)), yes(calc(n.op, v, theirs))]);
+    if (m) return m.map((v): Pair => [yes(calc("==", mine, v)), yes(calc(n.op, v, theirs))]);
   }
   throw new Tangled();
 }
 /** Takes an amount apart that depends on me and on the others: [[mine, theirs], ...], as few as possible. Says null if that can't be done. */
-export function apart(n) {
+export function apart(n: Num): Pair[] | null {
   try {
     let p = parts(n);
-    for (const k of [1, 0]) {
-      const by = new Map();
+    for (const k of [1, 0] as const) {
+      const by = new Map<Num, Num>();
       for (const x of p) {
         const key = x[k],
+          other = x[k ? 0 : 1],
           old = by.get(key);
-        by.set(key, old ? calc("+", old, x[1 - k]) : x[1 - k]);
+        by.set(key, old ? calc("+", old, other) : other);
       }
-      p = [...by].map(([key, v]) => (k ? [v, key] : [key, v]));
+      p = [...by].map(([key, v]): Pair => (k ? [v, key] : [key, v]));
     }
     return p.filter(([a, b]) => !((a.constant && Number(a.data) === 0) || (b.constant && Number(b.data) === 0)));
   } catch (e) {

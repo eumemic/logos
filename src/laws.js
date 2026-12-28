@@ -25,12 +25,12 @@ import {
   whole,
   XY,
 } from "./graph.ts";
-import { myPart, resolved, settle } from "./flows.js";
-import { Mistake, nearest, parse, told } from "./parse.js";
-import { apart, bounds, depends, rebuilt, TANGLED } from "./pairs.js";
-import { ELSEWHERE, functions, power, values } from "./words.js";
-import { cellColour, placeColour } from "./look.js";
-import { facts, fixed } from "./facts.js";
+import { myPart, resolved, settle } from "./flows.ts";
+import { Mistake, nearest, parse, told } from "./parse.ts";
+import { apart, bounds, depends, rebuilt, TANGLED } from "./pairs.ts";
+import { ELSEWHERE, functions, power, values } from "./words.ts";
+import { cellColour, placeColour } from "./look.ts";
+import { facts, fixed } from "./facts.ts";
 
 export const REACH = 8; // squares: how far from its place a cell or a place may look and act
 /** All that is wrong with a text. The message shows each mistake with its line. */
@@ -1888,17 +1888,17 @@ export function read(text, { name = "world", side: SIDE = 512, dark = false, set
     );
     const there = base("place", { water: near, soup, spot: null }, { show: true }),
       shown = places
-        ? places.by.map((n) => ({ value: ev(n, there), usual: 1 }))
+        ? places.by.map((n) => ev(n, there))
         : [...names.values()]
             .filter((e) => e.what === "water")
             .slice(0, 3)
-            .map((e) => ({ value: near(e, null), usual: 1 }));
+            .map((e) => near(e, null));
     const glow = of("show").find((s) => s.t === "glow"),
       light =
         glow &&
         (() => {
           if (glow.by.length > 1) fail("Only one thing can glow.", glow.by[1].at);
-          return { value: single(ev(glow.by[0], there), glow.by[0].at), usual: 1 };
+          return single(ev(glow.by[0], there), glow.by[0].at);
         })();
     if (shown.length || light) view.places = placeColour(shown, light);
   });
