@@ -1,6 +1,6 @@
 // From the laws of a world to programs for the graphics card. Works in a page, in Node and wherever else JavaScript runs.
 import { Mistake } from "./parse.ts";
-import { Mistakes, read } from "./laws.js";
+import { Mistakes, read } from "./laws.ts";
 import { write } from "./wgsl.ts";
 import type { Carried, Gene, Net, Water } from "./graph.ts";
 import type { Field } from "./state.ts";
@@ -94,10 +94,10 @@ export interface CompileOptions {
 
 /** Compiles laws for a world of this size, or throws Mistakes. */
 export function compile(text: string, { name = "world", side = 512, dark = false, set = {} }: CompileOptions = {}): Compiled {
-  const { world, form, notes, remarks, things, spots, facts } = read(text, { name, side, dark, set }) as any;
+  const { world, form, notes, remarks, things, spots, facts } = read(text, { side, dark, set });
   let written: Pick<Compiled, "files" | "about" | "places">;
   try {
-    written = write(world) as any;
+    written = write(world);
   } catch (e) {
     // What the writer can't do (yet) is told like any other mistake, with the line that it is about
     const why = (e as Error).message,
