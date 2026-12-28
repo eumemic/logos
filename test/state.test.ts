@@ -315,8 +315,16 @@ test("refused: lists that share their numbers, so that a small file would hold l
     odd = new Uint8Array(8 + text.length + raw.length);
   new DataView(odd.buffer).setUint32(0, text.length, true);
   odd.set(text, 8);
-  assert.throws(() => read(odd), /one behind the other/);
+  for (const lazy of [false, true]) {
+    const from = performance.now();
+    assert.throws(() => read(odd, { lazy }), /one behind the other/);
+    assert.ok(performance.now() - from < 200);
+  }
   assert.throws(() => read(new Uint8Array([...file, 0, 0, 0, 0])), /nothing behind them/);
+  assert.throws(
+    () => read(foreign(Array.from({ length: 2001 }, (_, k) => [`place.x${k}`, "F32", [0], new Uint8Array(0)]))),
+    /more than 2,000 lists/,
+  );
 });
 test("checking a state that is read lazily takes no longer than otherwise", () => {
   const large = compile(LAWS, { side: 256 }),

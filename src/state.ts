@@ -180,6 +180,7 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
     long = view.getUint32(0, true);
   if (view.getUint32(4, true) || 8 + long > bytes.length)
     no("a file in the format safetensors begins with the length of its head");
+  if (long > 1e6) no("its head has more than a million bytes");
   let head: Record<string, any> = {};
   try {
     head = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(8, 8 + long)));
@@ -193,26 +194,49 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
     whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0;
   if (about.logos !== undefined && about.logos !== VERSION)
     no(`it has version ${about.logos} of this format, and I know version ${VERSION}`);
+  if (Object.keys(rest).length > 2000) no("it has more than 2,000 lists");
+  // First everything is looked at that the head says, and only then numbers are taken out: a small file could say that it holds very large lists
+  const found: { name: string; kind: Kind; shape: number[]; from: number; to: number }[] = [],
+    room = bytes.length - 8 - long;
   for (const [name, d] of Object.entries(rest)) {
-    const { dtype, shape, data_offsets: ends } = d ?? {},
-      kind = dtype as Kind;
+    const { dtype: kind, shape, data_offsets: ends } = d ?? {};
     if (!Array.isArray(shape) || !shape.every(whole) || !Array.isArray(ends) || ends.length !== 2 || !ends.every(whole)) {
       wrong.push(`${name}: its shape or its place in the file is missing.`);
       continue;
     }
-    if (!(kind in BYTES)) {
-      lists[name] = { kind, shape, data: new Uint8Array(0) }; // `misfits` says which kind it should be, together with all else that is wrong
-      continue;
-    }
-    const [from, to] = ends;
-    if (to - from !== BYTES[kind] * size(shape) || 8 + long + to > bytes.length) {
+    const [from, to] = ends,
+      bytes = kind in BYTES ? BYTES[kind as Kind] * size(shape) : to - from; // of a kind that isn't known nobody can say how long it should be. `misfits` says which one it should be, together with all else that is wrong
+    if (to - from !== bytes || bytes < 0 || to > room)
       wrong.push(
-        `${name}: ${size(shape)} numbers of the kind ${kind} take ${BYTES[kind] * size(shape)} bytes, and the file has ${Math.min(to, bytes.length - 8 - long) - from} for them.`,
+        `${name}: ${size(shape)} numbers of the kind ${kind} take ${Math.max(bytes, 0)} bytes, and the file has ${Math.min(to, room) - from} for them.`,
       );
-      continue;
-    }
-    // The numbers are only taken out when somebody asks for them: states can be large, and whoever goes through one list after the other never needs all at once
+    else found.push({ name, kind, shape, from, to });
+  }
+  // Each number of the file belongs to one list, as the format says
+  let at = 0;
+  const follow = [...found]
+    .sort((a, b) => a.from - b.from || a.to - b.to)
+    .every(({ from, to }) => {
+      const next = from === at;
+      at = to;
+      return next;
+    });
+  if (!wrong.length && !(follow && at === room))
+    wrong.push("The lists have to lie in the file one behind the other, with nothing between them and nothing behind them.");
+  const number = (name: string, most: number): number | null => {
+    if (about[name] === undefined) return null;
+    const v = Number(about[name]);
+    if (!Number.isSafeInteger(v) || v < 0 || v > most)
+      wrong.push(`${name} is ${about[name]}, and should be a whole number from 0 to ${most}.`);
+    return v;
+  };
+  const time = number("time", 2 ** 32 - 1) ?? 0,
+    seed = number("seed", 2 ** 32 - 1);
+  if (wrong.length) throw new Misfits(wrong);
+  for (const { name, kind, shape, from, to } of found) {
+    // A lazy list only takes its numbers out when somebody asks for them: whoever goes through one after the other never needs all at once
     const take = (): Data => {
+      if (!(kind in BYTES)) return new Uint8Array(0);
       const raw = bytes.slice(8 + long + from, 8 + long + to).buffer;
       return kind === "F16" ? wides(new Uint16Array(raw)) : new ARRAYS[kind](raw);
     };
@@ -226,29 +250,6 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
         }
       : { kind, shape, data: take() };
   }
-  // Each number of the file belongs to one list, as the format says. Otherwise a small file could hold very large lists, all made of the same numbers
-  const ends = Object.values(rest)
-    .map((d) => d?.data_offsets)
-    .filter((e) => Array.isArray(e) && whole(e[0]) && whole(e[1]))
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  let at = 0;
-  const follow = ends.every(([from, to]) => {
-    const next = from === at && to >= from;
-    at = to;
-    return next;
-  });
-  if (!wrong.length && !(follow && at === bytes.length - 8 - long))
-    wrong.push("The lists have to lie in the file one behind the other, with nothing between them and nothing behind them.");
-  const number = (name: string, most: number): number | null => {
-    if (about[name] === undefined) return null;
-    const v = Number(about[name]);
-    if (!Number.isSafeInteger(v) || v < 0 || v > most)
-      wrong.push(`${name} is ${about[name]}, and should be a whole number from 0 to ${most}.`);
-    return v;
-  };
-  const time = number("time", 2 ** 32 - 1) ?? 0,
-    seed = number("seed", 2 ** 32 - 1);
-  if (wrong.length) throw new Misfits(wrong);
   const place = Object.entries(lists).find(([n]) => n.startsWith("place."))?.[1];
   return { side: place?.shape[0] ?? 0, cells: lists["cell.place"]?.shape[0] ?? 0, time, seed, lists };
 }
@@ -257,8 +258,11 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
 
 const said = (shape: number[]) => (shape.length ? shape.join(" x ") : "1"),
   isOptional = (f: Field) => f.usual !== undefined;
-/** Everything in which a state doesn't fit to laws that have been compiled for its size; an empty list if it fits. */
-export function misfits({ form, about }: Compiled, state: State): string[] {
+/** Everything in which a state doesn't fit to laws that have been compiled for its size, 40 things at most; an empty list if it fits. */
+export function misfits(compiled: Compiled, state: State): string[] {
+  return allMisfits(compiled, state).slice(0, 40);
+}
+function allMisfits({ form, about }: Compiled, state: State): string[] {
   const wrong: string[] = [],
     { lists } = state,
     known = form.map((f) => f.name);
