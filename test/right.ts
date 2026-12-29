@@ -56,6 +56,10 @@ const PARTS: Record<string, Parts> = {
   "a row": { step: "    food -> energy + 40% food.next at 0.1 * share(sigmoid(taste)) * food" },
   "two things used up together": { step: "    grass + food[0] -> 1 food[1] + energy at 0.1 * grass" },
   "out of a soup": { step: "    soup[door] -> 1 soup[without(door, bit(3))] + energy at 0.5 * soup[door]" },
+  "a row of words as numbers": {
+    cell: "  inherits doors[4] word",
+    step: "    fear = 0.0001 * (sum(doors) + max(doors) + sum([doors[0], doors[3]])) + share(doors)[1] + softmax(doors)[2]",
+  },
   "everything else in a soup, elsewhere": {
     step: "    energy -> soup[door] at 0.05\n    fear = besides(soup(1, 0), door) + 10 * besides(soup(2 * unit(speed)), [door, 5])\n    speed = 0.3 * toward(besides(soup, door))",
   },

@@ -267,14 +267,14 @@ export const listed = (all: Num[]): Num =>
   all.every((x) => x.constant)
     ? num(all.map((x) => Number(x.data)))
     : all.slice(0, -1).reduceRight((rest, x, k) => where(calc("==", each(all.length), k), x, rest), all.at(-1)!);
-/** All numbers of a row together. */
+/** All numbers of a row together. (Words count as numbers here, as in all that follow.) */
 export function sum(row: Value): Num;
 export function sum(row: Two): Num | XY;
 export function sum(row: Two): Num | XY {
-  return row instanceof XY ? new XY(sum(row.x), sum(row.y)) : node("sum", [num(row)], 1);
+  return row instanceof XY ? new XY(sum(row.x), sum(row.y)) : node("sum", [real(row)], 1);
 }
 /** The largest number of a row. */
-export const most = (row: Value): Num => node("most", [num(row)], 1);
+export const most = (row: Value): Num => node("most", [real(row)], 1);
 /** The place of the largest number in a row, or `otherwise` if none of them is more than nothing. */
 export const best = (row: Value, otherwise: Value): Num => node("which", [real(row), whole(otherwise)], 1, "i");
 /** The same row `by` places further (1: each gets the number of the one before it; -1: of the one after it), with `edge` where there is none. */
@@ -282,8 +282,8 @@ export const shifted = (row: Value, by: number, edge: Value = 0): Num =>
   node("shift", [num(row), num(edge)], num(row).shape, "f", -by);
 /** Shares that are the larger the larger a number is, and 1 together. */
 export function softmax(row: Value): Num {
-  const top = node("most", [num(row)], 1),
-    e = calc("exp", sub(row, top));
+  const each = real(row),
+    e = calc("exp", sub(each, most(each)));
   return div(e, max(sum(e), 1e-30));
 }
 // --- what a world is made of. wgsl.ts says at its top how these are put together.
