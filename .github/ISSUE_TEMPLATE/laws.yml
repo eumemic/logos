@@ -1,0 +1,38 @@
+name: A law does something else than the guide says
+description: For everything else, please open a blank issue.
+body:
+  - type: textarea
+    id: laws
+    attributes:
+      label: The laws
+      description: The whole text, as short as you can make it so that it still shows what is wrong.
+      placeholder: |
+        place
+          has grass
+          ...
+    validations:
+      required: true
+  - type: textarea
+    id: state
+    attributes:
+      label: The state, and what you did with it
+      description: The recipe and the seed, or a state (a file .safetensors, packed as .zip, can be dropped here). And the command or program that you used, with the number of steps.
+      placeholder: |
+        { "side": 256, "cells": 1000, "seed": 1, "cell": { "energy": 0.5 } }
+        logos run my.logos my.start.json 1000 later.safetensors
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: If a place in the guide says it, which one?
+    validations:
+      required: true
+  - type: textarea
+    id: device
+    attributes:
+      label: The device
+      description: What `logos --version` says, the first line of `logos try` (it names the graphics card), and the system; for a page the browser and its version.
+    validations:
+      required: true
