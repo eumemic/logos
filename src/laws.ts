@@ -207,7 +207,7 @@ interface Env {
   vars: Map<string, Var>;
   /** What a function has got. */
   params: Map<string, { value?: Num; ast?: Expr; env?: Env }> | null;
-  /** Within the square brackets behind a row with names: which ones there are, in words. */
+  /** For a single name within the square brackets behind a row: which names its places have, in words. */
   places?: string;
   /** How far away places are looked at (for slope), and whether between squares, too. */
   shift: XY | null;
@@ -720,17 +720,17 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       case "formula":
         if (e.params) fail(`\`${n.name}\` is a function: ${n.name}(${e.params.map((p) => p.name).join(", ")})`, n.at);
         if (env.under.includes(e)) fail(`\`${n.name}\` depends on itself.`, n.at);
-        return ev(e.value, { ...env, vars: new Map(), params: null, path: "", under: [...env.under, e] });
+        return ev(e.value, { ...env, vars: new Map(), params: null, places: undefined, path: "", under: [...env.under, e] });
       case "own":
         return env.state.own?.get(e) ?? fail("The amounts of a cell aren't known here.", n.at);
       case "gene":
-        if (e.rows) return fail(`\`${n.name}\` is a table with ${e.rows.n} rows: which one?`, n.at, ROW_OF(n.name));
+        if (e.rows) return fail(`\`${n.name}\` is a table with ${e.rows.n} rows: which one?`, n.at, whichRow(n.name));
         return env.state.gene?.(e, n) ?? fail("Genes aren't known here.", n.at);
       case "memory":
         return env.state.mem?.get(e.name) ?? fail("What a cell remembers isn't known here.", n.at);
     }
   }
-  const ROW_OF = (table: string) =>
+  const whichRow = (table: string) =>
     `${table}[0], or ${table}[kind] with \`kind\` as a whole number, is one of its rows, and ${table}[0][1] a number in it.`;
   /** What is there without having been declared. */
   function given(n: Extract<Expr, { t: "name" }>, env: Env): Num | XY {
@@ -797,7 +797,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     return { all: add(a, add(b, c)), to: new XY(sub(a, mul(0.5, add(b, c))), mul(Math.sqrt(3) / 2, sub(b, c))) };
   }
   /** Each counted with how well it fits to an angle: the same as the sum of amount * fit(its angle, this one). */
-  function fitting_({ all, to }: { all: Num; to: XY }, angle: Num): Num {
+  function fitsTo({ all, to }: { all: Num; to: XY }, angle: Num): Num {
     const a = mul(TURN, angle);
     return max(add(div(all, 3), mul(2 / 3, add(mul(to.x, calc("cos", a)), mul(to.y, calc("sin", a))))), 0);
   }
@@ -1041,7 +1041,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       return env.state.soup ? env.state.soup(s, w, off && reach(off, n.at)) : fail("What lies at places isn't known here.", n.at);
     }
     const turns = turningIn(n.of);
-    if (turns) return fitting_(turning(turns, env, n.of.at), number(ev(n.k, env), n.k.at));
+    if (turns) return fitsTo(turning(turns, env, n.of.at), number(ev(n.k, env), n.k.at));
     const table = tableIn(n.of, env);
     if (table) return rowOf(table, n, env);
     const v = ev(n.of, env);
@@ -1051,7 +1051,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         n.at,
         v instanceof XY ? "The two numbers of a direction are v.x and v.y." : "",
       );
-    return chosen(v, number(ev(n.k, inside(n.of, env)), n.k.at), n);
+    return chosen(v, number(ev(n.k, inside(n, env)), n.k.at), n);
   }
   /** What has been declared under this name: taste, food(1, 0), other.store ... */
   const entryIn = (n: Expr, env?: Env) => {
@@ -1067,19 +1067,19 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     rowIn = (n: Expr, env?: Env): { n: number; names?: string[] } | undefined =>
       n.t === "index" ? tableIn(n.of, env) : (tableIn(n, env)?.rows ?? entryIn(n, env));
   /** Within the square brackets behind a row the names of its own places count. */
-  function inside(row: Expr, env: Env): Env {
+  function inside({ of: row, k }: Extract<Expr, { t: "index" }>, env: Env): Env {
     const own = rowIn(row, env)?.names;
     return own
       ? {
           ...env,
           params: new Map([...own.map((n, k) => [n, { value: num(k) }] as const), ...(env.params ?? [])]),
-          places: `\`${src(row.at)}\` has ${own.join(", ")}.`,
+          places: k.t === "name" ? `\`${src(row.at)}\` has ${own.join(", ")}.` : undefined,
         }
       : env;
   }
   /** One row of a table: jobs[kind]. Its numbers lie one behind the other in a single long row. */
   function rowOf(table: Table, n: Extract<Expr, { t: "index" }>, env: Env): Num {
-    const k = single(ev(n.k, inside(n.of, env)), n.k.at, "the number of a row"),
+    const k = single(ev(n.k, inside(n, env)), n.k.at, "the number of a row"),
       all =
         n.of.t !== "dot"
           ? (env.state.gene?.(table) ?? fail("Genes aren't known here.", n.at))
@@ -1341,6 +1341,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             });
           }
           if (p.holds) fail("Only a soup of words `holds` so many: soup[word] holds 15", p.holds.at);
+          if (angle && p.kept) fail("What has an angle can only be sensed, so it isn't `kept`.", p.kept.at);
           const worth = worthOf(p, n),
             part = angle ? share : shares;
           if (angle && !(worth.constant && Number(worth.data) === 0))
@@ -1547,7 +1548,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       n = n.of;
     }
     if (n.t === "index") {
-      const k = number(ev(n.k, inside(n.of, env)), n.k.at);
+      const k = number(ev(n.k, inside(n, env)), n.k.at);
       if (names.get(who_(n) ?? "")?.what === "soup") word = whole(k);
       else if (turningIn(n.of)) turn = inThree(single(k, n.k.at, "one angle"));
       else {

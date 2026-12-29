@@ -55,7 +55,7 @@ export interface Arrow {
 type Fail = (text: string, at?: At, hint?: string) => never;
 type Amounts = Map<Amount, Num>;
 
-const MOST = 24, // so many products of something of mine and something of theirs an amount can be made of
+const MOST = 48, // so many products of something of mine and something of theirs an amount can be made of
   ZERO = num(0),
   ONE = num(1),
   HERE = [ZERO, ZERO],

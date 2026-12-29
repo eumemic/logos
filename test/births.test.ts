@@ -22,7 +22,7 @@ const kept = (laws: string, side = 32) => compile(laws, { side, still: true }), 
     return mark(whole);
   };
 
-for (const name of ["genes", "genesnet", "trade2", "soupnet", "large"])
+for (const name of ["genes", "genesnet", "trade2", "tables", "soupnet", "large"])
   test(`${name}: births say enough about all genes, also if somebody changes laws and seed on the way`, async () => {
     const laws = lawsOf(name),
       compiled = [laws, laws.replace(/mutation = .*/, "mutation = 30% by 0.5")].map((l) => kept(l)),
