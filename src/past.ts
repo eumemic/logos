@@ -4,15 +4,17 @@ import { compile } from "./compile.ts";
 import type { Compiled } from "./compile.ts";
 
 const known = new Map<string, Compiled>();
-const asText = (set: Past["set"] = {}) => JSON.stringify(Object.entries(set).sort(([a], [b]) => (a < b ? -1 : 1)));
+const asText = ({ laws, set = {}, side }: Pick<Past, "laws" | "set" | "side">) =>
+  JSON.stringify([side, Object.entries(set).sort(([a], [b]) => (a < b ? -1 : 1)), laws]);
 /** The laws of a past. `now`: those of the world that goes on from it; most often they are the same. */
-export function compiledPast({ laws, set }: Pick<Past, "laws" | "set">, now: Compiled): Compiled {
-  if (now.about.still && laws === now.laws && asText(set) === asText(now.set)) return now;
-  const key = `${asText(set)}\n${laws}`,
-    old = known.get(key);
+export function compiledPast(past: Pick<Past, "laws" | "set" | "side">, now: Compiled): Compiled {
+  const key = asText(past);
+  if (now.about.still && key === asText(now)) return now;
+  const old = known.get(key);
   if (old) return old;
   if (known.size > 20) known.clear();
-  const made = compile(laws, { side: 32, set, still: true }); // (how genes are copied doesn't depend on the size)
+  const { laws, set, side } = past,
+    made = compile(laws, { set, side, still: true, memory: 1 }); // (nobody is going to live there, so it needs no places)
   known.set(key, made);
   return made;
 }

@@ -10,6 +10,8 @@ export interface Past {
   laws: string;
   /** Knobs that were turned. */
   set?: Record<string, number | string>;
+  /** How many squares that world had along each side: laws can speak of that, too. */
+  side: number;
   seed: number;
   /** How many of the births have happened under this. */
   births: number;
@@ -26,6 +28,8 @@ export interface Births {
   past: Past[];
 }
 
+/** So many of these a state can have. Each of them has to be compiled by whoever opens it. */
+export const PASTS = 32;
 /** What a card notes about each birth: the place of the mother, that of the daughter plus one (0 if there was no room), the mother's key, and the step. */
 export const ENTRY = 4;
 /** What the key of a daughter follows from, besides her mother's. */
@@ -68,6 +72,7 @@ export function plan(births: Births, room: number): { rounds: Round[]; places: U
     free: number[] = [],
     ready: number[] = [],
     rounds: Round[] = [];
+  if (F > room) throw new Error(`There are ${F} first cells, and only ${room} places.`);
   let k = 0;
   past.forEach(({ births }, p) => under.fill(p, k, (k += births)));
   for (let b = 0; b < mother.length; b++) begins[mother[b] + 1]++;
@@ -124,7 +129,7 @@ export class Family {
   private at: Int32Array;
   /** From so many births on those are forgotten that lead to nobody. */
   private many = 200_000;
-  /** Has a birth been missed? Then only the genes themselves can say what cells inherit. */
+  /** Has a birth been missed, or have laws been changed too often? Then only the genes themselves can say what cells inherit. */
   lost = false;
   /** `before`: what is known already about the cells that are there at the beginning. `places`: where they lie. `room`: how many places there are. */
   constructor(before: Births, places: ArrayLike<number>, now: Omit<Past, "births">, room: number) {
@@ -136,6 +141,7 @@ export class Family {
     for (let i = 0; i < places.length; i++) this.at[places[i]] = before.who[i];
     const last = this.past.at(-1);
     if (!last || !isSame(last, now)) this.past.push({ ...now, births: 0 });
+    if (this.past.length > PASTS) this.lost = true;
   }
   /** Takes over what the card has noted: `many` births, in the order of their steps. */
   take(log: Uint32Array, many: number): void {
@@ -225,4 +231,8 @@ export class Family {
   }
 }
 const isSame = (a: Omit<Past, "births">, b: Omit<Past, "births">): boolean =>
-  a.logos === b.logos && a.laws === b.laws && a.seed === b.seed && JSON.stringify(a.set ?? {}) === JSON.stringify(b.set ?? {});
+  a.logos === b.logos &&
+  a.laws === b.laws &&
+  a.side === b.side &&
+  a.seed === b.seed &&
+  JSON.stringify(a.set ?? {}) === JSON.stringify(b.set ?? {});

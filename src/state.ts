@@ -3,7 +3,7 @@
 // Here a state is { side, cells: how many, time, seed, lists: { name: { kind, shape, data } } }. Which lists there are follows from the laws (`form`, from compile). `data` is a typed array, one number after the other, the last place in `shape` first.
 // Numbers of 16 bits (F16) are Float32Arrays here, and rounded when they are written.
 import { nearest } from "./parse.ts";
-import { keysOf, plan } from "./births.ts";
+import { keysOf, PASTS, plan } from "./births.ts";
 import type { Births, Family, Past, Round } from "./births.ts";
 import { hash } from "./math.ts";
 import { compiledPast } from "./past.ts";
@@ -171,7 +171,7 @@ function headOf(state: State): { bytes: Uint8Array<ArrayBuffer>; from: Record<st
         logos: VERSION,
         time: String(state.time),
         ...(state.seed == null ? {} : { seed: String(state.seed) }),
-        ...(state.past ? { past: JSON.stringify(state.past) } : {}),
+        ...(hasBirths(state) ? { past: JSON.stringify(state.past ?? []) } : {}),
       },
     };
   const from: Record<string, number> = {};
@@ -279,7 +279,9 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
   const time = number("time", 2 ** 32 - 1) ?? 0,
     seed = number("seed", 2 ** 32 - 1);
   const past = about.past === undefined ? undefined : readPast(about.past);
-  if (past === null) wrong.push("What it says about its births (`past`) can't be read.");
+  if (typeof past === "string") wrong.push(past);
+  if ((past === undefined) === "cell.birth" in rest)
+    wrong.push("The list `cell.birth` and `past` in its head belong together: there is one without the other.");
   if (wrong.length) throw new Misfits(wrong);
   for (const { name, kind, shape, from, to } of found) {
     // A lazy list only takes its numbers out when somebody asks for them: whoever goes through one after the other never needs all at once
@@ -303,24 +305,32 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
       : { kind, shape, data: take() };
   }
   const place = Object.entries(lists).find(([n]) => n.startsWith("place."))?.[1];
-  return { side: place?.shape[0] ?? 0, cells: lists["cell.place"]?.shape[0] ?? 0, time, seed, lists, ...(past ? { past } : {}) };
+  return {
+    side: place?.shape[0] ?? 0,
+    cells: lists["cell.place"]?.shape[0] ?? 0,
+    time,
+    seed,
+    lists,
+    ...(Array.isArray(past) ? { past } : {}),
+  };
 }
-function readPast(text: unknown): Past[] | null {
-  const whole = (n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < 2 ** 32;
+/** Reads under what births have happened, or says what is wrong with that. */
+function readPast(text: unknown): Past[] | string {
+  const whole = (n: unknown, low = 0) => Number.isInteger(n) && (n as number) >= low && (n as number) < 2 ** 32,
+    isSet = (set: unknown) =>
+      !!set && typeof set === "object" && Object.values(set).every((v) => typeof v === "number" || typeof v === "string");
   try {
     const all = JSON.parse(String(text));
-    if (!Array.isArray(all)) return null;
-    return all.map(({ logos, laws, set, seed, births }) => {
-      if (![logos, seed, births].every(whole) || typeof laws !== "string") throw new Error();
-      if (
-        set !== undefined &&
-        (typeof set !== "object" || !set || Object.values(set).some((v) => !["number", "string"].includes(typeof v)))
-      )
+    if (all.length > PASTS)
+      return `Its births have happened under ${all.length} different laws and seeds, and ${PASTS} are the most.`;
+    return (all as Past[]).map(({ logos, laws, set, side, seed, births }) => {
+      if (![logos, seed].every((n) => whole(n)) || !whole(births, 1) || !isSide(side) || typeof laws !== "string")
         throw new Error();
-      return { logos, laws, ...(set ? { set } : {}), seed, births };
+      if (set !== undefined && !isSet(set)) throw new Error();
+      return { logos, laws, ...(set ? { set } : {}), side, seed, births };
     });
   } catch {
-    return null;
+    return "What it says about its births (`past`) can't be read.";
   }
 }
 
@@ -376,6 +386,15 @@ function wrongBirths(compiled: Compiled, state: State): string[] {
       ];
     seen[who[i]] = 1;
   }
+  // Nothing else stands there but what leads to living cells. So there are never more first cells than living ones, and there is room for all of them
+  for (let b = mother.length - 1; b >= 0; b--) if (seen[F + b]) seen[mother[b]] = 1;
+  const idle = seen.indexOf(0);
+  if (idle >= 0)
+    return [
+      idle < F
+        ? `\`first.key\`: nobody comes from first cell ${idle}.`
+        : `\`birth.mother\`: birth ${idle - F} leads to no living cell.`,
+    ];
   const wrong: string[] = [],
     inherited = (c: Compiled) => new Map(c.form.filter(isInherited).map((f) => [f.name, f])),
     now = inherited(compiled);
@@ -388,8 +407,8 @@ function wrongBirths(compiled: Compiled, state: State): string[] {
     } catch (e) {
       return [`${about} are wrong: ${(e as Error).message}`];
     }
-    if (then === compiled) continue;
     if (!then.about.births) return [`${about} set genes from something else than genes and chance, so births don't say enough.`];
+    if (then === compiled) continue;
     const old = inherited(then);
     for (const name of new Set([...now.keys(), ...old.keys()])) {
       const [a, b] = [now.get(name), old.get(name)];

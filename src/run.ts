@@ -178,39 +178,53 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   if (arrival.rounds.length) await workOut();
   /** Works out the genes of all cells again, birth after birth. */
   async function workOut(): Promise<void> {
-    const pasts = await Promise.all(
-      arrival.births.past.map(async (past) => {
-        const { files, about: its } = compiledPast(past, compiled),
-          values = Uint32Array.from(its.settings),
-          settings = buffer(values.byteLength, U.UNIFORM | U.COPY_DST);
-        values[1] = past.seed;
-        q.writeBuffer(settings, 0, values);
-        return {
-          settings,
-          pipeline: await device.createComputePipelineAsync({
-            layout: plain,
-            compute: { module: device.createShaderModule({ code: files.births }), entryPoint: "copy" },
-          }),
-          group: bound(
-            living,
-            about.buffers.map((name) =>
-              name === "settings" ? settings : name === "water" ? waterIn(0) : name === "next" ? waterIn(1) : cellsIn(0, name),
-            ),
-          ),
-        };
-      }),
-    );
+    const longest = arrival.rounds.reduce((most, { births }) => Math.max(most, births.length), 0),
+      pasts = await Promise.all(
+        arrival.births.past.map(async (past) => {
+          // Of this world its program only gets the genes, which lie as they do here. Settings and births have buffers of their own, because other laws may have put them elsewhere
+          const { files, about: its } = compiledPast(past, compiled),
+            values = Uint32Array.from(its.settings),
+            log = 4 * its.still!.log,
+            settings = buffer(values.byteLength, U.UNIFORM | U.COPY_DST),
+            list = buffer(log + 4 * longest, U.STORAGE | U.COPY_DST),
+            of = { settings, list, genes: B.genes },
+            names = ["settings", "list", "genes"] as const,
+            at = (name: string) => its.buffers.indexOf(name),
+            layout = device.createBindGroupLayout({
+              entries: names.map((name) => ({
+                binding: at(name),
+                visibility: COMPUTE,
+                buffer: { type: name === "settings" ? "uniform" : "storage" },
+              })),
+            });
+          if (its.words !== about.words) throw new Error("Under these laws cells have other genes.");
+          values[1] = past.seed;
+          q.writeBuffer(settings, 0, values);
+          return {
+            ...{ log, settings, list },
+            pipeline: await device.createComputePipelineAsync({
+              layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+              compute: { module: device.createShaderModule({ code: files.births }), entryPoint: "copy" },
+            }),
+            group: device.createBindGroup({
+              layout,
+              entries: names.map((name) => ({ binding: at(name), resource: { buffer: of[name] } })),
+            }),
+          };
+        }),
+      );
     for (const { past, births } of arrival.rounds) {
-      q.writeBuffer(B.list, 4 * still!.log, births);
+      const { log, list, pipeline, group } = pasts[past];
+      q.writeBuffer(list, log, births);
       const enc = device.createCommandEncoder(),
         c = enc.beginComputePass();
-      c.setPipeline(pasts[past].pipeline);
-      c.setBindGroup(0, pasts[past].group, [0]);
+      c.setPipeline(pipeline);
+      c.setBindGroup(0, group);
       c.dispatchWorkgroups(births.length / ENTRY);
       c.end();
       q.submit([enc.finish()]);
     }
-    for (const { settings } of pasts) settings.destroy();
+    for (const { settings, list } of pasts) for (const b of [settings, list]) b.destroy();
   }
   const pool: GPUBuffer[] = [];
   let since = 0, // so many steps have gone since births were read
@@ -549,7 +563,7 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
   };
 }
 
-const told = ({ laws, set }: Compiled) => ({ laws, ...(Object.keys(set).length ? { set } : {}) });
+const told = ({ laws, set, side }: Compiled) => ({ laws, ...(Object.keys(set).length ? { set } : {}), side });
 /** The same state with the genes of all cells: a card works them out. */
 async function allGenes(device: GPUDevice, { laws, set, side }: Compiled, state: State): Promise<State> {
   const world = await open({ device, compiled: compile(laws, { set, side, still: true }), state }),

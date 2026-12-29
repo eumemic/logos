@@ -1,7 +1,7 @@
 // States that hold births instead of the genes of all cells: are the genes that come of them the same, to the last bit? How much memory does that take? And is refused what can't be right?
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keysOf, plan } from "../src/births.ts";
+import { keysOf, PASTS, plan } from "../src/births.ts";
 import type { Births } from "../src/births.ts";
 import { compile } from "../src/compile.ts";
 import type { Compiled } from "../src/compile.ts";
@@ -38,6 +38,60 @@ for (const name of ["genes", "genesnet", "trade2", "soupnet", "large"])
     }
     if (name !== "soupnet") assert.equal(states[2].past!.length, 2); // (there nobody is born any more under the second laws)
   });
+test("births say enough if a world without a soup goes on from one with a soup", async () => {
+  const laws = lawsOf("soupnet"),
+    dry = laws
+      .split("\n")
+      .filter((l) => !/has soup|-> soup|soup\[\w+\] ->/.test(l))
+      .join("\n")
+      .replace("soup[door], soup[key_], besides(soup, door)", "light, energy, light")
+      .replace("+ 1 soup[door] ", ""),
+    wet = kept(laws),
+    now = kept(dry),
+    a = await openHere({ compiled: wet, state: anything(wet, 100), seed: 1 });
+  await a.go(8);
+  const state = asFile(await a.state()),
+    whole = await a.state({ genes: true });
+  a.close();
+  for (const s of [state, whole]) for (const name of ["place.soup.words", "place.soup.amounts"]) delete s.lists[name];
+  assert.ok(state.lists["birth.step"].data.length > 20);
+  assert.equal(await genesOf(now, state), await mark(whole));
+});
+test("births say enough if laws speak of the size of the world, and it has become larger since", async () => {
+  const laws = world({ divides: "    child.teeth = side / 100 + 0.1 * teeth" }),
+    small = kept(laws),
+    large = kept(laws, 64);
+  let w = await openHere({ compiled: small, state: anything(small, 100), seed: 1 });
+  await w.go(20);
+  const larger = (s: State): State => ({
+      ...s,
+      side: 64,
+      lists: Object.fromEntries(
+        Object.entries(s.lists).map(([name, l]) => {
+          if (!name.startsWith("place.")) return [name, l];
+          const row = l.data.length / 32 ** 2,
+            data = l.data.slice(0, 0).constructor as new (n: number) => Float32Array<ArrayBuffer>,
+            all = new data(64 * 64 * row);
+          for (let y = 0; y < 32; y++)
+            all.set(l.data.subarray(y * 32 * row, (y + 1) * 32 * row) as Float32Array<ArrayBuffer>, y * 64 * row);
+          return [name, { ...l, shape: [64, 64, ...l.shape.slice(2)], data: all }];
+        }),
+      ),
+    }),
+    state = asFile(larger(await w.state())),
+    whole = await mark(larger(await w.state({ genes: true })));
+  w.close();
+  assert.equal(await genesOf(large, state), whole);
+  w = await openHere({ compiled: large, state, seed: 1 });
+  await w.go(20);
+  const later = asFile(await w.state());
+  assert.deepEqual(
+    later.past!.map((p) => p.side),
+    [32, 64],
+  );
+  assert.equal(await genesOf(large, later), await mark(await w.state({ genes: true })));
+  w.close();
+});
 test("the same state is the same file, whether one has saved on the way or not", async () => {
   const compiled = kept(lawsOf("genesnet")),
     files: Uint8Array[] = [];
@@ -84,7 +138,7 @@ function tree(luck: () => number, first: number, steps: number): Births {
     mother,
     step,
     who: living,
-    past: [{ logos: 1, laws: "", seed: 3, births: mother.length }],
+    past: [{ logos: 1, laws: "", side: 32, seed: 3, births: mother.length }],
   };
 }
 test("births can be worked out with one more place than there are living cells", () => {
@@ -182,6 +236,26 @@ test("if there were more births than the card could note down, the state holds a
   assert.ok(!hasBirths(check(compiled, await w.state())));
   w.close();
 });
+test("under very many different laws a state holds all genes, so that nobody has to compile them all", async () => {
+  const compiled = kept(lawsOf("genes")),
+    w = await openHere({ compiled, state: anything(compiled, 100), seed: 1 });
+  await w.go(20);
+  const state = asFile(await w.state()),
+    [past] = state.past!,
+    many = (n: number) =>
+      asFile({ ...state, past: Array.from({ length: n }, (_, k) => ({ ...past, births: k ? 1 : past.births - n + 1 })) });
+  w.close();
+  assert.throws(() => many(PASTS + 1), /33 different laws and seeds, and 32 are the most/);
+  for (const [n, births] of [
+    [PASTS - 1, true],
+    [PASTS, false],
+  ] as const) {
+    const v = await openHere({ compiled, state: many(n), seed: 2 });
+    await v.go(5);
+    assert.equal(hasBirths(await v.state()), births);
+    v.close();
+  }
+});
 test("births that can't be right are refused", async () => {
   const laws = lawsOf("genesnet"),
     compiled = kept(laws),
@@ -222,6 +296,71 @@ test("births that can't be right are refused", async () => {
     said((s) => (s.past![0].births -= 1)),
     /and `past` speaks of/,
   );
+  assert.match(
+    said((s) => {
+      const mother = list(s, "birth.mother"),
+        n = mother.length; // the last birth is that of a cell without daughters: now this is another one, and she doesn't live
+      s.lists["birth.mother"] = { kind: "U32", shape: [n + 1], data: Uint32Array.from([...mother, 0]) };
+      s.lists["birth.step"] = { kind: "U32", shape: [n + 1], data: Uint32Array.from([...list(s, "birth.step"), 50]) };
+      s.past![0].births += 1;
+    }),
+    /birth \d+ leads to no living cell/,
+  );
+  // (first cells of whom nobody comes could be more than there is room for)
+  assert.match(
+    said((s) => {
+      const first = s.lists["first.key"].data.length;
+      for (const [name, l] of Object.entries(s.lists))
+        if (name.startsWith("first.")) {
+          const row = l.data.length / first,
+            data = Float32Array.from([...l.data, ...l.data.subarray(0, row)]);
+          s.lists[name] = {
+            ...l,
+            shape: [first + 1, ...l.shape.slice(1)],
+            data: l.kind === "U32" ? Uint32Array.from(data) : data,
+          };
+          if (l.kind === "U16" || l.kind === "I16") s.lists[name].data = new (l.data.constructor as Uint16ArrayConstructor)(data);
+        }
+      s.lists["first.key"].data = Uint32Array.from([...right.lists["first.key"].data, 5]);
+      list(s, "birth.mother").forEach((m, b, all) => (all[b] = m < first ? m : m + 1));
+      list(s, "cell.birth").forEach((n, i, all) => (all[i] = n < first ? n : n + 1));
+    }),
+    /nobody comes from first cell \d+/,
+  );
+  assert.match(
+    said(() => {}, { ...compiled, about: { ...compiled.about, births: false } }),
+    /births don't say enough/,
+  );
+  assert.match(
+    said((s) => (s.past![0].set = { nothing: 1 })),
+    /This world has no knob called `nothing`/,
+  );
+  // What stands in the head of a file belongs to its births, or it isn't there
+  const head = (change: (past: any) => unknown) => {
+    const file = write({ ...right, past: change(structuredClone(right.past)) as State["past"] });
+    return () => read(file);
+  };
+  assert.throws(
+    head(([p]) => [p, { ...p, births: 0 }]),
+    /`past`\) can't be read/,
+  );
+  assert.throws(
+    head(([p]) => [{ ...p, side: 33 }]),
+    /`past`\) can't be read/,
+  );
+  const whole = await w.state({ genes: true }),
+    /** The same file with something else in `__metadata__`. */
+    saying = (file: Uint8Array, about: object) => {
+      const long = Buffer.from(file).readUInt32LE(0),
+        { __metadata__: old, ...lists } = JSON.parse(Buffer.from(file.subarray(8, 8 + long)).toString()),
+        text = JSON.stringify({ __metadata__: { ...old, ...about }, ...lists }),
+        size = Buffer.alloc(8);
+      size.writeUInt32LE(text.length);
+      return Buffer.concat([size, Buffer.from(text), file.subarray(8 + long)]);
+    };
+  assert.throws(() => read(saying(write(whole), { past: "[]" })), /there is one without the other/);
+  assert.throws(() => read(saying(write(right), { past: undefined })), /there is one without the other/);
+  assert.ok(!Buffer.from(write({ ...whole, past: right.past })).includes("laws"));
   assert.match(
     said((s) => (s.past![0].logos = 99)),
     /are for version 99 of Logos/,
