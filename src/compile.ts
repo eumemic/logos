@@ -4,6 +4,7 @@ import { Mistakes, read } from "./laws.ts";
 import { write } from "./wgsl.ts";
 import type { Carried, Gene, Net, Water } from "./graph.ts";
 import type { Field } from "./state.ts";
+import type { Still } from "./texts.ts";
 export { Mistakes };
 
 /** What run.ts has to know about a world. */
@@ -17,6 +18,8 @@ export interface About {
   room: number;
   most: number;
   cells: number;
+  /** If cells stay where they are, because they have very many genes: where it stands which places are free. Otherwise they are sorted now and then. */
+  still?: Still;
   /** How many words of 32 bits the genes of a cell take, and how many numbers it carries. */
   words: number;
   state: number;
@@ -38,7 +41,7 @@ export interface About {
   floats: number;
   soup?: { places: number; each: number };
 }
-/** Where the parts of a net lie among the genes. */
+/** Where the parts of a net lie among the genes (`connectionAt` in wgsl.ts finds a single one). */
 export interface NetPlaces {
   /** Where its genes begin and end, and where those of what it says begin. */
   from: number;
@@ -48,7 +51,9 @@ export interface NetPlaces {
   wide: number;
   each: number;
   bias: number;
-  outputs: { name: string; first: number; many: number; at: number }[];
+  /** How many numbers it says in all, and which ones they are. */
+  many: number;
+  outputs: { name: string; first: number; many: number }[];
 }
 /** Where everything lies in memory. */
 export interface Places {
@@ -92,17 +97,19 @@ export interface CompileOptions {
   dark?: boolean;
   /** So many bytes it may take on the card. Then there are fewer places for cells than the laws have room for. That changes nothing in the world, unless it gets more cells than that: then it can't go on on this device, and says so. */
   memory?: number;
+  /** For tests: true keeps cells where they are, which is usual only if they have very many genes. It changes nothing in a world. */
+  still?: boolean;
 }
 
 /** Compiles laws for a world of this size, or throws Mistakes. */
 export function compile(
   text: string,
-  { name = "world", side = 512, dark = false, set = {}, memory }: CompileOptions = {},
+  { name = "world", side = 512, dark = false, set = {}, memory, still }: CompileOptions = {},
 ): Compiled {
   const { world, form, notes, remarks, things, spots, facts } = read(text, { side, dark, set });
   let written: Pick<Compiled, "files" | "about" | "places">;
   try {
-    written = write({ ...world, memory });
+    written = write({ ...world, memory, still });
   } catch (e) {
     // What the writer can't do (yet) is told like any other mistake, with the line that it is about
     const why = (e as Error).message,

@@ -2,12 +2,12 @@
 // usage: deno run --no-check --allow-read --allow-env --allow-sys --unstable-webgpu test/deno.ts [WORLD ...]
 import { readFileSync } from "node:fs";
 import { compile } from "../src/compile.ts";
-import { lawsOf, recipeOf, WORLDS } from "./help.ts";
+import { lawsOf, recipeOf, TESTED } from "./help.ts";
 import { alsoLarge, suite } from "./suite.ts";
 
-const names = process.argv.slice(2).filter((n) => WORLDS.includes(n)),
+const names = process.argv.slice(2).filter((n) => TESTED.includes(n)),
   worlds = await Promise.all(
-    (names.length ? names : WORLDS).map(async (name) => ({ name, laws: lawsOf(name), recipe: await recipeOf(name) })),
+    (names.length ? names : TESTED).map(async (name) => ({ name, laws: lawsOf(name), recipe: await recipeOf(name) })),
   ),
   marks = JSON.parse(readFileSync(`${import.meta.dirname}/marks.json`, "utf8")),
   adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }),

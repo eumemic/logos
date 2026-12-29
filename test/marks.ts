@@ -4,13 +4,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { card, device } from "../src/here.ts";
 import { VERSION } from "../src/version.ts";
-import { lawsOf, recipeOf, WORLDS } from "./help.ts";
+import { lawsOf, recipeOf, TESTED } from "./help.ts";
 import { alsoLarge, noted, suite } from "./suite.ts";
 import type { Known, Marks } from "./suite.ts";
 
 const FILE = `${import.meta.dirname}/marks.json`;
 export const worlds: Known[] = alsoLarge(
-  await Promise.all(WORLDS.map(async (name) => ({ name, laws: lawsOf(name), recipe: await recipeOf(name) }))),
+  await Promise.all(TESTED.map(async (name) => ({ name, laws: lawsOf(name), recipe: await recipeOf(name) }))),
 );
 export const marks = (): Marks => JSON.parse(readFileSync(FILE, "utf8"));
 

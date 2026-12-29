@@ -192,7 +192,7 @@ A number for each of the others can have a name, too: `bites = 10% * fit(teeth, 
 
 `about`: anything the cell knows; numbers, rows, directions. `says`: names for what comes out; these are plain numbers without bounds, so squeeze them: `sigmoid(push)`, `tanh(turn)`, `softmax(tone)`. The weights are inherited without being mentioned. The units keep their values from step to step, so a net remembers. Give it a constant 1 as one of its senses. For directions let it say how strongly it wants to go somewhere: `speed = 0.3 * tanh(to_grass * toward(grass) + to_scent * toward(scent))`. Where numbers differ by powers of ten, their logarithm is easier to sense: `log(0.01 + scent)`.
 
-A net has 32 units at most, and all nets of a cell together 700 connections: units * (senses + units + outputs), for example 12 units with 40 senses and 4 outputs. If the cell needs what the net says later on, for example when it divides, let it remember it: `remembers ready`, and then `says ready`.
+A net has 32 units at most, and all nets of a cell together 16,000 connections: units * (senses + units + outputs). Mind the memory: each takes 2 bytes in every cell. From about 1,000 on it also takes much more time, and fewer cells fit on a phone. If the cell needs what the net says later on, for example when it divides, let it remember it: `remembers ready`, and then `says ready`.
 
 ## Soups: very many different things
 
@@ -214,7 +214,7 @@ On a square there is room for 15 different words (or `holds 7`, `holds 31`). The
 world
   room = 1.5                                    # for how many cells there is room, on a square on the average
   mutation = 5% by 0.3                          # how often a gene changes when it is copied, and by how much
-  swap = 2%                                     # in so many daughters two places of a row trade places, in all genes that have one for each (taste[food], greed[food]) together
+  swap = 2%                                     # in so many daughters two places of a row trade places, in all genes that have one for each (taste[food], greed[food]) together, and in nets: what they sense of them, and what they say about them
 ```
 
 All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a world with nets), `mutation` as it stands here, and nothing trades places. Where there is no more room, luck decides who can have a daughter. A good world never gets that far.

@@ -16,11 +16,15 @@ export const WORLDS = named(`${HERE}/../worlds`);
 /** Small texts in ./cases, each about something else. */
 export const CASES = named(`${HERE}/cases`);
 
+/** What every device is to compute the same: all worlds, and a case with a large net, for which the compiler goes another way. */
+export const TESTED = [...WORLDS, "large"];
+
 /** The laws of a world or of a case. */
 export const lawsOf = (name: string): string =>
   readFileSync(WORLDS.includes(name) ? `${HERE}/../worlds/${name}.logos` : `${HERE}/cases/${name}.logos`, "utf8");
 /** How a world begins, as it is written beside its laws. */
 export async function recipeOf(name: string): Promise<Recipe & { rest?: number }> {
+  if (name === "large") return { side: 128, cells: 2000, seed: 1, place: { food: 1 }, cell: { energy: 0.6 } };
   const file = `${HERE}/../worlds/${name}.start`;
   return existsSync(`${file}.json`) ? JSON.parse(readFileSync(`${file}.json`, "utf8")) : (await import(`${file}.js`)).default;
 }

@@ -269,8 +269,10 @@ wrong("a name that states use", { cell: "  remembers key" }, "Every cell has a `
 wrong("too many units", { step: "    think with 64 units about grass says push" }, "1 to 32 units", "64");
 wrong(
   "too many connections",
-  { step: "    think with 32 units about food, taste, grass says push\n    fear = push" },
-  "700 are the most",
+  {
+    step: "    think with 32 units about (0..127) * grass, (0..127) * energy says push\n    think with 32 units about (0..127) * grass, (0..127) * energy says pull\n    fear = push + pull",
+  },
+  "16000 are the most",
   "think with",
 );
 wrong(
@@ -280,11 +282,6 @@ wrong(
   "says teeth",
 );
 wrong("a net that says nothing", { step: "    think with 4 units about grass" }, "says turn, push", "think");
-wrong(
-  "rows whose places are exchanged, with a net",
-  { top: "world\n  swap = 2%", step: "    think with 4 units about grass says push\n    fear = push" },
-  "leave out `swap`",
-);
 
 // --- what belongs to a state and not to laws
 for (const [line, words] of [

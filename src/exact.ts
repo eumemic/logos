@@ -276,7 +276,8 @@ export function strict(code: string): string {
       return { x: plain, t: "f32", c: args[0].whole };
     }
     if (name === "vec4f" && args.length === 1 && args[0].t === "vec4i") return { x: `whole4(${args[0].x})`, t: "vec4f" };
-    if (name in VEC || ["u32", "i32", "bool"].includes(name)) return { x: plain, t: name };
+    if (name in VEC || ["u32", "i32", "bool"].includes(name))
+      return { x: plain, t: name, net: args.length && args.every((a) => a.net === "gene") ? "gene" : undefined };
     if (name === "unpack2x16float") return { x: plain, t: "vec2f" };
     if (name === "pack2x16float") return { x: `${name}(gene2(${args[0].x}))`, t: "u32" };
     if (name.startsWith("atomic") || name === "workgroupUniformLoad") return { x: plain, t: args[0].t };
@@ -351,7 +352,7 @@ export function strict(code: string): string {
           a = {
             x: `${a.x}.${f}`,
             t: f.length === 1 ? VEC[a.t][0] : `vec${f.length}${VEC[a.t][0][0]}`,
-            net: a.net === "genes" ? "gene" : undefined,
+            net: a.net === "genes" ? "gene" : a.net === "in" ? "in" : undefined,
           };
         else a = { x: `${a.x}.${f}`, t: (structs[a.t] ?? fail(`${a.x} has no parts`))[f] ?? fail(`no part ${f}`) };
       } else return a;
@@ -378,9 +379,9 @@ export function strict(code: string): string {
     return a;
   };
   /** Which numbers go into a net, by the names that texts.ts gives them. */
-  const NET = /^(in_|out_)/;
+  const NET = /^(in_|out_|both_)/;
   const stored = (left: Part, right: Part) => {
-    if (NET.test(left.x)) return `B1(${right.x})`;
+    if (NET.test(left.x)) return `B${FLOATS[right.t] ?? 1}(${right.x})`;
     if (isFloat(right.t) && (/^(next|state|cells)\b/.test(left.x) || /\.(place|speed|energy)$/.test(left.x)))
       return `K${FLOATS[right.t] ?? 1}(${right.x})`;
     return right.x;

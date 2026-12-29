@@ -14,9 +14,10 @@ import { Carried, Gene, Net, Soup, XY, mul, node, num, Water } from "./graph.ts"
 import type { Num, NumKind, Rule } from "./graph.ts";
 import { strict } from "./exact.ts";
 import { bounds } from "./pairs.ts";
+import { placesInNet, roundUp } from "./places.ts";
 import { isSide } from "./state.ts";
 import * as texts from "./texts.ts";
-import type { About, NetPlaces, Places } from "./compile.ts";
+import type { About, Places } from "./compile.ts";
 
 /** What a cell does to the world, and what it has from now on: "speed", "energy" or the name of a part. Takes are "caught" with args [which part, x, y] and data [water]. */
 export interface Lived {
@@ -42,6 +43,8 @@ export interface WorldRule {
   swap: number;
   /** So many bytes it may take at most, if somebody has said that. */
   memory?: number;
+  /** Whether genes stay where they are while cells are sorted. If nobody says so, that depends on how many there are. */
+  still?: boolean;
   knobs: Record<string, [number, number, number]>;
   waters: (Water | Soup)[];
   /** What cells inherit and carry, in the order of the laws. */
@@ -69,9 +72,11 @@ interface Heads {
 
 /** Squares: how far from its place a cell may look and act. */
 const REACH = 8;
-/** So many units a net can have, and so many connections all nets of a cell together. Larger ones would need several lanes for a cell. */
+/** So many units a net can have, and so many connections all nets of a cell together: 32 kB for each cell. */
 const UNITS = 32,
-  CONNECTIONS = 700;
+  CONNECTIONS = 16_000,
+  // From so many words of genes on cells stay where they are. Smaller ones are sorted by place now and then, so that neighbours lie side by side in memory; for large ones that would take twice the memory, and more time than it saves
+  LONG = 512;
 // The buffer `list` begins with a few counts. From ROW on it says who divides in this step.
 const ROW = 8;
 
@@ -176,8 +181,6 @@ const isNothing = (n: Num) => n.constant && n.data === 0;
 const inMemory = (row: Num) => row.op === "gene" || row.op === "held";
 /** The two numbers of a direction as a list, or an empty list if there is no direction. */
 const pair = (at?: XY | null): Num[] => (at ? [at.x, at.y] : []);
-/** The next multiple of `size` from n on. */
-const roundUp = (n: number, size: number) => size * Math.ceil(n / size);
 
 // ---------- where everything lies in memory
 
@@ -196,6 +199,8 @@ class Layout implements Places {
   words = 0;
   carried: Places["carried"] = new Map();
   state = 0;
+  /** Not null if cells stay where they are. */
+  still: texts.Still | null = null;
   rounds: Round[];
   wishes = new Map<Num, { at: number; roll: string; luck: string }>();
   totals: number[] = [];
@@ -210,6 +215,7 @@ class Layout implements Places {
     this.placeWaters(world.waters);
     this.placeGenes(world.parts);
     this.placeCarried(world.parts);
+    if (world.still ?? this.words >= LONG) this.stay(roundUp(mostOf(this.room), 64));
     this.rounds = askingRounds(rule);
     this.placeAsked(rule);
     if (world.memory) this.fitInto(world.memory);
@@ -217,12 +223,22 @@ class Layout implements Places {
   /** Leaves out so many places for cells that everything together takes no more than this. What happens in a world doesn't depend on how many there are, as long as they are enough; if they aren't, that is noticed. */
   fitInto(memory: number) {
     const usual = this.cells,
-      bytes = memoryOf(this);
+      bytes = memoryOf(this),
+      /** What it takes with so many places. */
+      hold = (cells: number): number => {
+        if (this.still) this.stay(cells);
+        else this.cells = cells;
+        return memoryOf(this);
+      };
     if (bytes <= memory) return;
-    this.cells = 64; // what it takes without cells, and with each of them
-    const least = memoryOf(this),
+    const least = hold(64),
       each = (bytes - least) / (usual - 64);
-    this.cells = Math.min(Math.max(64 * Math.floor((memory - least) / each / 64), 64), usual);
+    hold(Math.min(Math.max(64 * Math.floor((memory - least) / each / 64), 64), usual));
+  }
+  /** So many places for cells that stay where they are. Those of the dead are free at once, so as many are enough as there can be cells. */
+  stay(cells: number) {
+    this.cells = cells;
+    this.still = { free: ROW + cells, born: ROW + 2 * cells };
   }
 
   /** `room`: so many cells can live, `cells`: so many places there are for them, half as many again, because those of the dead are free only after the cells have been sorted. */
@@ -259,6 +275,7 @@ class Layout implements Places {
   placeGenes(parts: WorldRule["parts"]) {
     let at = 0;
     for (const net of parts.filter((p) => p instanceof Net)) {
+      if (net.units > UNITS) throw new Error(`${net.name} has ${net.units} units: there can be ${UNITS} at most.`);
       this.genes.set(net, at);
       const places = placesInNet(net, at);
       this.nets.set(net, places);
@@ -314,31 +331,6 @@ class Layout implements Places {
 
 const placeIn = (at: number, square: string, wide: number) => `${at}u + ${square}${wide > 1 ? ` * ${wide}u + e` : ""}`;
 
-/** Where the genes of a net lie, its connections. First come those of its units: each has one for each sense and one for each unit (`wide` in all). Then those
- *  of what it says: each number has one for each unit, one for its bias, and one that isn't used (`each` in all, the bias at `bias`). All rows are even. */
-function placesInNet(net: Net, at: number): NetPlaces {
-  if (net.units > UNITS) throw new Error(`${net.name} has ${net.units} units: there can be ${UNITS} at most.`);
-  const wide = roundUp(net.senses + net.units, 2),
-    bias = roundUp(net.units, 2),
-    each = bias + 2,
-    out = at + net.units * wide,
-    outputs: NetPlaces["outputs"] = [];
-  let first = 0;
-  for (const [name, many] of Object.entries(net.says)) {
-    outputs.push({ name, first, many, at: out + first * each });
-    first += many;
-  }
-  return {
-    from: at,
-    wide,
-    bias,
-    each,
-    out,
-    outputs,
-    end: out + first * each,
-  };
-}
-
 /** What cells ask for, in rounds. Something can depend on what others put down in the same step: then it has to wait until all have done that, and comes in the
  *  round after them. Gives back [{ takes, scoops, totals }, ...], with the numbers of the totals in the rule. */
 function askingRounds({ takes, scoops, totals }: Rule): Round[] {
@@ -383,11 +375,7 @@ function check(world: WorldRule, layout: Layout, rule: Rule) {
   const connections = [...layout.nets.values()].reduce((sum, net) => sum + net.end - net.from, 0);
   if (connections > CONNECTIONS)
     throw new Error(
-      `The nets of a cell have ${connections} connections, and ${CONNECTIONS} are the most for now: units * (senses + units) + outputs * units.`,
-    );
-  if (world.swap && layout.nets.size)
-    throw new Error(
-      "In a world with a net two places of a row can't trade places when a cell divides, for now: leave out `swap`.",
+      `The nets of a cell have ${connections} connections, and ${CONNECTIONS} are the most: units * (senses + units) + outputs * units.`,
     );
 }
 
@@ -617,7 +605,7 @@ class Pass {
       : `${net.units}u`;
   }
   gene(kind: NumKind, place: string): string {
-    return `${kind === "i" ? "any_bits" : "any_gene"}(i, ${place})`;
+    return `${kind === "i" ? "any_bits" : "any_gene"}(genome, ${place})`;
   }
   /** So many squares away, REACH at most. For fixed numbers the front end makes sure of that. They stay as they are, because they may be sums: if a place looks
    *  around before it gives something away, then the place that gets it works out the same from its own square, and looks as far as both distances together. */
@@ -690,6 +678,28 @@ class Pass {
   }
 }
 
+/** Rows of what lies between squares that more than one loop needs. For each of their numbers four squares have to be fetched, so they are worked out once and kept. */
+function oftenLooked(ends: Num[]): Set<Num> {
+  const all = need(ends),
+    times = new Map<Num, number>(),
+    /** One loop goes through a row, with all that only it needs. */
+    count = (row: Num) => {
+      const seen = new Set<Num>(),
+        visit = (n: Num) => {
+          if (n.shape === 1 || seen.has(n)) return;
+          seen.add(n);
+          if (n.op === "look") times.set(n, (times.get(n) ?? 0) + 1);
+          else n.args.forEach(visit);
+        };
+      visit(row);
+    };
+  for (const n of all) if (n.shape === 1) n.args.filter((a) => a.shape > 1).forEach(count);
+  ends.filter((n) => n.shape > 1).forEach(count);
+  return new Set([...times].filter(([n, many]) => many > 1 && n.shape >= KEPT).map(([n]) => n));
+}
+/** Shorter rows are worked out anew: a list in memory isn't worth it. */
+const KEPT = 8;
+
 /** The place k in a row, as far as there is one. `v`: what is written for k. */
 const chosen = (k: Num, v: string, row: Num) => `min(${k.kind === "i" ? v : `u32(${v})`}, ${row.shape - 1}u)`;
 
@@ -699,6 +709,8 @@ const chosen = (k: Num, v: string, row: Num) => `min(${k.kind === "i" ? v : `u32
 class Alone extends Pass {
   remembers: boolean;
   arrays = new Map<Num, string>();
+  /** Rows that are worth keeping. */
+  wanted = new Set<Num>();
   /** What needs a loop, or is only known here. */
   methods: Record<string, (n: Num) => void> = {
     sum: (n) => this.sum(n),
@@ -722,6 +734,7 @@ class Alone extends Pass {
 
   /** Works out all single numbers that these need. */
   run(ends: Num[]) {
+    this.wanted = oftenLooked(ends);
     for (const n of need(ends, this.names)) {
       this.prepare(n);
       if (n.shape === 1) this.define(n);
@@ -731,7 +744,7 @@ class Alone extends Pass {
   prepare(n: Num) {
     if (n.op === "shift" || (n.op === "choose" && !inMemory(n.args[0]))) this.keep(n.args[0]);
     if (n.op in WHERE) this.square(whereOf(n));
-    if (n.shape > 1 && GETS.includes(n.op)) this.keep(n); // it takes long to find out what one gets, and that is used several times
+    if (n.shape > 1 && (GETS.includes(n.op) || this.wanted.has(n))) this.keep(n); // it takes long to find out what one gets, or what lies between squares, and that is used several times
   }
   override define(n: Num) {
     const how = this.names.has(n) ? undefined : this.methods[n.op];
@@ -827,7 +840,7 @@ class Alone extends Pass {
     this.lines.push(
       texts.net({
         said: `said_${net.name}`,
-        many: (places.end - places.out) / places.each,
+        many: places.many,
         when: this.value(when),
         feed: fed
           .end()
@@ -851,15 +864,17 @@ class Alone extends Pass {
     const place = (e: string) => `${at}u + ${step > 1 ? `${step}u * ` : ""}${e}`,
       held = net.held && this.layout.genes.get(net.held);
     const sense = (x: string, k: string) =>
-      net.held && !v.constant ? `select(0.0, ${x}, any_gene(i, ${held}u + ${k}) >= 0.0)` : x;
-    if (v.shape > 1) this.loop("", v, (x) => `in_[${place("e")}] = ${sense(x, place("e"))};`);
-    else this.say(`in_[${at}] = ${sense(this.value(v), `${at}u`)};`);
+      net.held && !v.constant ? `select(0.0, ${x}, any_gene(genome, ${held}u + ${k}) >= 0.0)` : x;
+    if (v.shape > 1) this.loop("", v, (x) => `{ let at = ${place("e")}; in_[at >> 1u][at & 1u] = ${sense(x, "at")}; }`);
+    else this.say(`in_[${at >> 1}u][${at & 1}u] = ${sense(this.value(v), `${at}u`)};`);
   }
   /** What an output of a net is called, once the net has thought. */
   override said(n: Num): string {
     const [net, name] = n.data as [Net, string],
       { first } = this.layout.nets.get(net)!.outputs.find((o) => o.name === name)!;
-    return `said_${net.name}[${first}u${inTurn(n)}]`;
+    return n.shape > 1
+      ? `said_${net.name}[(${first}u + e) >> 2u][(${first}u + e) & 3u]`
+      : `said_${net.name}[${first >> 2}u][${first & 3}u]`;
   }
 
   // --- what the rule does
@@ -1146,7 +1161,7 @@ function cellsFile(world: WorldRule, layout: Layout, lived: Lived, heads: Heads)
   const soups = soup
     ? texts.soup(soupNumbers(soup)) + texts.soupCells({ places: soup.places }) + strangersOf(shared, soup, 1)
     : "";
-  const read = texts.readAlone({ words, looks: looksOf(layout) }),
+  const read = texts.readAlone({ words, still: !!layout.still, looks: looksOf(layout) }),
     eager = texts.eager + texts.eagerly,
     pairs = nets.size ? texts.genePair : "";
   return heads.whole("f32", true) + shared.text + soups + eager + read + pairs + [...asks, live, split].join("\n");
@@ -1197,7 +1212,7 @@ function liveAlone(world: WorldRule, layout: Layout, lived: Lived, shared: Share
     live.say(`pour(own, ${live.value(word)}, ${live.value(much)}, chance(${8000 + k}u));`),
   );
   carryAll(live, layout, sets);
-  live.end(lived, "atomicSub(&list[2], 1u); ", divides);
+  live.end(lived, `atomicSub(&list[2], 1u); ${layout.still ? texts.leave(layout.still) : ""}`, divides);
   return texts.passAlone({ name: "live", lines: live.text });
 }
 /** Who divides comes on the list as soon as it has lived. It is looked at as `split` sees it: with what it carries now, and where it has gone. */
@@ -1212,14 +1227,15 @@ function whoDivides(layout: Layout, shared: Shared, when: Num): string {
 function splitAlone(world: WorldRule, layout: Layout, shared: Shared): string {
   const pass = new Alone(layout, shared),
     born = divided(world),
-    { words, state } = layout;
+    { words, state, still } = layout;
   const gets = birth(pass, layout, born),
     rest = [...layout.genes].filter(([gene]) => !born.child.has(gene.name));
-  if (rest.length) gets.push(copies(world, layout, pass, rest)); // (nets are among them)
+  if (rest.length && !still) gets.push(copies(world, layout, pass, shared, rest)); // (nets are among them)
   const away = pair(born.away)
     .map((v) => pass.value(v))
     .join(", ");
-  return texts.splitAlone({ row: ROW, words, state, lines: pass.text, away, gets: gets.join("\n") });
+  const split = texts.splitAlone({ row: ROW, words, state, still, lines: pass.text, away, gets: gets.join("\n") });
+  return still ? `${split}${copyFar(world, layout, shared, still, rest)}` : split;
 }
 /** Works out what a birth changes, and gives back the lines that do it, for when it is certain that there is one. Rows are worked out before anything is
  *  stored, because they may depend on what the mother has carried so far. */
@@ -1256,35 +1272,120 @@ function store(layout: Layout, who: string, name: string, value: string): string
     e = row ? " + e" : "",
     all = (line: string) => (row ? `for (var e = 0u; e < ${part.n}u; e++) { ${line} }` : line);
   if (part instanceof Carried) return `  ${all(`state[${layout.own(part, who)}${e}] = ${value};`)}`;
-  return `  ${all(`${setGene(part)}(child, ${layout.genes.get(part)}u${e}, ${value});`)}`;
+  return `  ${all(`${setGene(part)}(born, ${layout.genes.get(part)}u${e}, ${value});`)}`;
 }
 const setGene = (gene: Gene) => (gene.kind === "bits" ? "set_bits" : "set_gene");
 
-/** The genes about which `split` says nothing: they are copied, now and then with a mistake, and at times two substances trade places in all genes that have a
- *  number for each. */
-function copies(world: WorldRule, layout: Layout, pass: Alone, genes: [Gene | Net, number][]): string {
-  const { size } = world,
-    among = amongOf(layout),
-    trades = world.swap > 0 && genes.some(([gene]) => gene instanceof Gene && gene.of);
-  pass.run([size]);
-  const lines = genes.map(([gene, at], k) => {
-    if (gene instanceof Net) return copyOfNet(layout.nets.get(gene)!.end - at, at, pass.value(size), k);
-    const roll = (j: number) => `chance(${700 + 5 * k + j}u + 1024u * e)`,
-      by = gene.size === null ? pass.value(size) : lit(gene.size),
-      from = trades && gene.of && gene.n === among ? texts.traded(lit(world.swap)) : "e",
-      read = gene.kind === "bits" ? "any_bits" : "any_gene";
-    return (
-      `    for (var e = 0u; e < ${gene.n}u; e++) { let v = ${read}(i, ${at}u + ${from}); ` +
-      `${setGene(gene)}(child, ${at}u + e, ${mistake(gene, by, roll)}); }`
-    );
-  });
-  return ["  if (p.rate >= 0.0) {", ...(trades ? [texts.trades(among)] : []), ...lines, "  }"].join("\n");
+/** Genes that are copied, now and then with a mistake. At times two substances trade places in everything that has a number for each of them: in rows of genes, and in nets, where their senses and what is said about them go along. */
+class Copying {
+  /** The lines that have to be there first: who trades places. */
+  begin: string;
+  private swap: number;
+  private among: number;
+  private size: string;
+  private nets: Map<Net, Num>;
+  constructor(world: WorldRule, layout: Layout, pass: Alone, shared: Shared, genes: [Gene | Net, number][]) {
+    const among = (this.among = amongOf(layout)),
+      thinking = new Map(world.lives.rule.nets.map((n) => [n.data[0] as Net, n]));
+    this.swap = world.swap > 0 && genes.some(([gene]) => gene instanceof Net || gene.of) ? world.swap : 0;
+    this.nets = thinking;
+    if (this.swap) {
+      shared.declare(texts.otherPlace);
+      for (const [net, { args, data }] of thinking) {
+        const { wide, each, outputs } = layout.nets.get(net)!,
+          rows = args.slice(1),
+          senses = (data[1] as [number, boolean][])
+            .map(([at, paired]): [number, number, number] => [at, paired ? 2 : 1, rows.splice(0, paired ? 2 : 1)[0].shape])
+            .filter(([, , many]) => many === among)
+            .map(([at, step]): [number, number] => [at, step]),
+          out = net.units * wide,
+          says = outputs.filter(({ many }) => many === among).map(({ first }) => out + first * each);
+        shared.declare(texts.movedInNet({ name: net.name, among, out, wide, each, senses, says }));
+      }
+    }
+    for (const [gene] of genes)
+      if (gene instanceof Net) {
+        const { from, out, wide, each, many } = layout.nets.get(gene)!;
+        shared.declare(texts.inNet({ name: gene.name, units: gene.units, wide, many, each, out: out - from }));
+      }
+    pass.run([world.size]);
+    this.size = pass.value(world.size);
+    this.begin = this.swap ? texts.trades(among) : "";
+  }
+  /** Which gene of its mother becomes the gene e of these. */
+  from(gene: Gene | Net): string {
+    if (!this.swap) return "e";
+    const moved = (what: string) => texts.traded(lit(this.swap), `${what}(e, a_, b_)`);
+    if (gene instanceof Net) return moved(`moved_${gene.name}`);
+    if (gene.of && gene.n === this.among) return moved("other_place");
+    const net = [...this.nets.keys()].find((net) => net.held === gene);
+    return net ? moved(`moved_sense_${net.name}`) : "e";
+  }
+  /** What becomes of a gene v. `k`: which one of all it is, because each has chance of its own. */
+  becomes(gene: Gene | Net, k: number): string {
+    if (gene instanceof Net) return `select(v, ${this.changed(k)}, ${this.changes(k)})`;
+    return mistake(gene, gene.size === null ? this.size : lit(gene.size), this.roll(k));
+  }
+  roll(k: number) {
+    return (j: number) => `chance(${700 + 5 * k + j}u + 1024u * e)`;
+  }
+  /** Whether a connection of a net changes, and how. */
+  changes(k: number): string {
+    return `${this.roll(k)(0)} < p.rate`;
+  }
+  changed(k: number): string {
+    return `clamp(v + (${this.roll(k)(1)} + ${this.roll(k)(2)} - 1.0) * ${this.size}, -8.0, 8.0)`;
+  }
 }
-/** The connections of a net, one after the other. Only those that change have to be written: all have been copied already. */
-function copyOfNet(many: number, at: number, by: string, k: number): string {
-  const roll = (j: number) => `chance(${700 + 5 * k + j}u + 1024u * e)`,
-    changed = `clamp(v + (${roll(1)} + ${roll(2)} - 1.0) * ${by}, -8.0, 8.0)`;
-  return `    for (var e = 0u; e < ${many}u; e++) { if (${roll(0)} < p.rate) { let v = any_gene(i, ${at}u + e); set_gene(child, ${at}u + e, ${changed}); } }`;
+const isBits = (gene: Gene | Net) => gene instanceof Gene && gene.kind === "bits";
+/** How many genes these are, and how many places they take. (In a net some places are empty.) */
+function longOf(layout: Layout, gene: Gene | Net): { many: number; places: number } {
+  if (gene instanceof Gene) return { many: gene.n, places: gene.n };
+  const { from, end, wide, each, many } = layout.nets.get(gene)!;
+  return { many: gene.units * wide + many * each, places: end - from };
+}
+/** Where the gene e of these lies, counted from the first one. */
+const placed = (gene: Gene | Net, e: string) => (gene instanceof Net ? `placed_${gene.name}(${e})` : e);
+/** The genes about which `split` says nothing. All have been copied already as the mother has them. */
+function copies(world: WorldRule, layout: Layout, pass: Alone, shared: Shared, genes: [Gene | Net, number][]): string {
+  const copying = new Copying(world, layout, pass, shared, genes),
+    lines = genes.map(([gene, at], k) => {
+      const [read, set] = isBits(gene) ? ["any_bits", "set_bits"] : ["any_gene", "set_gene"];
+      const { many } = longOf(layout, gene),
+        [from, to] = [placed(gene, copying.from(gene)), placed(gene, "e")];
+      // Of many connections only few change, and only those have to be written
+      if (gene instanceof Net && !copying.begin)
+        return `    for (var e = 0u; e < ${many}u; e++) { if (${copying.changes(k)}) { let to = ${at}u + ${to}; let v = any_gene(genome, to); set_gene(born, to, ${copying.changed(k)}); } }`;
+      return `    for (var e = 0u; e < ${many}u; e++) { let v = ${read}(genome, ${at}u + ${from}); ${set}(born, ${at}u + ${to}, ${copying.becomes(gene, k)}); }`;
+    });
+  return ["  if (p.rate >= 0.0) {", ...(copying.begin ? [copying.begin] : []), ...lines, "  }"].join("\n");
+}
+/** The same if cells stay where they are, in a pass of its own: what becomes of the gene h, whichever it is. What `split` has set stays. */
+function copyFar(world: WorldRule, layout: Layout, shared: Shared, still: texts.Still, genes: [Gene | Net, number][]): string {
+  const pass = new Alone(layout, shared),
+    { size } = world;
+  if (dependsOn([size], ["cell", "held", "look", "square", "total", "luck", "every"]))
+    throw new Error("If a cell inherits so much, `mutation ... by` may only depend on what it inherits.");
+  const copying = new Copying(world, layout, pass, shared, genes),
+    lines = [...layout.genes]
+      .sort((a, b) => a[1] - b[1])
+      .map(([gene, at]) => {
+        const k = genes.findIndex(([g]) => g === gene),
+          read = isBits(gene) ? "any_bits" : "any_gene",
+          becomes = k < 0 ? "" : copying.becomes(gene, k);
+        const line =
+          k < 0
+            ? "b = any_bits(born, h);"
+            : `if (p.rate >= 0.0) { let e = ${gene instanceof Net ? `counted_${gene.name}(h - ${at}u)` : `h - ${at}u`}; ${gene instanceof Net ? "if (e != 0xffffffffu) { " : ""}let v = ${read}(genome, ${at}u + ${placed(gene, copying.from(gene))}); b = ${isBits(gene) ? becomes : `pack2x16float(vec2f(${becomes}, 0.0)) & 0xffffu`}; }${gene instanceof Net ? " }" : ""}`;
+        return `      ${at ? "else " : ""}if (h < ${at + longOf(layout, gene).places}u) { ${line} }`;
+      });
+  return texts.copy({
+    row: ROW,
+    words: layout.words,
+    still,
+    lines: `${pass.text}\n${copying.begin}`,
+    gene: lines.join("\n"),
+  });
 }
 /** What becomes of a gene v when it is copied. `by`: by how much it changes, `roll`: luck, another one for each j. */
 function mistake(gene: Gene, by: string, roll: (j: number) => string): string {
@@ -1304,10 +1405,11 @@ const amongOf = (layout: Layout) => Math.max(...[...layout.waters.keys()].map((w
 
 // ---------- order.wgsl and view.wgsl, and what all files begin with
 
-/** Cells are counted and sorted. */
+/** Cells are counted, and sorted unless they stay where they are. */
 function orderFile(layout: Layout, heads: Heads): string {
-  const { side, cells, room, state, words } = layout;
-  return heads.start + texts.order({ side, cells, room, state, words, row: ROW, blocks: blocksOf(layout) });
+  const { side, cells, room, state, words, still } = layout,
+    sorting = still ? "" : texts.sorting({ side, blocks: blocksOf(layout), state, words });
+  return heads.start + texts.counting({ cells, room, row: ROW }) + sorting;
 }
 /** Where in `list` the sums lie that are needed for sorting: behind the numbers for each cell or square. */
 const blocksOf = ({ cells, squares }: Layout) => ROW + Math.max(cells, squares);
@@ -1333,7 +1435,7 @@ function viewFile(layout: Layout, { cells, places }: WorldRule["view"], heads: H
   }
   const text = passes.join("\n"),
     looks = looksOf(layout),
-    read = texts.readAlone({ words, looks }),
+    read = texts.readAlone({ words, still: !!layout.still, looks }),
     soups = soup ? texts.soup(soupNumbers(soup)) + strangersOf(shared, soup) : "";
   return heads.whole("f32", true) + shared.lines + soups + read + text;
 }
@@ -1360,7 +1462,8 @@ function aboutOf(world: WorldRule, layout: Layout, law: boolean): About {
     side,
     cells,
     room,
-    most: room + Math.ceil(6 * Math.sqrt(room)), // when many divide at once near the limit, luck decides, and a few more than that can come about
+    most: mostOf(room),
+    ...(layout.still ? { still: layout.still } : {}),
     words,
     state,
     rounds: spreadRounds(layout),
@@ -1378,22 +1481,24 @@ function aboutOf(world: WorldRule, layout: Layout, law: boolean): About {
     ...(soup ? { soup: { places: soup.places, each: soupNumbers(soup).each } } : {}),
   };
 }
-/** How many bytes all of it takes. Cells are sorted from one room into another, so these are there twice. */
+/** How many cells there can be at most: when many divide at once near the limit, luck decides, and a few more than there is room for can come about. */
+const mostOf = (room: number) => room + Math.ceil(6 * Math.sqrt(room));
+/** How many bytes all of it takes. If cells are sorted, they go from one room into another, so there are two. */
 const memoryOf = (layout: Layout): number =>
   Object.values(sizesOf(layout)).reduce(
     (sum, size) => sum + size,
-    (32 + 4 * Math.max(layout.state, 1) + 4 * layout.words) * layout.cells,
+    layout.still ? 0 : (32 + 4 * Math.max(layout.state, 1) + 4 * layout.words) * layout.cells,
   );
 /** How many bytes each buffer has. */
 function sizesOf(layout: Layout): Record<string, number> {
-  const { cells, state, words, squares, floats, given, soup } = layout;
+  const { cells, state, words, squares, floats, given, soup, still } = layout;
   return {
     cells: 32 * cells,
     state: 4 * Math.max(state, 1) * cells,
     water: 4 * floats,
     next: 4 * floats,
     given: 4 * given,
-    list: 4 * (blocksOf(layout) + Math.floor(squares / 256)),
+    list: 4 * (still ? still.born + cells : blocksOf(layout) + Math.floor(squares / 256)),
     ...(soup ? { soup: 4 * squares * soupNumbers(soup).each } : {}),
     genes: 4 * words * cells,
   };
@@ -1410,8 +1515,8 @@ function passesOf(world: WorldRule, layout: Layout, law: boolean): Record<string
   const files: Record<string, string[]> = {
     ...(law ? { law: ["change"] } : {}),
     water: [...(law ? [] : ["change"]), "spread", ...(layout.soup ? ["stir"] : [])],
-    cells: [...layout.rounds.map((_, k) => askName(k)), "live", "split"],
-    order: ["plan", "close", "count", "sums", "total", "places", "shift", "sorted"],
+    cells: [...layout.rounds.map((_, k) => askName(k)), "live", "split", ...(layout.still ? ["copy"] : [])],
+    order: ["plan", "close", ...(layout.still ? [] : ["count", "sums", "total", "places", "shift", "sorted"])],
     view: ["tint", ...(world.view.places ? ["paint"] : [])],
   };
   return Object.fromEntries(Object.entries(files).flatMap(([file, passes]) => passes.map((pass) => [pass, file])));

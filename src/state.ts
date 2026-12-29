@@ -3,6 +3,7 @@
 // Here a state is { side, cells: how many, time, seed, lists: { name: { kind, shape, data } } }. Which lists there are follows from the laws (`form`, from compile). `data` is a typed array, one number after the other, the last place in `shape` first.
 // Numbers of 16 bits (F16) are Float32Arrays here, and rounded when they are written.
 import { nearest } from "./parse.ts";
+import { connectionAt, geneAt, roundUp } from "./places.ts";
 import type { Carried, Gene, Net, Soup, Water } from "./graph.ts";
 import type { Compiled, NetPlaces } from "./compile.ts";
 
@@ -420,13 +421,12 @@ const CELL = { place: [0, 2], speed: [2, 2], energy: [4, 1], age: [5, 1], key: [
 /** Where the weights of a net lie: the gene for each number of a list, in its order. */
 function weights(net: Net, at: NetPlaces, of: string): number[] {
   const out: number[] = [],
-    says = at.outputs.flatMap((o) => Array.from({ length: o.many }, (_, k) => o.at + k * at.each));
-  if (of === "senses")
-    for (let n = 0; n < net.units; n++) for (let k = 0; k < net.senses; k++) out.push(at.from + n * at.wide + k);
-  if (of === "loops")
-    for (let n = 0; n < net.units; n++) for (let k = 0; k < net.units; k++) out.push(at.from + n * at.wide + net.senses + k);
-  if (of === "says") for (const from of says) for (let k = 0; k < net.units; k++) out.push(from + k);
-  if (of === "bias") for (const from of says) out.push(from + at.bias);
+    unit = (n: number, k: number) => connectionAt(at.from, at.wide, n, k),
+    said = (r: number, k: number) => connectionAt(at.out, at.each, r, k);
+  if (of === "senses") for (let n = 0; n < net.units; n++) for (let k = 0; k < net.senses; k++) out.push(unit(n, k));
+  if (of === "loops") for (let n = 0; n < net.units; n++) for (let k = 0; k < net.units; k++) out.push(unit(n, net.senses + k));
+  if (of === "says") for (let r = 0; r < at.many; r++) for (let k = 0; k < net.units; k++) out.push(said(r, k));
+  if (of === "bias") for (let r = 0; r < at.many; r++) out.push(said(r, at.bias));
   return out;
 }
 /** Where the numbers of a list lie that a cell has: { genes: [place, ...] }, { carried: [place, ...] } or { cell: [place, ...] }. */
@@ -449,12 +449,11 @@ function placesOf(
 }
 /** A state as it lies in the memory of a card: { cells, state, genes, water, soup }. */
 export function toCard({ form, about, places }: Compiled, state: State, seed: number): Memory {
-  const N = about.cells,
-    n = state.cells,
-    cells = new Uint32Array(8 * N),
+  const n = state.cells,
+    cells = new Uint32Array(8 * n),
     cellsF = new Float32Array(cells.buffer),
-    carried = new Float32Array(Math.max(about.state, 1) * N),
-    genes = new Uint32Array(about.words * N),
+    carried = new Float32Array(Math.max(about.state, 1) * n),
+    genes = new Uint32Array(about.words * (about.still ? roundUp(n, 64) : n)),
     halves = new Uint16Array(genes.buffer),
     water = new Float32Array(about.floats),
     squares = state.side ** 2,
@@ -483,7 +482,7 @@ export function toCard({ form, about, places }: Compiled, state: State, seed: nu
     for (let i = 0; i < n; i++)
       for (let k = 0; k < row; k++) {
         const v = data[i * row + k],
-          to = i * many + at[k];
+          to = "genes" in where ? geneAt(about, i, at[k]) : i * many + at[k];
         if ("genes" in where)
           halves[to] = f.kind === "U16" ? v : angle && v >= 1 - 2 ** -12 ? 0 : gene(v); // (an angle of 1 is a full turn)
         else if ("carried" in where) carried[to] = f.kind === "F32" ? kept(v) : v;
@@ -538,7 +537,7 @@ export function fromCard(
       row = at.length;
     live.forEach((w, i) => {
       for (let k = 0; k < row; k++) {
-        const from = w * many + at[k];
+        const from = "genes" in where ? geneAt(about, w, at[k]) : w * many + at[k];
         data[i * row + k] =
           "genes" in where
             ? f.kind === "U16"

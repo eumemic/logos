@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { lawsOf, recipeOf, WORLDS } from "../help.ts";
+import { lawsOf, recipeOf, TESTED } from "../help.ts";
 import { marks } from "../marks.ts";
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { report: { type: "string" } } }),
@@ -18,7 +18,7 @@ execFileSync(join(root, "node_modules/.bin/tsc"), ["-p", join(root, "test/page/t
   stdio: "inherit",
 });
 const worlds = await Promise.all(
-    WORLDS.map(async (name) => {
+    TESTED.map(async (name) => {
       const file = `worlds/${name}.start.js`,
         program = existsSync(join(root, file));
       if (program) copyFileSync(join(root, file), join(to, file));

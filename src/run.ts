@@ -6,6 +6,7 @@
 // One lane of the card does a whole cell. The cells lie one behind the other, new ones at the end, and every SORT steps they are sorted by where they are, so that those close to each other also lie close in memory: then a card has to fetch much
 // less. Neither the order of cells nor when they are sorted changes anything in the world.
 import type { Compiled } from "./compile.ts";
+import { roundUp } from "./places.ts";
 import { check, fromCard, toCard } from "./state.ts";
 import type { State } from "./state.ts";
 
@@ -71,14 +72,15 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     B: Record<string, GPUBuffer> = Object.fromEntries(
       about.buffers.map((name) => [name, buffer(size(name), name === "settings" ? U.UNIFORM | U.COPY_DST : inUse)]),
     ),
-    TWO = ["cells", "state", "genes"], // cells are sorted from one room into another
-    drawn = buffer(48, U.INDIRECT | U.COPY_DST | U.STORAGE); // how many places are to be drawn, and how many groups of lanes the passes over cells and over births need (see `order` in texts.ts)
+    { still } = about,
+    TWO = still ? [] : ["cells", "state", "genes"], // cells are sorted from one room into another, unless they stay where they are
+    drawn = buffer(64, U.INDIRECT | U.COPY_DST | U.STORAGE); // how many places are to be drawn, and how many groups of lanes the passes over cells and over births need (see `order` in texts.ts)
   for (const name of TWO) B[name + "_"] = buffer(size(name), inUse);
   let room: 0 | 1 = 0, // in which of the two rooms the cells are
     side: 0 | 1 = 0, // in which of the two waters is what lies at places now: `water` or `next`
     time = state.time,
     sent = 0;
-  const cellsIn = (r: 0 | 1, name: string) => B[r ? name + "_" : name],
+  const cellsIn = (r: 0 | 1, name: string) => B[r && !still ? name + "_" : name],
     waterIn = (s: 0 | 1) => (s ? B.next : B.water);
   {
     const m = toCard(compiled, state, luck);
@@ -88,8 +90,15 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     q.writeBuffer(B.water, 0, m.water);
     q.writeBuffer(B.next, 0, m.water);
     if (m.soup) q.writeBuffer(B.soup, 0, m.soup);
-    q.writeBuffer(B.list, 0, new Uint32Array([0, state.cells, state.cells, 0, 0, 0]));
-    q.writeBuffer(drawn, 0, new Uint32Array([4, state.cells, 0, 0, Math.ceil(state.cells / 64), 1, 1, 0, 0, 1, 1, 0]));
+    const many = state.cells;
+    q.writeBuffer(B.list, 0, new Uint32Array([0, many, many, 0, 0, 0, n - many]));
+    if (still)
+      q.writeBuffer(
+        B.list,
+        4 * still.free,
+        Uint32Array.from({ length: n - many }, (_, k) => n - 1 - k),
+      ); // those at the end of the list are used first
+    q.writeBuffer(drawn, 0, new Uint32Array([4, many, 0, 0, Math.ceil(many / 64), 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0]));
   }
 
   // --- programs
@@ -163,7 +172,8 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     rows = (many: number): [number, number] => [Math.min(many, 65535), Math.ceil(many / 65535)]; // more than 65,535 groups have to come in rows
   type Pass = GPUComputePassEncoder;
   const CELLS = 16,
-    BIRTHS = 32; // where in `drawn` it stands how many groups they need
+    BIRTHS = 32, // where in `drawn` it stands how many groups they need
+    EACH = 48; // and that each birth needs one of its own
   const go = (c: Pass, name: string, at: number, x: number, y = 1) => {
       c.setBindGroup(0, life[room][side], [at * STRIDE]);
       c.setPipeline(P[name]);
@@ -188,10 +198,14 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     watch.part(enc, "births", (c) => {
       tidy(c, "plan", at);
       goOver(c, "split", at, BIRTHS);
+      if (still) {
+        c.setPipeline(P.copy);
+        c.dispatchWorkgroupsIndirect(drawn, EACH);
+      }
       tidy(c, "close", at);
     });
     if (about.soup) watch.part(enc, "stir", (c) => go(c, "stir", at, about.side / 16, about.side / 16));
-    if ((time + at + 1) % SORT === 0) {
+    if (!still && (time + at + 1) % SORT === 0) {
       watch.rest();
       enc.clearBuffer(B.list, 4 * about.row, 4 * squares);
       watch.part(enc, "sort", (c) => {
@@ -261,7 +275,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   /** How many divide, how many places are in use, how many cells live ... (see `order` in texts.ts). */
   async function counts() {
     const all = new Uint32Array((await fetched([[B.list, 24]]))[0]);
-    if (all[5] && n < 1.4 * about.room)
+    if (all[5] && n < (still ? about.most : 1.4 * about.room))
       throw new Error(
         `On this device there is memory for ${n.toLocaleString("en")} cells of this world, and now there are more. So it can't go on here: from now on it would be another world.`,
       );
@@ -280,7 +294,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     const [cells, carried, genes, water, soup] = await fetched([
       lies("cells"),
       lies("state"),
-      lies("genes"),
+      still ? [B.genes, 4 * about.words * roundUp(end, 64)] : lies("genes"),
       [waterIn(side), about.sizes.water],
       ...(about.soup ? [[B.soup, about.sizes.soup] as [GPUBuffer, number]] : []),
     ]);

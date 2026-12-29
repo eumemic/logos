@@ -5,7 +5,8 @@ import { compile } from "../src/compile.ts";
 import { openSlowly } from "../src/software.ts";
 import { start } from "../src/start.ts";
 import { mark } from "../src/state.ts";
-import { anything } from "./help.ts";
+import type { State } from "../src/state.ts";
+import { anything, lawsOf } from "./help.ts";
 import { world } from "./right.ts";
 
 test("one step after the other, or many at once: the same", async () => {
@@ -177,4 +178,85 @@ test("if they don't, that is said", async () => {
     openSlowly({ compiled: small, state: anything(usual, small.about.cells + 1) }),
     /on this device there is memory for/,
   );
+});
+
+// Cells with very many genes stay where they are in memory, others are sorted now and then. That is the business of the compiler, and no world may depend on it
+for (const name of ["genes", "genesnet", "trade2", "nets", "soupnet", "bite", "lanes"])
+  test(`${name}: the same whether cells stay where they are or are sorted`, async () => {
+    const marks = [];
+    for (const still of [false, true]) {
+      const compiled = compile(lawsOf(name), { side: 32, still }),
+        w = await openSlowly({ compiled, state: anything(compiled, 60), seed: 3 });
+      w.step(20); // (they are sorted every 16 steps)
+      const state = await w.state();
+      marks.push(`${state.cells} ${await mark(state)}`);
+    }
+    assert.equal(marks[0], marks[1]);
+  });
+test("when two substances trade places, whatever belongs to them goes along, in nets, too", async () => {
+  const laws = `world
+  room = 4
+  mutation = 0%
+  swap = 50%
+place
+  has matter[4]
+  has stone[3]
+cell
+  has energy
+  inherits taste[matter]
+  inherits other_[stone]
+  inherits holds[14]
+  remembers open[matter]
+  remembers push
+  each step
+    think with 5 units about matter, energy, slope(matter), sum(other_ * stone + taste[0]) through holds >= 0
+      says open[matter], push
+  divides when age = 1
+  dies when energy < 0
+`,
+    MANY = 120,
+    /** The genes of cell i, a row for each list. If a and b trade places, from which place comes what stands at k? */
+    genesOf = ({ lists }: State, i: number, [a, b] = [0, 0]) => {
+      const other = (k: number) => (k === a ? b : k === b ? a : k),
+        sense = (k: number) => (k < 4 ? other(k) : k > 4 && k < 13 ? 5 + 2 * other((k - 5) >> 1) + ((k - 5) & 1) : k),
+        said = (r: number) => (r < 4 ? other(r) : r),
+        row = (name: string, many: number, from = (k: number) => k) =>
+          Array.from({ length: many }, (_, k) => lists[name].data[i * many + from(k)]);
+      return JSON.stringify([
+        row("cell.taste", 4, other),
+        row("cell.other_", 3),
+        row("cell.holds", 14, sense),
+        row("cell.net.senses", 5 * 14, (k) => k - (k % 14) + sense(k % 14)),
+        row("cell.net.loops", 25),
+        row("cell.net.says", 5 * 5, (k) => 5 * said(Math.floor(k / 5)) + (k % 5)),
+        row("cell.net.bias", 5, said),
+      ]);
+    },
+    marks: string[] = [];
+  for (const still of [false, true]) {
+    const compiled = compile(laws, { side: 32, still }),
+      w = await openSlowly({ compiled, state: start(compiled, { cells: MANY, cell: { energy: 1 } }) }),
+      first = await w.state(); // as the card has it, with genes rounded
+    w.step(1);
+    const now = await w.state(),
+      mothers = new Set(Array.from({ length: MANY }, (_, i) => genesOf(first, i))),
+      traded = new Set(
+        [0, 1, 2, 3].flatMap((a) =>
+          [0, 1, 2, 3].filter((b) => b > a).flatMap((b) => Array.from({ length: MANY }, (_, i) => genesOf(first, i, [a, b]))),
+        ),
+      );
+    let same = 0,
+      other = 0;
+    for (let i = 0; i < now.cells; i++) {
+      const its = genesOf(now, i);
+      if (mothers.has(its)) same++;
+      else if (traded.has(its)) other++;
+      else assert.fail(`the genes of cell ${i} are neither those of a mother nor those with two substances exchanged`);
+    }
+    assert.equal(now.cells, 2 * MANY);
+    assert.ok(other > 0.35 * MANY && other < 0.65 * MANY, `${other} of ${MANY}`);
+    assert.equal(same + other, 2 * MANY);
+    marks.push(await mark(now));
+  }
+  assert.equal(marks[0], marks[1]);
 });

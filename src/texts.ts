@@ -2,6 +2,7 @@
 // and puts it in between.
 //
 // A backslash at the end of a line breaks it only here: in the program the line goes on.
+import { roundUp, TILE } from "./places.ts";
 
 // ---------- what all programs begin with
 
@@ -368,14 +369,17 @@ atomicStore(&soup[sides[q] + 1u + k], select(0u, put[q][k], k < many[q])); } }
 
 // ---------- cells
 
-export const readAlone = ({ words, looks }: { words: number; looks: string }): string => `
-fn any_word(i: u32, w: u32) -> u32 { return genes[i * ${words}u + w]; }
-fn set_word(i: u32, w: u32, v: u32) { genes[i * ${words}u + w] = v; }
-fn any_bits(i: u32, h: u32) -> u32 { return (any_word(i, h >> 1u) >> (16u * (h & 1u))) & 0xffffu; }
-fn set_bits(i: u32, h: u32, v: u32) { let k = 16u * (h & 1u); \
-set_word(i, h >> 1u, (any_word(i, h >> 1u) & (0xffff0000u >> k)) | ((v & 0xffffu) << k)); }
-fn any_gene(i: u32, h: u32) -> f32 { let g = unpack2x16float(any_word(i, h >> 1u)); return select(g.x, g.y, (h & 1u) == 1u); }
-fn set_gene(i: u32, h: u32, v: f32) { set_bits(i, h, pack2x16float(vec2f(v, 0.0)) & 0xffffu); }
+/** How genes are read and written. `at`: where those of a cell begin: `genome` in most passes, and `born` for those of a new cell. `still`: whether cells stay where they are. Then the genes of 64 cells lie interleaved, one word of each after the other: so the lanes
+ *  of a group, which all read the same word of their cells, find them side by side. */
+export const readAlone = ({ words, still, looks }: { words: number; still: boolean; looks: string }): string => `
+fn genome_of(i: u32) -> u32 { return ${still ? `(i - i % 64u) * ${words}u + i % 64u` : `i * ${words}u`}; }
+fn any_word(at: u32, w: u32) -> u32 { return genes[at + w${still ? " * 64u" : ""}]; }
+fn set_word(at: u32, w: u32, v: u32) { genes[at + w${still ? " * 64u" : ""}] = v; }
+fn any_bits(at: u32, h: u32) -> u32 { return (any_word(at, h >> 1u) >> (16u * (h & 1u))) & 0xffffu; }
+fn set_bits(at: u32, h: u32, v: u32) { let k = 16u * (h & 1u); \
+set_word(at, h >> 1u, (any_word(at, h >> 1u) & (0xffff0000u >> k)) | ((v & 0xffffu) << k)); }
+fn any_gene(at: u32, h: u32) -> f32 { let g = unpack2x16float(any_word(at, h >> 1u)); return select(g.x, g.y, (h & 1u) == 1u); }
+fn set_gene(at: u32, h: u32, v: f32) { set_bits(at, h, pack2x16float(vec2f(v, 0.0)) & 0xffffu); }
 /// An angle from 0 to 1. What would be rounded to 1 in a gene is a full turn, 0.
 fn turn(x: f32) -> f32 { let t = fract(x); return select(t, 0.0, t >= 0.999755859375); }
 ${chance}
@@ -383,12 +387,16 @@ ${looks}
 `;
 
 /** For nets: their genes are read two at a time. */
-export const genePair = `fn gene_pair(i: u32, w: u32) -> vec2f { return unpack2x16float(any_word(i, w)); }
+export const genePair = `fn gene_pair(at: u32, w: u32) -> vec2f { return unpack2x16float(any_word(at, w)); }
 `;
+/** Adds to s what four units of a net hear of two numbers, x and y, or four of the numbers that it says. Their genes lie side by side (see places.ts), and what goes in has to be fetched only once for all four. */
+const hear = (from: string): string =>
+  `let both_ = ${from}; let a = gene_pair(genome, at); let b = gene_pair(genome, at + 1u); let c = gene_pair(genome, at + 2u); let d = gene_pair(genome, at + 3u); \
+at += 4u; s += vec4f(a.x, b.x, c.x, d.x) * both_.x + vec4f(a.y, b.y, c.y, d.y) * both_.y;`;
 /** A net, for one lane: it goes through its units, and then through all that the net says. `said`: how that is called, `many`: how many numbers it is.
  *  `feed`: the lines that put what it senses into in_. `own`: where in `state` its units keep what they have said last, `remember`: whether they do so now.
  *  `units`: how many of them a cell has, `most`: how many there can be. The rest says where its genes lie, in pairs.
- *  (Each unit stores at once what it says. In a loop of its own, at the end, Apple's cards found only zeros in out_ when a net was large.) */
+ *  Units and what they say are worked out and stored in fours. (Stored one by one, some of them were 0 on Apple's cards when a net was large: a fault of their compiler. test/cases/large.logos is there to notice that.) */
 export const net = ({
   said,
   many,
@@ -420,16 +428,41 @@ export const net = ({
   each: number;
   bias: number;
 }): string => `\
-  var ${said}: array<f32, ${many}>; if (${when}) { var in_: array<f32, ${2 * wide}>; var out_: array<f32, ${2 * bias}>;
+  var ${said}: array<vec4f, ${roundUp(many, TILE) / TILE}>; if (${when}) { var in_: array<vec2f, ${wide}>; var out_: array<vec4f, ${roundUp(most, TILE) / TILE}>;
 ${feed}
-    let units = ${units}; for (var u = 0u; u < units; u++) { in_[${senses}u + u] = state[${own} + u]; } \
+    let units = ${units}; for (var u = 0u; u < units; u++) { let k = ${senses}u + u; in_[k >> 1u][k & 1u] = state[${own} + u]; } \
 let pairs = (${senses}u + units + 1u) / 2u; let half = (units + 1u) / 2u;
-    for (var u = 0u; u < ${most}u; u++) { var h = 0.0; if (u < units) { let at = ${at}u + u * ${wide}u; var s = 0.0; \
-for (var k = 0u; k < pairs; k++) { let g = gene_pair(i, at + k); s += g.x * in_[2u * k] + g.y * in_[2u * k + 1u]; } h = tanh(clamp(s, -16.0, 16.0)); } \
-out_[u] = h;${remember ? ` state[${own} + u] = h;` : ""} }
-    for (var r = 0u; r < ${many}u; r++) { let at = ${out}u + r * ${each}u; var s = gene_pair(i, at + ${bias}u).x; for (var k = 0u; k < half; k++) { \
-let g = gene_pair(i, at + k); s += g.x * out_[2u * k] + g.y * out_[2u * k + 1u]; } ${said}[r] = s; }
+    for (var u = 0u; u < ${most}u; u += ${TILE}u) { var s = vec4f(0.0); if (u < units) { var at = ${at}u + u * ${wide}u; for (var k = 0u; k < pairs; k++) { ${hear("in_[k]")} } } \
+let h = select(vec4f(0.0), tanh(clamp(s, vec4f(-16.0), vec4f(16.0))), vec4u(u) + vec4u(0u, 1u, 2u, 3u) < vec4u(units)); out_[u / ${TILE}u] = h;${
+  remember ? ` for (var j = 0u; j < min(${TILE}u, ${most}u - u); j++) { state[${own} + u + j] = h[j]; }` : ""
+} }
+    for (var r = 0u; r < ${many}u; r += ${TILE}u) { var at = ${out}u + r * ${each}u; let e_ = at + ${TILE * bias}u; \
+var s = vec4f(gene_pair(genome, e_).x, gene_pair(genome, e_ + 1u).x, gene_pair(genome, e_ + 2u).x, gene_pair(genome, e_ + 3u).x); for (var k = 0u; k < half; k++) { \
+let o = out_[k >> 1u]; ${hear("select(o.xy, o.zw, (k & 1u) == 1u)")} } ${said}[r / ${TILE}u] = s; }
   }`;
+/** Where the connections of a net lie. They are counted row by row, first those of the units, then those of what it says; in memory four rows lie side by side. `placed_`: where the connection e lies, `counted_`: which one lies at a place, or a very large
+ *  number if none does. */
+export const inNet = ({
+  name,
+  units,
+  wide,
+  many,
+  each,
+  out,
+}: {
+  name: string;
+  units: number;
+  wide: number;
+  many: number;
+  each: number;
+  out: number;
+}): string => `\
+fn tiled(r: u32, k: u32, wide: u32) -> u32 { return (r - r % ${TILE}u) * wide + (k >> 1u) * ${2 * TILE}u + (r % ${TILE}u) * 2u + (k & 1u); }
+fn placed_${name}(e: u32) -> u32 { if (e < ${units * wide}u) { return tiled(e / ${wide}u, e % ${wide}u, ${wide}u); } let f = e - ${units * wide}u; return ${out}u + tiled(f / ${each}u, f % ${each}u, ${each}u); }
+fn row_in_tiles(p: u32, wide: u32) -> u32 { return p / (${TILE}u * wide) * ${TILE}u + (p % ${2 * TILE}u) / 2u; }
+fn place_in_row(p: u32, wide: u32) -> u32 { return (p % (${TILE}u * wide)) / ${2 * TILE}u * 2u + (p & 1u); }
+fn counted_${name}(p: u32) -> u32 { if (p < ${out}u) { let r = row_in_tiles(p, ${wide}u); return select(0xffffffffu, r * ${wide}u + place_in_row(p, ${wide}u), r < ${units}u); } \
+let q = p - ${out}u; let r = row_in_tiles(q, ${each}u); return select(0xffffffffu, ${units * wide}u + r * ${each}u + place_in_row(q, ${each}u), r < ${many}u); }`;
 
 /** A pass over all cells, in which each lane works on one of them. */
 export const passAlone = ({
@@ -439,7 +472,7 @@ export const passAlone = ({
   name: string;
   lines: string;
 }): string => `@compute @workgroup_size(64) fn ${name}(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x; if (i >= atomicLoad(&list[1])) { return; } var pt = cells[i]; if (pt.alive == 0u) { return; } \
+  let i = id.x; if (i >= atomicLoad(&list[1])) { return; } var pt = cells[i]; if (pt.alive == 0u) { return; } let genome = genome_of(i); \
 let here = pt.place; let own = square_of(here); luck = hash(pt.alive ^ hash(p.tick ^ hash(p.seed)));
 ${lines}
 }
@@ -451,11 +484,20 @@ export const whoDivides = ({ lines, when, row }: { lines: string; when: string; 
 ${lines}
     if (${when}) { atomicStore(&list[${row}u + atomicAdd(&list[0], 1u)], i); } }`;
 
+/** Where it stands in `list` which places are free (list[6] says how many), if cells stay where they are, and where the new cells of a step are. */
+export interface Still {
+  free: number;
+  born: number;
+}
+/** A cell has died: its place is free. */
+export const leave = ({ free }: Still): string => `atomicStore(&list[${free}u + atomicAdd(&list[6], 1u)], i); `;
+
 /** `row`: where in `list` it stands who divides. `lines`: what has to be known, `away`: how far from its mother the new cell begins, `gets`: what both get. */
 export const splitAlone = ({
   row,
   words,
   state,
+  still,
   lines,
   away,
   gets,
@@ -463,22 +505,55 @@ export const splitAlone = ({
   row: number;
   words: number;
   state: number;
+  still: Still | null;
   lines: string;
   away: string;
   gets: string;
 }): string => `\
-/// A cell divides: the new one comes behind all others, until they are sorted the next time.
+/// A cell divides. ${still ? "The new one takes a place that is free." : "The new one comes behind all others, until they are sorted the next time."}
 @compute @workgroup_size(64) fn split(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= atomicLoad(&list[0])) { return; } let i = atomicLoad(&list[${row}u + id.x]); var pt = cells[i]; \
-let here = pt.place; let own = square_of(here); luck = hash(pt.alive ^ hash(p.tick ^ hash(p.seed ^ 77u)));
+  if (id.x >= atomicLoad(&list[0])) { return; } let i = atomicLoad(&list[${row}u + id.x]); var pt = cells[i]; let genome = genome_of(i); \
+let here = pt.place; let own = square_of(here); luck = hash(pt.alive ^ hash(p.tick ^ hash(p.seed ^ 77u)));${still ? ` atomicStore(&list[${still.born}u + id.x], 0u);` : ""}
 ${lines}
-  if (chance(9000u) * f32(atomicLoad(&list[0])) >= f32(atomicLoad(&list[4]))) { return; } let child = atomicAdd(&list[1], 1u); \
-if (child >= N) { atomicAdd(&list[5], 1u); return; } atomicAdd(&list[2], 1u);      // when there isn't room for all, luck decides
-  var c = pt; c.place = inside(pt.place + near(vec2f(${away}))); c.age = 0u; c.alive = max(hash(luck ^ 0x6b6579u), 1u); \
-for (var g = 0u; g < ${words}u; g++) { set_word(child, g, any_word(i, g)); } \
-for (var g = 0u; g < ${state}u; g++) { state[child * ${state}u + g] = state[i * ${state}u + g]; }
+  if (chance(9000u) * f32(atomicLoad(&list[0])) >= f32(atomicLoad(&list[4]))) { return; }      // when there isn't room for all, luck decides
+${
+  still
+    ? `  let free = atomicSub(&list[6], 1u); if (free == 0u || free > N || id.x > 65534u) { atomicAdd(&list[6], 1u); atomicAdd(&list[5], 1u); return; }
+  let child = atomicLoad(&list[${still.free}u + free - 1u]); atomicMax(&list[1], child + 1u); atomicStore(&list[${still.born}u + id.x], child + 1u);`
+    : `  let child = atomicAdd(&list[1], 1u); if (child >= N) { atomicAdd(&list[5], 1u); return; }`
+}
+  atomicAdd(&list[2], 1u); let born = genome_of(child); \
+var c = pt; c.place = inside(pt.place + near(vec2f(${away}))); c.age = 0u; c.alive = max(hash(luck ^ 0x6b6579u), 1u); \
+for (var g = 0u; g < ${state}u; g++) { state[child * ${state}u + g] = state[i * ${state}u + g]; }${
+  still ? "" : ` for (var g = 0u; g < ${words}u; g++) { set_word(born, g, any_word(genome, g)); }`
+}
 ${gets}
   cells[i] = pt; cells[child] = c;
+}
+`;
+/** Copies the genes of a new cell if cells stay where they are, because then they are many: 256 lanes do one cell, each of them so many words. `lines`: what has to be known of the mother, `gene`: what becomes of the gene h (its bits are in b, as the mother has them). */
+export const copy = ({
+  row,
+  words,
+  still,
+  lines,
+  gene,
+}: {
+  row: number;
+  words: number;
+  still: Still;
+  lines: string;
+  gene: string;
+}): string => `\
+/// The genes of the new cells, with some mistakes.
+@compute @workgroup_size(256) fn copy(@builtin(global_invocation_id) id: vec3u) {
+  let child = atomicLoad(&list[${still.born}u + (id.x >> 8u)]); if (child == 0u) { return; } \
+let i = atomicLoad(&list[${row}u + (id.x >> 8u)]); let pt = cells[i]; let genome = genome_of(i); let born = genome_of(child - 1u); \
+let here = pt.place; let own = square_of(here); luck = hash(pt.alive ^ hash(p.tick ^ hash(p.seed ^ 77u)));
+${lines}
+  for (var w = id.x & 255u; w < ${words}u; w += 256u) { var both = 0u; for (var half_ = 0u; half_ < 2u; half_++) { let h = 2u * w + half_; var b = any_bits(genome, h);
+${gene}
+    both |= b << (16u * half_); } set_word(born, w, both); }
 }
 `;
 
@@ -487,30 +562,62 @@ export const trades = (
   among: number,
 ): string => `    let r_ = chance(690u); let a_ = u32(chance(691u) * ${among}.0) % ${among}u; \
 let b_ = (a_ + 1u + u32(chance(692u) * ${Math.max(among - 1, 1)}.0)) % ${among}u;      // two substances trade places`;
-/** From which place of its mother's row a gene comes. `swap`: how often two of them trade places. */
-export const traded = (swap: string): string => `select(e, select(e, select(b_, a_, e == b_), e == a_ || e == b_), r_ < ${swap})`;
+/** Where in the genes of a net those of its senses and of what it says lie that belong to one substance each. `e`: how many genes from the beginning of the net. `out`: from where on that is said, `wide` and `each`: how many genes a unit has, and a
+ *  number that is said; `senses`: where rows of senses begin, and in how many steps they go on; `says`: where rows begin that are said. A row has a number for each of the `among` substances. */
+export const movedInNet = ({
+  name,
+  among,
+  out,
+  wide,
+  each,
+  senses,
+  says,
+}: {
+  name: string;
+  among: number;
+  out: number;
+  wide: number;
+  each: number;
+  senses: [at: number, step: number][];
+  says: number[];
+}): string => {
+  const row = (x: string, at: number, step: number) =>
+    `if (${x} >= ${at}u && ${x} < ${at + among * step}u) { let k = (${x} - ${at}u) / ${step}u; return x + (other_place(k, a, b) - k) * ${step}u; }`;
+  return `/// From where a sense comes when the substances a and b trade places, and a gene of the net: whatever belongs to a substance goes along.
+fn moved_sense_${name}(x: u32, a: u32, b: u32) -> u32 { ${senses.map(([at, step]) => row("x", at, step)).join(" ")} return x; }
+fn moved_${name}(x: u32, a: u32, b: u32) -> u32 { if (x < ${out}u) { let c = x % ${wide}u; return x - c + moved_sense_${name}(c, a, b); } \
+${says.map((at) => row("x", at, each)).join(" ")} return x; }`;
+};
+export const otherPlace = `fn other_place(e: u32, a: u32, b: u32) -> u32 { return select(select(e, a, e == b), b, e == a); }`;
+/** From which place of its mother's genes one comes. `swap`: how often two substances trade places, `moved`: where it comes from then. */
+export const traded = (swap: string, moved: string): string => `select(e, ${moved}, r_ < ${swap})`;
 
-/** Keeps count of the cells, and sorts them. `row`: where in `list` it stands who divides, and while cells are sorted, how many there are on each square.
- *  `blocks`: where the sums of these are. */
-export const order = ({
+/** Keeps count of the cells. `row`: where in `list` it stands who divides. */
+export const counting = ({ cells, room, row }: { cells: number; room: number; row: number }): string => `\
+@group(0) @binding(1) var<storage, read_write> list: array<atomic<u32>>;
+@group(0) @binding(2) var<storage, read_write> drawn: array<u32>;             // for the picture: how many places are to be looked at
+const N = ${cells}u; const ROOM = ${room}u; const ROW = ${row}u;
+// The list: how many cells divide in this step, how many places are in use, how many cells live, how many there are after sorting, \
+for how many more there is room, how many births have failed because all places were in use (that should never happen), how many places are free (if cells stay where they are); \
+and from ROW on who divides.
+// And how many groups of 64 lanes the passes over cells need (from drawn[4] on), and that over births (from drawn[8] on): so nobody goes through places that are empty. From drawn[12] on: a group for each birth.
+fn lead(top: u32) { atomicStore(&list[0], 0u); atomicStore(&list[1], top); drawn[0] = 4u; drawn[1] = top; drawn[2] = 0u; drawn[3] = 0u; drawn[4] = (top + 63u) / 64u; drawn[5] = 1u; drawn[6] = 1u; }
+@compute @workgroup_size(1) fn plan() { atomicStore(&list[4], ROOM - min(atomicLoad(&list[2]), ROOM)); drawn[8] = (atomicLoad(&list[0]) + 63u) / 64u; drawn[9] = 1u; drawn[10] = 1u; \
+drawn[12] = min(atomicLoad(&list[0]), 65535u); drawn[13] = 1u; drawn[14] = 1u; }
+@compute @workgroup_size(1) fn close() { lead(min(atomicLoad(&list[1]), N)); }
+`;
+/** Sorts the cells, behind what counts them. While they are sorted it stands from ROW on how many there are on each square. `blocks`: where the sums of these are. */
+export const sorting = ({
   side,
-  cells,
-  room,
-  row,
   blocks,
   state,
   words,
 }: {
   side: number;
-  cells: number;
-  room: number;
-  row: number;
   blocks: number;
   state: number;
   words: number;
-}): string => `\
-@group(0) @binding(1) var<storage, read_write> list: array<atomic<u32>>;
-@group(0) @binding(2) var<storage, read_write> drawn: array<u32>;             // for the picture: how many places are to be looked at
+}): string => `
 @group(0) @binding(3) var<storage, read_write> cells: array<Cell>;
 @group(0) @binding(4) var<storage, read_write> state: array<f32>;
 @group(0) @binding(5) var<storage, read_write> genes: array<u32>;
@@ -518,15 +625,7 @@ export const order = ({
 // the same once more: from time to time the cells move from one to the other
 @group(0) @binding(7) var<storage, read_write> state_: array<f32>;
 @group(0) @binding(8) var<storage, read_write> genes_: array<u32>;
-const R = ${side}u; const N = ${cells}u; const ROOM = ${room}u; const ROW = ${row}u; const BLOCKS = ${blocks}u;
-// The list: how many cells divide in this step, how many places are in use, how many cells live, how many there are after sorting, \
-for how many more there is room, how many births have failed because all places were in use (that should never happen); \
-and from ROW on who divides.
-// And how many groups of 64 lanes the passes over cells need (from drawn[4] on), and that over births (from drawn[8] on): so nobody goes through places that are empty.
-fn lead(top: u32) { atomicStore(&list[0], 0u); atomicStore(&list[1], top); drawn[0] = 4u; drawn[1] = top; drawn[2] = 0u; drawn[3] = 0u; drawn[4] = (top + 63u) / 64u; drawn[5] = 1u; drawn[6] = 1u; }
-@compute @workgroup_size(1) fn plan() { atomicStore(&list[4], ROOM - min(atomicLoad(&list[2]), ROOM)); drawn[8] = (atomicLoad(&list[0]) + 63u) / 64u; drawn[9] = 1u; drawn[10] = 1u; }
-@compute @workgroup_size(1) fn close() { lead(min(atomicLoad(&list[1]), N)); }
-
+const R = ${side}u; const BLOCKS = ${blocks}u;
 // Now and then the cells are sorted by where they are, so that those that are close to each other also lie close in memory: \
 then a card has to fetch much less. For this the cells on each square are counted.
 fn rank(v: vec2f) -> u32 { let q = vec2u(v) & vec2u(R - 1u); \
@@ -560,7 +659,7 @@ for (var k = 0u; k < ${words}u; k++) { genes_[j * ${words}u + k] = genes[i * ${w
 export const tint = ({ lines, colour }: { lines: string; colour: string }): string => `\
 /// The colours of the cells. They have no effect on anything, and are only worked out when somebody looks.
 @compute @workgroup_size(64) fn tint(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x; if (i >= atomicLoad(&list[1])) { return; } let pt = cells[i]; if (pt.alive == 0u) { return; } \
+  let i = id.x; if (i >= atomicLoad(&list[1])) { return; } let pt = cells[i]; if (pt.alive == 0u) { return; } let genome = genome_of(i); \
 let here = pt.place; let own = square_of(here); luck = hash(pt.alive ^ hash(p.tick ^ hash(p.seed)));
 ${lines}
   cells[i].colour = ${colour};
