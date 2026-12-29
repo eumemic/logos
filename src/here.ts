@@ -22,8 +22,12 @@ async function wake(): Promise<GPU> {
     );
   });
   Object.assign(globalThis, globals);
-  // On NVIDIA cards under Linux, checking every indirect call takes ten times as long as the steps themselves. (Whoever changes programs there should let it check: CHECKED=1)
-  return create(process.platform === "linux" && !process.env.CHECKED ? ["enable-dawn-features=skip_validation"] : []);
+  return create([
+    // On NVIDIA cards under Linux, checking every indirect call takes ten times as long as the steps themselves. (Whoever changes programs there should let it check: CHECKED=1)
+    ...(process.platform === "linux" && !process.env.CHECKED ? ["enable-dawn-features=skip_validation"] : []),
+    // One of several cards: a part of its name
+    ...(process.env.CARD ? [`adapter=${process.env.CARD}`] : []),
+  ]);
 }
 const WANTED = [
   "maxStorageBuffersPerShaderStage",
@@ -38,7 +42,9 @@ const WANTED = [
 export async function card(): Promise<{ adapter: GPUAdapter; name: string }> {
   // What it makes has to be kept: without that the card goes away
   gpu ??= wake();
-  adapter = await (await gpu).requestAdapter({ powerPreference: "high-performance" });
+  adapter = await (await gpu).requestAdapter({ powerPreference: "high-performance" }).catch((e: Error) => {
+    throw new NoCard(e.message); // there is none of this name, and it says which ones there are
+  });
   if (!adapter)
     throw new NoCard(
       "There is no graphics card here that WebGPU can use. Under Linux it needs a driver for Vulkan. Without a card, small worlds can live on the processor: openSlowly in @eumemic/logos/node.",
