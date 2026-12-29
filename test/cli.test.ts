@@ -33,6 +33,18 @@ test("check: mistakes are told, and end with 1", async () => {
   assert.match(err, /line \d+: There is no `enrgy`/);
   assert.ok(!/ {4}at /.test(err), "nobody has to see where in the program that was found");
 });
+test("change: writes the new laws, if they are right", async () => {
+  const laws = readFileSync(LAWS, "utf8").replace("= 10%    from", "= 20%    from"),
+    died = ["--line", "dies when energy < 0.03 => dies when energy < 0.02"],
+    a = await logos("change", LAWS, "--set", "turns=20%", ...died);
+  assert.deepEqual(a, { code: 0, out: laws.replace("energy < 0.03", "energy < 0.02"), err: "" });
+  assert.equal((await logos("change", LAWS, "--set", "turns=20%", "--out", at("turned.logos"))).code, 0);
+  assert.equal(readFileSync(at("turned.logos"), "utf8"), laws);
+  const { code, err } = await logos("change", LAWS, "--line", "has water spreads 20% =>", "--out", at("dry.logos"));
+  assert.equal(code, 1);
+  assert.match(err, /line \d+: There is no `water`/);
+  assert.ok(!existsSync(at("dry.logos")));
+});
 test("a world that is run in two parts is the same as in one", async () => {
   const marks: string[] = [],
     run = async (...args: string[]) => {
@@ -84,6 +96,9 @@ for (const [what, args, words] of [
   ["nothing about where the state goes", ["run", LAWS, RECIPE], /How many steps is missing|too short|no state/],
   ["a file that there isn't", ["check", "nowhere.logos"], /no such file/],
   ["a side that is no number", ["check", LAWS, "--side", "big"], /--side should be a whole number, and is big/],
+  ["a knob that there isn't", ["change", LAWS, "--set", "turn=1"], /There is no knob `turn`. Did you mean `turns`/],
+  ["nothing to change", ["change", LAWS], /What is to be changed/],
+  ["a line without a new one", ["change", LAWS, "--line", "has water"], /--line takes "OLD => NEW"/],
 ] as [string, string[], RegExp][])
   test(`${what}: that is said`, async () => {
     const { code, out, err } = await logos(...args);

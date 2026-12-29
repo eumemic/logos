@@ -128,37 +128,43 @@ const FOREIGN: Record<string, string> = {
 };
 const MOD = "What is left when a is divided by b is mod(a, b).";
 const TOKEN =
-  /(\s+)|(#.*)|(0x[0-9a-fA-F_]+|0b[01_]+)|(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?%?|\.\d+(?:[eE][+-]?\d+)?%?)|([A-Za-z_]\w*)|(->|\.\.|<<|>>|<=|>=|==|!=|\*\*|&&|\|\||\+=|-=|\*=|\/=|=>|[-+*\/^&|~()[\],.:=<>;{}?!])|(.)/y;
+  /(\s+)|(0x[0-9a-fA-F_]+|0b[01_]+)|(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?%?|\.\d+(?:[eE][+-]?\d+)?%?)|([A-Za-z_]\w*)|(->|\.\.|<<|>>|<=|>=|==|!=|\*\*|&&|\|\||\+=|-=|\*=|\/=|=>|[-+*\/^&|~()[\],.:=<>;{}?!])|(.)/y;
 
+/** A line without its remark, and the remark: it goes from the first # to the end of the line, whatever signs are in it. */
+export function split(line: string): [code: string, remark: string] {
+  const at = line.indexOf("#");
+  return at < 0 ? [line, ""] : [line.slice(0, at), line.slice(at)];
+}
 /** Cuts one line into tokens. */
-function tokens(text: string, line: number): Token[] {
-  const out: Token[] = [];
+export function tokens(text: string, line: number): Token[] {
+  const out: Token[] = [],
+    [code] = split(text);
   TOKEN.lastIndex = 0;
-  while (TOKEN.lastIndex < text.length) {
+  while (TOKEN.lastIndex < code.length) {
     const from = TOKEN.lastIndex,
-      m = TOKEN.exec(text)!,
+      m = TOKEN.exec(code)!,
       at = { line, from, to: TOKEN.lastIndex };
-    if (m[1] || m[2]) continue;
-    if (m[7])
+    if (m[1]) continue;
+    if (m[6])
       throw new Mistake(
-        `This sign has no meaning here: ${m[7]}`,
+        `This sign has no meaning here: ${m[6]}`,
         at,
-        m[7] === '"' || m[7] === "'"
+        m[6] === '"' || m[6] === "'"
           ? "There are no texts in this language; remarks begin with #."
-          : m[7] === "@"
+          : m[6] === "@"
             ? "Remarks begin with #."
             : m[7] === "%"
               ? `${MOD} As a sign for shares it stands right behind a number: 5%.`
               : "",
       );
-    if (m[6] in FOREIGN || m[6] === "!") throw new Mistake(`This language has no ${m[6]}`, at, FOREIGN[m[6]] ?? "Write `not`.");
+    if (m[5] in FOREIGN || m[5] === "!") throw new Mistake(`This language has no ${m[5]}`, at, FOREIGN[m[5]] ?? "Write `not`.");
     const text_ = m[0];
-    if (m[3]) out.push({ kind: "number", text: text_, value: Number(text_.replaceAll("_", "")), bits: true, at });
-    else if (m[4]) {
+    if (m[2]) out.push({ kind: "number", text: text_, value: Number(text_.replaceAll("_", "")), bits: true, at });
+    else if (m[3]) {
       const share = text_.endsWith("%"),
         v = Number(text_.replaceAll("_", "").replace("%", ""));
       out.push({ kind: "number", text: text_, value: share ? v / 100 : v, at });
-    } else out.push({ kind: m[5] ? "name" : "sign", text: text_, at });
+    } else out.push({ kind: m[4] ? "name" : "sign", text: text_, at });
   }
   return out;
 }

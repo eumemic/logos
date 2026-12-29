@@ -1,5 +1,7 @@
 // Logos: worlds of artificial life as laws and states.
 export { begin } from "./begin.ts";
+export { change, differences } from "./change.ts";
+export type { Change, Differences } from "./change.ts";
 export { compile, Mistakes } from "./compile.ts";
 export type { About, Compiled, CompileOptions, Thing } from "./compile.ts";
 export { bytesOf, check, checksum, isPlain, isSide, mark, Misfits, misfits, plain, read, write } from "./state.ts";
