@@ -208,6 +208,11 @@ export const turned = (angle: Value): XY => new XY(calc("cos", angle), calc("sin
 
 /** The numbers 0, 1, 2 ... n - 1, as a row. */
 export const each = (n: number): Num => node("index", [], n);
+/** Several numbers as a row. */
+export const listed = (all: Num[]): Num =>
+  all.every((x) => x.constant)
+    ? num(all.map((x) => Number(x.data)))
+    : all.slice(0, -1).reduceRight((rest, x, k) => where(calc("==", each(all.length), k), x, rest), all.at(-1)!);
 /** All numbers of a row together. */
 export function sum(row: Value): Num;
 export function sum(row: Two): Num | XY;
@@ -265,24 +270,29 @@ export class Soup {
 /** An angle, as it can be stored as a gene, goes from 0 to this: a gene has 11 bits, and whatever lies closer to 1 than that is a full turn, 0. */
 export const TURNED = 1 - 2 ** -11;
 /** Something inherited: a number, or `n` of them. `kind`: "number" changes by a little now and then when it is copied (by `size`, if not like the others, between `low` and `high`), "angle" (0 to 1, and 1 is 0 again) drifts, "count" goes up or down by one, "bits" only
- *  changes one bit. `of`: there is one for each substance, so substances can trade places in it. `rate`: how often it changes when it is copied, if not like the others. `jump`: how often an angle is drawn anew. */
+ *  changes one bit. `of`: there is one for each substance, so substances can trade places in it. `rate`: how often it changes when it is copied, if not like the others. `jump`: how often an angle is drawn anew.
+ *  `row`: in a table, how many numbers each of its rows has; they lie one behind the other. `rowsOf`: there is a row for each substance. */
 export class Gene {
   name: string;
   n: number;
+  row: number;
   kind: "number" | "angle" | "count" | "bits";
   low: number;
   high: number;
   of: boolean;
+  rowsOf: boolean;
   size: number | null;
   rate: number | null;
   jump: number | null;
   constructor(o: Partial<Omit<Gene, "name">> & { name: string }) {
     this.name = o.name;
     this.n = o.n ?? 1;
+    this.row = o.row ?? this.n;
     this.kind = o.kind ?? "number";
     this.low = o.low ?? -8;
     this.high = o.high ?? 8;
     this.of = o.of ?? false;
+    this.rowsOf = o.rowsOf ?? false;
     this.size = o.size ?? null;
     this.rate = o.rate ?? null;
     this.jump = o.jump ?? null;

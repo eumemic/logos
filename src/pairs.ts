@@ -260,6 +260,31 @@ function again(n: Num, args: Num[]): Num {
   if (folds) return calc(n.op, ...args);
   return node(n.op, args, same ? n.shape : ["sum", "most", "which"].includes(n.op) ? 1 : null, n.kind, n.data);
 }
+/** What is worked out for each place of a row alike. */
+const ALIKE = [
+  ...["+", "-", "*", "/", "min", "max", "abs", "exp", "exp2", "sqrt", "log", "cos", "sin", "atan2", "tanh", "sigmoid", "floor"],
+  ...["<", "<=", ">", ">=", "==", "!=", "&", "|", "!", "^", "<<", ">>", "ones", "lowest", "highest", "bit"],
+  ...["where", "real", "whole", "theirs"],
+];
+/** One number of a row, worked out by itself as far as that goes. */
+export function picked(row: Num, k: number, done = new Map<Num, Num>()): Num {
+  if (row.shape === 1) return row;
+  const old = done.get(row);
+  if (old) return old;
+  const out =
+    row.op === "table"
+      ? num(row.data[k])
+      : row.op === "index"
+        ? num(k)
+        : ALIKE.includes(row.op)
+          ? again(
+              row,
+              row.args.map((a) => picked(a, k, done)),
+            )
+          : node("pick", [row], 1, row.kind, k);
+  done.set(row, out);
+  return out;
+}
 const ONE = num(1),
   ZERO = num(0);
 /** Splits a sum into a part of mine and a part of theirs, or says null. */

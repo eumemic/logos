@@ -41,8 +41,9 @@ export interface Field {
   name: string;
   kind: Kind;
   shape: ("side" | "cells" | "first" | "births" | number)[];
-  /** What the places of a row are called, if they have names. */
+  /** What the places of a row are called, if they have names, and the rows of a table. */
   names?: string[];
+  rows?: string[];
   low?: number;
   high?: number;
   /** Has to be smaller than this. */

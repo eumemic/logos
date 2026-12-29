@@ -50,8 +50,9 @@ export interface Prop {
 export interface Declared {
   name: string;
   at: At;
-  /** What stands in square brackets. */
+  /** What stands in square brackets. A table has two of them: how many rows it has, and then what a row is. */
   size: Expr[] | null;
+  rows?: Expr[];
 }
 export type Statement = { at: At } & (
   | { t: "knob"; name: string; nameAt: At; value: Expr; low: Expr; high: Expr }
@@ -559,9 +560,11 @@ function declaration(r: Reader, verb: "has" | "inherits" | "remembers", properti
   do {
     const n = r.name("the name of what it " + verb),
       d: Declared = { name: n.text, at: n.at, size: null };
-    if (r.is("[")) {
+    while (r.is("[")) {
       const [items, end] = list(r, "[", "]");
       if (!items.length) r.fail("How many? For example food[4], or taste[food]: one for each food.", "", span(n.at, end));
+      if (d.rows) r.fail("Nothing has more than rows and columns: jobs[4][3].", "", span(n.at, end));
+      if (d.size) d.rows = d.size;
       d.size = items;
       d.at = span(n.at, end);
     }
