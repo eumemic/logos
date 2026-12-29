@@ -107,6 +107,9 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       q.writeBuffer(B.list, 4 * still.free, Uint32Array.from(free));
     }
     q.writeBuffer(drawn, 0, new Uint32Array([4, top, 0, 0, Math.ceil(top / 64), 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0]));
+    // All of this lies on the card now. Whoever opens many worlds one after the other would run out of memory if each of them held on to it
+    const none = new Uint32Array(0);
+    Object.assign(arrival, { cells: none, state: new Float32Array(0), genes: none, water: new Float32Array(0), soup: null });
   }
 
   // --- programs
@@ -177,6 +180,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     still && about.births && mutations
       ? new Family(arrival.births, arrival.at, { logos: VERSION, ...told(compiled), seed: luck }, n)
       : null;
+  if (!family) state = { ...state, lists: {} }; // (nobody needs it any more)
   if (arrival.rounds.length) await workOut();
   /** Works out the genes of all cells again, birth after birth. */
   async function workOut(): Promise<void> {

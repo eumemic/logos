@@ -58,6 +58,8 @@ export interface NodeOptions {
   mutations?: boolean;
   /** Is it to draw pictures? */
   pictures?: boolean;
+  /** A card that is open already, for many worlds one after the other. It stays open when the world is closed. */
+  on?: GPUDevice;
 }
 /** Opens a world on this computer's card. */
 export async function openHere({
@@ -66,8 +68,9 @@ export async function openHere({
   seed = null,
   mutations = true,
   pictures = false,
+  on,
 }: NodeOptions): Promise<NodeWorld> {
-  const d = await device(compiled.about.needs),
+  const d = on ?? (await device(compiled.about.needs)),
     errors: string[] = [];
   d.onuncapturederror = (e) => {
     if (errors.length < 5) errors.push(e.error.message.slice(0, 500));
@@ -104,7 +107,8 @@ export async function openHere({
     },
     close() {
       world.close();
-      d.destroy();
+      d.onuncapturederror = null;
+      if (!on) d.destroy();
     },
   }) as NodeWorld;
 }
