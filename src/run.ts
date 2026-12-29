@@ -406,6 +406,17 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     [waterIn(side), about.sizes.water],
     ...(about.soup ? [[B.soup, about.sizes.soup] as [GPUBuffer, number]] : []),
   ];
+  /** What lies there at one moment, up to where the cells end. That is counted first, to fetch no more than there is. But if the world goes on meanwhile, everything is fetched, together with a count of the same moment: behind the last cell lie others that have been there before, and they still look alive. */
+  async function moment(names: ("cells" | "state" | "genes")[], places = true) {
+    const before = sent;
+    let end = (await counts())[1];
+    const waits = sent === before,
+      wanted = all(names, waits ? end : n).slice(0, places ? undefined : names.length),
+      at = time,
+      [list, ...got] = await fetched([[B.list, waits ? 0 : 24], ...wanted]);
+    if (!waits) end = right(new Uint32Array(list))[1];
+    return { got, end, time: at };
+  }
   const inMemory = ([cells, carried, water, soup]: ArrayBuffer[], genes?: ArrayBuffer) => ({
     cells: new Uint32Array(cells),
     state: new Float32Array(carried),
@@ -433,37 +444,28 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       });
       if (made) return made;
     }
-    const before = sent;
-    let end = (await counts())[1];
-    if (sent !== before) end = n; // the world has gone on in the meantime, so all places have to be looked at
-    const at = time,
-      [cells, carried, its, ...rest] = await fetched(all(["cells", "state", "genes"], end));
-    return fromCard(compiled, inMemory([cells, carried, ...rest], its), { end, time: at, seed: luck });
+    const { got, ...when } = await moment(["cells", "state", "genes"]),
+      [cells, carried, its, ...rest] = got;
+    return fromCard(compiled, inMemory([cells, carried, ...rest], its), { ...when, seed: luck });
   }
 
   async function some(names: string[]): Promise<State> {
-    const before = sent,
-      form = compiled.form.filter((f) => names.includes(f.name)),
+    const form = compiled.form.filter((f) => names.includes(f.name)),
       where = (what: string[]) => form.some((f) => what.some((x) => x in f.lies));
     if (form.length < new Set(names).size) throw new Error(`One of these lists isn't in the laws: ${names.join(", ")}.`);
-    let end = (await counts())[1];
-    if (sent !== before) end = n;
-    const at = time,
-      parts: ("cells" | "state" | "genes")[] = [
+    const parts: ("cells" | "state" | "genes")[] = [
         "cells",
         ...(where(["carried", "tie", "net"]) ? (["state"] as const) : []),
         ...(where(["gene", "net"]) ? (["genes"] as const) : []),
       ],
       places = where(["water", "soup"]),
-      got = await fetched(all(parts, end).slice(0, places ? undefined : parts.length)),
+      { got, ...when } = await moment(parts, places),
       none = new ArrayBuffer(0),
       of = (name: "cells" | "state" | "genes") => (parts.includes(name) ? got[parts.indexOf(name)] : none);
     return fromCard(
       { ...compiled, form },
       inMemory([of("cells"), of("state"), ...(places ? got.slice(parts.length) : [none])], of("genes")),
-      {
-        ...{ end, time: at, seed: luck, unsorted: true },
-      },
+      { ...when, seed: luck, unsorted: true },
     );
   }
 

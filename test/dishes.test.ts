@@ -99,7 +99,8 @@ for (const name of [
   test(`${name}: a small world is the same alone and as one of 16 side by side`, async () => {
     const laws = lawsOf(name),
       alone = compile(laws, { side: D }),
-      many = compile(laws, { side: 4 * D, dish: D }),
+      // Some cards take no more than 128 MB in one piece, and for the cells that live here less is enough
+      many = compile(laws, { side: 4 * D, dish: D, memory: 1e8 }),
       first = Array.from({ length: 16 }, (_, k) => anything(alone, 40 + 5 * k, 1 + k)),
       a = await openHere({ compiled: alone, state: first[0], seed: 3 }),
       b = await openHere({ compiled: many, state: beside(first, 4), seed: 3 });
