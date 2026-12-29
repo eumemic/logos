@@ -176,7 +176,12 @@ export function settle(
         a.at,
         `For example: other.${from.name} -> ${from.name} at 10% * bites * other.${from.name}`,
       );
-    if (amount.shape > 1 && (from.n === 1 || k)) fail("What is taken from others has to be a single number.", a.muchAt ?? a.at);
+    if (amount.shape > 1 && (from.n === 1 || k))
+      fail(
+        "What is taken from others has to be a single number.",
+        a.muchAt ?? a.at,
+        `This is a row of ${amount.shape}, and only one thing is taken. sum(row) adds a row up.`,
+      );
     if (bounds(amount)[0] < 0)
       fail(
         "This amount can be below 0, and then it would flow the other way.",

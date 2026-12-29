@@ -379,7 +379,7 @@ export const functions: Record<string, Word> = {
     counts: true,
     later: true,
     like: "near(2)",
-    says: "how many other cells there are within 2 squares (8 at most): on all squares whose middle is no farther than that from the middle of one's own",
+    says: "how many other cells there are on one's own square and on those around it that are no farther away than 2 (8 at most)",
   },
   besides: {
     args: [2, 2],

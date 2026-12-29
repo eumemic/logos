@@ -28,7 +28,7 @@ a state of this world has these lists:
 
 | List                                     | Numbers                                 |                                                                                                                           |
 | ---------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `place.NAME`                             | F32, side x side (x n)                  | what lies on each square: first all squares of the uppermost row. For a row like `food[4]` its n numbers lie side by side |
+| `place.NAME`                             | F32, side x side (x n)                  | what lies on each square: first all squares of the uppermost row. For a row like `food[4]` its n numbers lie side by side. For `nest[angle]` there are three: how much of it fits to 0, to a third of a turn, and to two thirds |
 | `place.SOUP.words`, `place.SOUP.amounts` | U16, side x side x 7, 15 or 31          | the words on each square, and how much there is of each, in 65,536ths. The used places come first                         |
 | `cell.place`                             | F32, cells x 2                          | where each cell is, in squares from the left and from the top                                                             |
 | `cell.speed`                             | F32, cells x 2                          | where it goes, in squares a step                                                                                          |
@@ -36,7 +36,7 @@ a state of this world has these lists:
 | `cell.key`                               | U32, cells                              | what its luck is drawn from, from 1 on                                                                                    |
 | `cell.kin`                               | F16, cells                              | an angle by which relatives look alike                                                                                    |
 | `cell.NAME` of what it `has`             | F32, cells (x n)                        |                                                                                                                           |
-| `cell.NAME` of what it `inherits`        | F16, cells (x n)                        | a `word` is U16, a `whole` number I16. An angle of 1 is the same as 0                                                     |
+| `cell.NAME` of what it `inherits`        | F16, cells (x n), or x rows x n         | a `word` is U16, a `whole` number I16. An angle of 1 is the same as 0                                                     |
 | `cell.NAME` of what it `remembers`       | F32, cells (x n)                        | a `word` is U16, a `flag` BOOL, a `direction` F32 with x and y                                                            |
 | `cell.net.units`                         | F32, cells x units                      | what the units of a net have said last                                                                                    |
 | `cell.net.senses`, `.loops`              | F16, cells x units x senses, or x units | how strongly each unit hears each sense, and each unit                                                                    |
@@ -83,7 +83,7 @@ For the usual case, cells at random places with genes by chance, there is a help
 
     logos start 3290.logos 3290.start.json first.safetensors
 
-An amount can be a number, `{ "from": ..., "to": ... }` for anything in between by chance, or a row of these; if the places of a row have names, `matter[red, green, blue]`, it can be `{ "red": 1, "blue": 0.5 }`, too. If the recipe is a program (`.js`, with `export default`), an amount can also be a function that gets `random()`, for places `x`, `y` and `side`, for cells what has been said about this `cell` before. What isn't mentioned is 0; genes lie between -1 and 1, or within their bounds. `"rest": 300` lets the places alone for so many steps before the first cells come.
+An amount can be a number, `{ "from": ..., "to": ... }` for anything in between by chance, or a row of these; if the places of a row have names, `matter[red, green, blue]`, it can be `{ "red": 1, "blue": 0.5 }`, too. For a table it is one of these for each of its rows: `[[1, 0], [0, 1]]`. If the recipe is a program (`.js`, with `export default`), an amount can also be a function that gets `random()`, for places `x`, `y` and `side`, for cells what has been said about this `cell` before. What isn't mentioned is 0; genes lie between -1 and 1, or within their bounds. `"rest": 300` lets the places alone for so many steps before the first cells come.
 
 The helper is only a helper. In Python, for example (mind the kinds: without `np.float32` numpy makes numbers of 64 bits, which a state doesn't have):
 

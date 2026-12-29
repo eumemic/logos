@@ -29,6 +29,7 @@ const PLACE = Object.fromEntries(
     energy: "  has energy",
     shell: "  has shell",
     load: "  has load",
+    store: "  has store[2]",
     teeth: "  inherits teeth",
     skin: "  inherits skin angle",
     taste: "  inherits taste[food]",
@@ -43,7 +44,8 @@ const PLACE = Object.fromEntries(
     right: "  right = turned(unit(speed), 0.1)",
   },
   STEP = "    grass -> energy at 0.1 * grass",
-  END = "  divides when energy > 1\n  dies when energy = 0";
+  DIES = "  dies when energy = 0",
+  END = `  divides when energy > 1\n${DIES}`;
 /** What is declared in a text. */
 const declared = (text: string) => [
   ...[...text.matchAll(/^\s*(?:has|inherits|remembers) (.*)$/gm)].flatMap((m) =>
@@ -76,7 +78,7 @@ function whole(example: string): string {
       return `${example}\n${place}\n${cell("")}`;
     case "place":
       return /^cell$/m.test(example)
-        ? `${more(more(example, "place", PLACE), "cell", CELL)}\n${END}`
+        ? `${more(more(example, "place", PLACE), "cell", CELL)}\n${/^ {2}divides when/m.test(example) ? DIES : END}`
         : `${more(example, "place", PLACE)}\n${cell("")}`;
     case "cell":
       return `${place}\n${more(example, "cell", CELL).replace(/^\s*\.\.\.$/m, STEP)}`;

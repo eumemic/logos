@@ -53,6 +53,11 @@ alike(
     step: "    matter[0] -> energy at 0.1 * light[1] * tools[1][1]^2 * matter[0]\n    -> light[0] at 0.1",
   },
 );
+alike(
+  "a name of a world's own goes before a function that came later",
+  { place: "  has near", cell: "  heading(v) = near(v)", step: "    near -> energy at 0.1 * near\n    fear = heading((1, 0))" },
+  { place: "  has close", cell: "  f(v) = close(v)", step: "    close -> energy at 0.1 * close\n    fear = f((1, 0))" },
+);
 /** A world with a gene for each kind of cell, as a table or in one long row. */
 const table = (jobs: string, row: string, one: string, theirs: string) =>
   world({

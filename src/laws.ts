@@ -207,6 +207,8 @@ interface Env {
   vars: Map<string, Var>;
   /** What a function has got. */
   params: Map<string, { value?: Num; ast?: Expr; env?: Env }> | null;
+  /** Within the square brackets behind a row with names: which ones there are, in words. */
+  places?: string;
   /** How far away places are looked at (for slope), and whether between squares, too. */
   shift: XY | null;
   smooth?: boolean;
@@ -389,9 +391,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       at,
       near
         ? `Did you mean \`${near}\`?`
-        : env.inside === "place"
-          ? ""
-          : `If a cell is to remember it, write in \`cell\`: remembers ${n}. If it is inherited: inherits ${n}. If it is an amount: has ${n}.`,
+        : (env.places ??
+            (env.inside === "place"
+              ? ""
+              : `If a cell is to remember it, write in \`cell\`: remembers ${n}. If it is inherited: inherits ${n}. If it is an amount: has ${n}.`)),
     );
   };
 
@@ -1067,7 +1070,11 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   function inside(row: Expr, env: Env): Env {
     const own = rowIn(row, env)?.names;
     return own
-      ? { ...env, params: new Map([...own.map((n, k) => [n, { value: num(k) }] as const), ...(env.params ?? [])]) }
+      ? {
+          ...env,
+          params: new Map([...own.map((n, k) => [n, { value: num(k) }] as const), ...(env.params ?? [])]),
+          places: `\`${src(row.at)}\` has ${own.join(", ")}.`,
+        }
       : env;
   }
   /** One row of a table: jobs[kind]. Its numbers lie one behind the other in a single long row. */
@@ -1649,7 +1656,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       word,
       turn,
       share,
-      at: n.at,
+      at: pick?.part ? s.what.at : n.at,
     };
   }
   /** Are there such places in this row? */
@@ -1695,10 +1702,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     else {
       // Between parts of rows it is as if it stood there once for each of their places
       const { length } = part.pick!.part!,
-        same = (many: number, at: At, what = "places") =>
+        same = (many: number, at: At, what = "") =>
           many === length ||
           fail(
-            `\`${src(part.at)}\` has ${length} places, and \`${src(at)}\` has ${many} ${what}.`,
+            `\`${src(part.at)}\` has ${length} places, and \`${src(at)}\` has ${many}${what}.`,
             at,
             "An arrow between parts of rows stands for one arrow for each of their places, so they have to be of the same length.",
           ),
@@ -1712,7 +1719,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             pick: x.pick?.part ? { k: num(x.pick.part[k]) } : row ? { k: num(k) } : x.pick,
           };
         };
-      if (much && much.shape > 1) same(much.shape, s.much!.at, "numbers");
+      if (much && much.shape > 1) same(much.shape, s.much!.at, " numbers");
       charge(length * (env.arrows.length + length), s.at); // what is taken from a row by many arrows depends on all of them
       flow = listed(
         Array.from({ length }, (_, k) =>

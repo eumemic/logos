@@ -198,6 +198,84 @@ once(
 wrong("a mean of all others", { step: "    fear = mean(other.energy)" }, "max(others, 1)", "mean");
 wrong("the largest of the others", { step: "    fear = max(other.energy)" }, "one by one", "max(other");
 
+wrong(
+  "a row out of a single amount of others",
+  { step: "    other.energy -> energy at 0.1 * taste" },
+  "a single number",
+  "* taste",
+);
+wrong("how many are near, too far away", { step: "    fear = near(9)" }, "Nobody looks farther than 8 squares", "near(9)");
+wrong("how many are near, depending on something", { step: "    fear = near(fear)" }, "before the world runs", "near(fear)");
+wrong("how many are near when dividing", { divides: "    child.fear = near(2)" }, "only counted while a cell lives", "near(2)");
+
+// --- rows: their names, parts of them, tables
+const ROWS = "  has matter[red, green]\n  has light[green, red, blue] worth 0";
+wrong(
+  "a name that means two places",
+  { place: ROWS, step: "    fear = taste[red]" },
+  "place 0 in `matter` and place 1 in `light`",
+  "taste[red]",
+);
+wrong("the same name twice in a row", { place: "  has matter[red, red]" }, "two places called `red`", "matter[red, red]");
+wrong(
+  "rows whose names stand in another order",
+  { place: "  has matter[red, green]", cell: "  has store[green, red]", step: "    matter -> store at 0.1 * matter" },
+  "another place in `store` than in `matter`",
+  "-> store",
+);
+wrong(
+  "parts of different length",
+  { step: "    food[0..1] -> food[1..3] at 0.1" },
+  "has 2 places, and `food[1..3]` has 3",
+  "food[1..3]",
+);
+wrong(
+  "a part of a row, and an amount for all of it",
+  { step: "    food[0..1] -> energy at 0.1 * food" },
+  "has 2 places, and `0.1 * food` has 4 numbers",
+  "food[0..1] ->",
+);
+wrong(
+  "a part of a row that depends on something",
+  { step: "    food[(0..1) * floor(teeth)] -> energy at 0.1" },
+  "has to be known before the world runs",
+  "food[(0..1)",
+);
+wrong("a part that isn't there", { step: "    food[2..4] -> energy at 0.1" }, "has the places 0 to 3", "food[2..4]");
+wrong("the same place twice", { step: "    food[[1, 1]] -> energy at 0.1" }, "only once", "food[[1, 1]]");
+wrong("the next one of a part", { step: "    food[0..1] -> food[0..1].next at 0.1" }, "belong to whole rows", ".next");
+const JOBS = "  inherits jobs[4][red, blue]";
+wrong("a table without a row", { cell: JOBS, step: "    fear = sum(jobs)" }, "is a table with 4 rows: which one?", "sum(jobs)");
+wrong("a row that isn't there", { cell: JOBS, step: "    fear = jobs[4][red]" }, "has the rows 0 to 3, not 4", "jobs[4][red]");
+wrong("a table that is remembered", { cell: "  remembers seen[2][3]" }, "Only what cells inherit can be a table", "seen[2][3]");
+wrong("three pairs of brackets", { cell: "  inherits jobs[4][3][2]" }, "rows and columns", "jobs[4][3][2]");
+wrong("a table that is set", { cell: JOBS, divides: "    child.jobs = 1" }, "always copied", "child.jobs");
+wrong("one for each of a table", { cell: `${JOBS}\n  inherits likes[jobs]` }, "`jobs` is no row", "likes[jobs]");
+wrong(
+  "a table of somebody else, seen by me",
+  { cell: JOBS, step: "    fear = sum(other.jobs[teeth][red])" },
+  "added up",
+  "other.jobs",
+);
+
+// --- what has an angle at places
+const NEST = "  has nest[angle] worth 0, fades 10%";
+wrong("something of worth with an angle", { place: "  has nest[angle] fades 10%" }, "has nest[angle] worth 0", "nest[angle]");
+wrong("which angle", { place: NEST, step: "    fear = nest" }, "nest[skin] is how much", "fear = nest");
+wrong("which angle, elsewhere", { place: NEST, step: "    fear = nest(1, 0)" }, "sum(nest) is all of it", "nest(1, 0)");
+wrong("which angle, in an arrow", { place: NEST, step: "    -> nest at 0.1" }, "which one", "-> nest");
+wrong("several angles at once", { place: NEST, step: "    -> nest[taste] at 0.1" }, "one angle", "nest[taste]");
+wrong(
+  "taking what has an angle",
+  { place: NEST, step: "    nest[skin] -> nothing at 0.1" },
+  "can only be sensed",
+  "nest[skin] ->",
+);
+wrong("a wind of what has an angle", { place: `${NEST}\n  nest -> nest(1, 0) at 0.1` }, "can only be sensed", "nest -> nest");
+wrong("where something points that has no angle", { step: "    speed = heading(grass)" }, "has wind[angle] worth 0", "heading(");
+wrong("an amount of a cell with an angle", { cell: "  has nest[angle]" }, "remembers nest angle", "nest[angle]");
+wrong("a gene in brackets", { cell: "  inherits fur[angle]" }, "inherits skin angle", "fur[angle]");
+
 // --- calculating
 wrong("a number instead of a condition", { step: "    if energy\n      fear = 1" }, "Here should be a condition", "if energy");
 wrong("a condition instead of a direction", { step: "    speed = energy > 1" }, "Speed is a direction", "speed =");
