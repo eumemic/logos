@@ -316,6 +316,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
         tidy(c, "total", at);
         tidy(c, "places", at, Math.ceil(squares / 16384));
         tidy(c, "shift", at, onCells);
+        if (P.follow) tidy(c, "follow", at, onCells); // (test/meet: a prototype)
         tidy(c, "sorted", at);
       });
       room = room ? 0 : 1;
