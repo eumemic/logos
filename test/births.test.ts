@@ -6,6 +6,7 @@ import type { Births } from "../src/births.ts";
 import { compile } from "../src/compile.ts";
 import type { Compiled } from "../src/compile.ts";
 import { openHere } from "../src/here.ts";
+import { start } from "../src/start.ts";
 import { check, hasBirths, mark, misfits, read, write } from "../src/state.ts";
 import type { State } from "../src/state.ts";
 import { anything, lawsOf } from "./help.ts";
@@ -206,6 +207,28 @@ test("a state with births opens with no more memory than its cells need", async 
     `${small.about.cells} places for ${state.cells} cells`,
   );
   assert.equal(await genesOf(small, state), genes);
+});
+test("whom cells remember goes along, wherever they lie once their genes have been worked out", async () => {
+  const laws = lawsOf("threads").replace(
+      "  each step\n",
+      "  inherits skin angle\n  each step\n    met.energy -> energy at 5% * fit(skin, met.skin) * met.energy\n",
+    ),
+    compiled = kept(laws),
+    begin = { side: 32, cells: 60, seed: 2, place: { food: 0.8 }, cell: { energy: 0.8 } },
+    w = await openHere({ compiled, state: start(compiled, begin), seed: 1 });
+  await w.go(80);
+  const half = asFile(await w.state());
+  assert.ok(hasBirths(half));
+  assert.ok(half.lists["cell.front"].data.filter(Boolean).length > 50);
+  await w.go(80);
+  const v = await openHere({ compiled, state: half, seed: 1 });
+  await v.go(80);
+  const [whole, again] = await Promise.all([w, v].map(async (x) => mark(await x.state({ genes: true }))));
+  assert.equal(again, whole);
+  for (const x of [w, v]) {
+    assert.deepEqual(x.errors, []);
+    x.close();
+  }
 });
 test("if laws set genes: births only say enough if these come from genes and chance", async () => {
   for (const [divides, births] of [

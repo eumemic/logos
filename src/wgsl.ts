@@ -144,7 +144,7 @@ function constant(n: Num): string {
 
 /** Everything that these numbers depend on, and they themselves: each once, and only after what it needs.
  *  What is `known` already is left out, with all that only it needs. */
-function need(ends: Num[], known: Map<Num, unknown> = new Map()): Num[] {
+function need(ends: Num[], known: { has(n: Num): boolean } = new Map()): Num[] {
   const seen = new Set<Num>(),
     out: Num[] = [];
   const visit = (n: Num) => {
@@ -431,16 +431,13 @@ function lookedAtLater({ lives: { rule, sets }, splits }: WorldRule): Later {
 }
 /** Everything that these depend on, and what others say about themselves for that. */
 function needOfAll(ends: Num[]): Num[] {
-  const seen = new Set<Num>(),
-    go = (all: Num[]) => {
-      for (const n of need(all)) {
-        if (seen.has(n)) continue;
-        seen.add(n);
-        if (n.op === "seen") go([n.data]);
-      }
-    };
-  go(ends);
-  return [...seen];
+  const found = new Set<Num>();
+  for (let next = ends; next.length;) {
+    const now = need(next, found);
+    for (const n of now) found.add(n);
+    next = now.filter((n) => n.op === "seen").map((n) => n.data);
+  }
+  return [...found];
 }
 /** Everything that has to be known in a step. */
 const allOf = ({ takes, scoops, totals, wants }: Rule, { living, born }: Later): Num[] =>
@@ -456,9 +453,10 @@ const allOf = ({ takes, scoops, totals, wants }: Rule, { living, born }: Later):
 function askingRounds(rule: Rule, later: Later, still: boolean): Round[] {
   const { takes, scoops, totals, wants } = rule,
     rounds: Round[] = [],
-    found = new Map<string | Num, number>(),
+    found = new Map<Num | string, number>(),
+    told = new Set<Num>(),
     /** Finds out something once. */
-    once = (key: string | Num, f: () => number): number => {
+    once = (key: Num | string, f: () => number): number => {
       if (!found.has(key)) found.set(key, f());
       return found.get(key)!;
     };
@@ -472,16 +470,17 @@ function askingRounds(rule: Rule, later: Later, still: boolean): Round[] {
       case "wanted":
         return 1 + ofWanted(n.data);
       case "seen": // as long as nobody lives yet, what is stored can be read where it lies
-        return isStored(n.data) ? 0 : ofTold(n.data) + (n.data.op === "wanted" ? 0 : 1);
+        return isStored(n.data) ? 0 : ofOne(n.data) + (n.data.op === "wanted" ? 0 : 1);
       default:
         return 0;
     }
   };
-  const roundOf = (ends: Num[]): number => Math.max(0, ...need(ends).map(from)),
+  /** The same with everything that it depends on. */
+  const ofOne = (n: Num): number => once(n, () => Math.max(from(n), ...n.args.map(ofOne))),
+    roundOf = (ends: Num[]): number => Math.max(0, ...ends.map(ofOne)),
     ofTotal = (k: number): number => once(`total ${k}`, () => roundOf([totals[k][0], ...pair(totals[k][1])])),
     ofWanted = (k: number): number =>
-      once(`wanted ${k}`, () => Math.max(...wants.filter(([what]) => what === k).map(([, who, much]) => roundOf([who, much])))),
-    ofTold = (v: Num): number => once(v, () => roundOf([v]));
+      once(`wanted ${k}`, () => Math.max(...wants.filter(([what]) => what === k).map(([, who, much]) => roundOf([who, much]))));
   const round = (k: number) => {
     while (rounds.length <= k) rounds.push({ takes: [], scoops: [], totals: [], wants: [], tells: [] });
     return rounds[k];
@@ -494,8 +493,10 @@ function askingRounds(rule: Rule, later: Later, still: boolean): Round[] {
   /** What others may know has to be put down, unless it can be read where it lies (`lies`). */
   const tell = (all: Num[], lies: (v: Num) => boolean) => {
     for (const { op, data: v } of all)
-      if (op === "seen" && v.op !== "wanted" && !lies(v) && !rounds.some(({ tells }) => tells.includes(v)))
-        round(isStored(v) ? 0 : ofTold(v)).tells.push(v);
+      if (op === "seen" && v.op !== "wanted" && !lies(v) && !told.has(v)) {
+        told.add(v);
+        round(isStored(v) ? 0 : ofOne(v)).tells.push(v);
+      }
   };
   const all = allOf(rule, later);
   tell(all, isStored);

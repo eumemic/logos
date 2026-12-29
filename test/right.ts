@@ -150,6 +150,10 @@ const PARTS: Record<string, Parts> = {
     cell: "  remembers boss cell",
     step: "    if not boss\n      boss = met\n    other.energy -> energy at 30% * sigmoid(other.teeth) * other.energy\n    met.energy -> energy at 0.5\n    if boss and energy < 1\n      boss.energy -> energy at 40% * boss.energy\n    fear = lost(energy)",
   },
+  "something from the one that is met, by what a third one is like": {
+    cell: "  remembers boss cell",
+    step: "    if not boss\n      boss = met\n    met.energy -> energy at 0.2 * boss.energy + 0.05 * sigmoid(boss.fear - met.fear) * distance(boss)\n    fear = lost(energy) + 0.1 * age",
+  },
   "everything that one has": {
     cell: "  has hoard",
     step: "    grass -> hoard at 0.05 * grass\n    if teeth > met.teeth + 0.5\n      met.energy -> 80% energy\n      2 met.hoard -> 2 hoard\n    met.hoard -> grass at 0.01",
@@ -169,6 +173,11 @@ const PARTS: Record<string, Parts> = {
     divides:
       "    if not back\n      child.front = me\n      back = if chance(80%) then child else met\n    else\n      child.front = back\n      child.back = nobody\n    child.third = if met then met else me\n    child.fear = distance(front) + met.energy\n    child.teeth = mix(teeth, met.teeth, 50%)\n    away = -0.5 * toward(front) + 0.1 * jitter()",
     show: "show\n  cells by front",
+  },
+  "is there a daughter, or her mother": {
+    cell: "  remembers front cell\n  remembers back cell",
+    divides:
+      "    front = if chance(50%) then child else (if chance(20%) then nobody else met)\n    back = if front then met else child\n    if not back\n      child.fear = 1\n    if child and me\n      child.front = if chance(50%) then me else nobody",
   },
   "genes from two parents": {
     top: "world\n  mutation = 20% by 0.5\n  swap = 5%",

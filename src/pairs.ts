@@ -12,7 +12,7 @@ export type Pair = [mine: Num, theirs: Num];
 /** What is known about numbers already. In a graph many numbers are used more than once, and whoever forgets what has been worked out takes twice as long with each of them: forty lines would be enough to never come to an end. */
 const plainly = new WeakMap<Num, Bounds>();
 /** A function of a Num that remembers what it has said. */
-function remembering<T>(f: (n: Num) => T): (n: Num) => T {
+export function remembering<T>(f: (n: Num) => T): (n: Num) => T {
   const known = new WeakMap<Num, { v: T }>();
   return (n) => {
     const old = known.get(n);
@@ -271,7 +271,7 @@ function again(n: Num, args: Num[]): Num {
   return node(n.op, args, same ? n.shape : ["sum", "most", "which"].includes(n.op) ? 1 : null, n.kind, n.data);
 }
 /** What is worked out for each place of a row alike. */
-const ALIKE = [
+export const ALIKE = [
   ...["+", "-", "*", "/", "min", "max", "abs", "exp", "exp2", "sqrt", "log", "cos", "sin", "atan2", "tanh", "sigmoid", "floor"],
   ...["<", "<=", ">", ">=", "==", "!=", "&", "|", "!", "^", "<<", ">>", "ones", "lowest", "highest", "bit"],
   ...["where", "real", "whole", "theirs"],

@@ -23,7 +23,7 @@ import {
 import type { Num, Rule, Soup, Water } from "./graph.ts";
 import { fixed } from "./facts.ts";
 import type { At } from "./parse.ts";
-import { apart, bounds, highest, picked, rebuilt, TRIED, WORDS } from "./pairs.ts";
+import { ALIKE, apart, bounds, highest, picked, rebuilt, TRIED, WORDS } from "./pairs.ts";
 import type { Pair } from "./pairs.ts";
 
 /** An amount that has been declared: lies at places (water), is a soup, or belongs to a cell. */
@@ -112,17 +112,33 @@ export const myPart = (v: Num, off?: XY | null): Num => {
   return s === false ? ZERO : s ? where(s, grain(v), 0) : grain(v);
 };
 
-/** What the cell that I meet works out with the same formula: what is mine in it is its own there, and what it knows of me is mine. Two who meet each other know the same of each other, so nobody has to ask what the other one wants. */
+/** What comes only from the numbers that go into it, whoever works it out. */
+const CALCULATED = [
+    ...ALIKE.filter((op) => op !== "theirs"),
+    "pick",
+    "choose",
+    "sum",
+    "most",
+    "which",
+    "shift",
+    "seen",
+    "around",
+  ],
+  FOR_ALL = ["const", "table", "index", "tick", "rate"];
+/** What the cell that I meet works out with the same formula: what is mine in it is its own there, and what it knows of me is mine. Two who meet know the same of each other, so nobody has to ask what the other one wants. Only what depends on who works it out as well (what lies around, a net, chance) each puts down itself. */
 function inTurn(v: Num, met: Num): Num {
   const known = new Map<Num, boolean>(),
     isOfBoth = (n: Num): boolean => {
       if (!known.has(n)) known.set(n, n === met || n.args.some(isOfBoth));
       return known.get(n)!;
-    },
-    same = ["const", "table", "index", "tick", "rate"]; // for all cells
+    };
   return where(
     isThere(met),
-    rebuilt(v, (n) => (n.op === "seen" && n.args[0] === met ? n.data : isOfBoth(n) || same.includes(n.op) ? null : seen(met, n))),
+    rebuilt(v, (n) => {
+      if (n === met) return node("me", [], 1, "c");
+      if (n.op === "seen" && n.args[0] === met) return n.data;
+      return FOR_ALL.includes(n.op) || (isOfBoth(n) && CALCULATED.includes(n.op)) ? null : seen(met, n);
+    }),
     0,
   );
 }

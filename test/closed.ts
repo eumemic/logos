@@ -113,6 +113,13 @@ add(
   ),
 );
 add(
+  "taking from the one that is met, by what only the taker can tell",
+  closed(
+    "    friend = if met and chance(50%) then met else friend\n    think with 3 units about met.energy, distance(met), friend.g, g says greed\n    met.energy -> 70% energy + a at 40% * sigmoid(greed + friend.g + b(toward(met)) - met.g) * met.energy\n    met.store -> store at 10% * sigmoid(sum(other(unit(toward(met))).g) - random()) * met.store\n    a -> energy at 0.2 * a",
+    { store: "\n  remembers friend cell" },
+  ),
+);
+add(
   "between parts of rows",
   closed(
     "    row[0..3] -> 1 row[1..4] + energy at 0.1 * row[0..3]\n    row[4] + energy -> row[0] at 0.1 * row[4]\n    row[1..2] -> store at 0.01",

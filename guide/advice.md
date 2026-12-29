@@ -29,6 +29,7 @@ To keep what has proved itself, let the laws be written anew:
 - Worlds in which cells need each other die out at the beginning. More first cells help, or a little for those who are alone: `clamp(scent, 0.05, 1)`.
 - What begins rarely (a fire, a plague, a new kind) makes large patterns, what begins often makes an even mixture.
 - What grows out of itself (`-> grass at 0.01 * grass * (1 - grass)`) comes back slowly where it has been eaten, so cells have to move on; what falls evenly from the sky lets them stay.
+- Few cells meet: where one is on a square on the average, half of them meet somebody (`met`) in a step, and of a crowd of ten only two. So a rate for each meeting is far less for each step, and what many do at once is said with `other`.
 - If a kind wins everywhere, let it pay for what makes it strong, or let the rare have it better.
 - What pays if neighbours do something else makes an even mixture; what pays if they do the same makes countries with borders.
 - Groups only form where a lone cell can hardly live. Endless straight fronts break up where the land has barren patches.

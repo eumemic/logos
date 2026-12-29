@@ -40,7 +40,7 @@ import type { Arrow, Side } from "./flows.ts";
 import type { Divided, WorldRule } from "./wgsl.ts";
 import type { Field, Kind } from "./state.ts";
 import type { CompileOptions, Thing } from "./compile.ts";
-import { apart, bounds, depends, picked, rebuilt } from "./pairs.ts";
+import { apart, bounds, depends, picked, rebuilt, remembering } from "./pairs.ts";
 import { ELSEWHERE, functions, LATER, power, TURN, values } from "./words.ts";
 import { cellColour, placeColour } from "./look.ts";
 import { facts, fixed } from "./facts.ts";
@@ -60,6 +60,21 @@ const ENOUGH = 200_000;
 const MANY = 40;
 /** So many numbers can be known of a single other cell, and so many different amounts can be taken from it. All cells have to put them down in every step. */
 const KNOWN = 64;
+/** Can this cell be the daughter, or the cell itself? (Whatever else stands in a condition for it doesn't matter.) */
+const [isDaughter, isItself] = ["born", "me"].map((op) => {
+  const can: (who: Num) => boolean = remembering((who) => who.op === op || (who.op === "where" && who.args.slice(1).some(can)));
+  return can;
+});
+/** Is there somebody? A daughter and her mother always are. (Nobody has to look for that where she comes to lie: it is only known when everything else has been worked out.) */
+const isSomebody: (who: Num) => Num = remembering((who) =>
+  !isDaughter(who) && !isItself(who)
+    ? isThere(who)
+    : who.op === "where"
+      ? where(who.args[0], isSomebody(who.args[1]), isSomebody(who.args[2]))
+      : num(true),
+);
+/** Does this depend on what a cell really gets? */
+const isGot: (v: Num) => boolean = remembering((v) => ["scoop", "caught"].includes(v.op) || v.args.some(isGot));
 class Skip extends Error {} // something that depends on a mistake that has been reported already
 const COUNT = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
   amount = (n: number, what: string) => `${COUNT[n] ?? n} ${what}${n === 1 ? "" : "s"}`;
@@ -288,7 +303,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   const fail: Fail = (text, at, hint = "") => {
       throw new Mistake(text, at ?? { line: 0, from: 0, to: 1 }, hint);
     },
-    src = (at: At) => text.split("\n")[at.line].slice(at.from, at.to);
+    written = text.split("\n"),
+    src = (at: At) => written[at.line].slice(at.from, at.to);
   const attempt = <T>(f: () => T, broken: (string | false | undefined)[] | null = null): T | null => {
     try {
       if (mistakes.length >= MANY) throw new Skip(); // nobody reads more than that at once
@@ -470,7 +486,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         );
   const truth = (v: Num | XY, at: At): Num => {
     const who = asCell(v);
-    if (who) return isThere(who);
+    if (who) return isSomebody(who);
     return v instanceof Num && v.kind === "b"
       ? v
       : fail(
@@ -880,13 +896,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   function known(who: Num, n: Extract<Expr, { t: "dot" }>, env: Env, all = false): Num | XY {
     const whose = src(n.of.at);
     if (!env.knows) unknownHere(n.at);
-    if (has(who, "born"))
+    if (isDaughter(who))
       fail(
         "Nothing is known of the daughter yet: she begins to live in the next step.",
         n.at,
         `What she gets can be said: child.${n.name} = ...`,
       );
-    if (has(who, "me")) fail(`\`${whose}\` is the cell itself.`, n.at, `Its own is just \`${n.name}\`.`);
+    if (isItself(who)) fail(`\`${whose}\` is the cell itself.`, n.at, `Its own is just \`${n.name}\`.`);
     const e = another(n, env);
     atFirstKnown ??= n.at;
     const v =
@@ -919,15 +935,6 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     };
     return v instanceof XY ? new XY(note(v.x), note(v.y)) : note(v);
   }
-  /** Is this somewhere in it? */
-  const has = (v: Num, op: string): boolean => {
-    let there = false;
-    rebuilt(v, (x) => {
-      if (x.op === op) there = true;
-      return null;
-    });
-    return there;
-  };
   // --- what lies at places with an angle: nest[angle]. Of each square three numbers are known: how much of what lies there fits to no turn, to a third of one, and to two thirds.
   // That is enough to say how much there is that fits to any angle, how much there is in all, and where it points
   const whichAngle = (n: string, at: At): never =>
@@ -1073,7 +1080,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         who = asCell(v);
       if (!who) return fail(`${f}() is for a single other cell, and this is ${kind(v)}.`, n.args[0].at, w.like);
       if (!env.knows) unknownHere(n.at);
-      if (has(who, "born") || has(who, "me"))
+      if (isDaughter(who) || isItself(who))
         fail("The daughter begins where `away` says, seen from her mother.", n.args[0].at, "away = 0.5 * direction(random())");
       return f === "toward" ? unit(wayTo(who), 1e-9) : length(wayTo(who));
     }
@@ -2146,7 +2153,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       if (e.what === "gene" && e.rows) fail("A table is always copied, with mistakes. It can't be set.", n.at);
       const now = fitting(e, v, s.value.at),
         its = asCell(now);
-      if (its && has(its, "born")) fail("A cell can't remember itself.", s.value.at, `Her mother: child.${n.name} = me`);
+      if (its && isDaughter(its)) fail("A cell can't remember itself.", s.value.at, `Her mother: child.${n.name} = me`);
       env.child.set(n.name, now);
       return;
     }
@@ -2157,7 +2164,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         share = single(ev(s.share, env), s.share.at),
         like = "child inherits 50% from met";
       if (!who) return fail(`Here should be another cell, and this is ${kind(v)}.`, s.who.at, like);
-      if (has(who, "born") || has(who, "me"))
+      if (isDaughter(who) || isItself(who))
         fail("What isn't from somebody else she inherits from her mother anyway.", s.who.at, like);
       if (env.dealt.length) fail("She can inherit from her mother and one other cell.", s.at);
       const [low, high] = bounds(share);
@@ -2260,7 +2267,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         if (s.params) fail(`\`${s.name}\` is a number that cells remember.`, s.at);
         const now = fitting(e, v, s.value.at),
           its = asCell(now);
-        if (its && has(its, "me")) fail("A cell can't remember itself.", s.value.at, `For the daughter: child.${s.name} = me`);
+        if (its && isItself(its)) fail("A cell can't remember itself.", s.value.at, `For the daughter: child.${s.name} = me`);
         env.state.mem?.set(s.name, now);
         return;
       }
@@ -2494,18 +2501,17 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         begin: null,
       },
       env2 = base("cell", state, { labels: env.labels, losses: true, knows: true });
-    const gets = (v: Num) => has(v, "scoop") || has(v, "caught"),
-      wants = (at?: At) =>
-        fail(
-          "How much a cell wants to take can't depend on what it gets in the same step.",
-          at,
-          "What it really gets is only known when all have taken. Let the cell remember it for the next step.",
-        );
+    const wants = (at?: At) =>
+      fail(
+        "How much a cell wants to take can't depend on what it gets in the same step.",
+        at,
+        "What it really gets is only known when all have taken. Let the cell remember it for the next step.",
+      );
     for (const t of rule.takes)
-      if (gets(finish(t.args[0]))) wants(env.arrows.find((a) => a.from.some((f) => f.entry?.water === t.data[0]))?.at);
+      if (isGot(finish(t.args[0]))) wants(env.arrows.find((a) => a.from.some((f) => f.entry?.water === t.data[0]))?.at);
     for (const a of env.arrows) {
       const f = a.from.find((f) => f.kind === "other" || f.kind === "known");
-      if (f && [a.amount, f.who].some((v) => v && gets(finish(v)))) wants(a.muchAt ?? a.at);
+      if (f && [a.amount, f.who].some((v) => v && isGot(finish(v)))) wants(a.muchAt ?? a.at);
     }
     turn = dies[0]?.block ?? [];
     const cond = dies[0] ? truth(ev(dies[0].when, env2), dies[0].when.at) : num(false);

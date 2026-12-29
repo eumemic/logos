@@ -742,6 +742,25 @@ for (const [what, parts, words] of [
     /Each cell would have to put down/,
   ],
   [
+    "what says who it is, or how much, and takes long to work out",
+    {
+      cell: "  remembers boss cell",
+      step: [
+        ...Array.from(
+          { length: 50 },
+          (_, k) => `    a${k} = ${Array.from({ length: 40 }, (_, e) => `sigmoid(energy * ${40 * k + e})`).join(" + ")}`,
+        ),
+        `    long = ${Array.from({ length: 50 }, (_, k) => `a${k}`).join(" + ")}`,
+        "    if long > 3\n      boss = met",
+        ...Array.from(
+          { length: 1000 },
+          (_, k) => `    c${k} = ${k} * boss.energy\n    boss.energy -> energy at 0.0001 * sigmoid(${k} + long) * boss.energy`,
+        ),
+      ].join("\n"),
+    },
+    null,
+  ],
+  [
     "many bites at one",
     { step: Array.from({ length: 1000 }, (_, k) => `    met.energy -> energy at 0.0001 * ${k} * met.energy`).join("\n") },
     null,
