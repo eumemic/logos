@@ -109,5 +109,5 @@ for (const [what, args, words] of [
     const { code, out, err } = await logos(...args);
     assert.notEqual(code, 0);
     assert.match(out + err, words);
-    assert.ok(!/ {4}at /.test(err), err);
+    assert.ok(!/^ {4}at /m.test(err), err);
   });
