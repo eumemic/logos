@@ -35,6 +35,10 @@ export interface Call {
   kind(v: Num | XY): string;
   /** A new number by chance, or a row of them. */
   luck(shape: number): Num;
+  /** What the argument with this number is, if it is known and no knob can change it. */
+  known(k: number): number | null;
+  /** Says something about the line that isn't wrong, but hardly meant. */
+  note(text: string): void;
 }
 /** A function of the language. */
 export interface Word {
@@ -100,6 +104,23 @@ export const ELSEWHERE: Record<string, string> = {
   neighbors: "`others` says how many other cells are on the square, and near(2) how many there are within 2 squares.",
   neighbours: "`others` says how many other cells are on the square, and near(2) how many there are within 2 squares.",
 };
+/** What is left of x when it is divided by n. Time is divided as a whole number: as any other one it has 24 bits, and from step 16,777,216 on nobody could tell one step from the next. */
+export function left(x: Num, n: Num): Num {
+  const by = n.constant ? Number(n.data) : 0,
+    done = new Map<Num, Num>();
+  /** The same up to whole times n: with what is left of time in the place of time. */
+  const less = (x: Num): Num => {
+    if (!done.has(x)) {
+      const [a, b] = x.args,
+        adds = ["+", "-"].includes(x.op) || (x.op === "*" && [a, b].some((v) => v.constant && Number.isInteger(v.data))), // 2 * time + shift
+        [p, q] = adds ? [less(a), less(b)] : x.args;
+      done.set(x, x.op === "tick" && !x.data ? node("tick", [], 1, "f", by) : p === a && q === b ? x : calc(x.op, p, q));
+    }
+    return done.get(x)!;
+  };
+  if (Number.isInteger(by) && by > 0 && by < 2 ** 32) x = less(x);
+  return x.op === "tick" && x.data === by ? x : sub(x, mul(n, calc("floor", div(x, n))));
+}
 /** e to the power of x, but never so large that the graphics card loses it. */
 const exp = (x: Num) => calc("exp", bounds(x)[1] <= 60 ? x : min(x, 60)),
   exp2 = (x: Num) => calc("exp2", bounds(x)[1] <= 90 ? x : min(x, 90));
@@ -129,6 +150,12 @@ const many = (op: typeof min, name: string): Pick<Word, "args" | "f" | "pairs"> 
     return name === "max" ? most(v[0]) : mul(-1, most(mul(-1, v[0])));
   },
 });
+/** Angles are counted in turns: whoever writes 90 means something else. */
+const inTurns = (c: Call, k: number): void => {
+  const angle = c.known(k);
+  if (angle !== null && Math.abs(angle) > 1)
+    c.note(`angles go from 0 to 1 for a full turn, so ${+angle.toPrecision(4)} is more than one. A quarter is 0.25.`);
+};
 const isRow = (v: Num | XY, c: Call, f: string): Num =>
   v instanceof Num && v.shape > 1 ? v : c.fail(`${f}() is for rows, and this is ${c.kind(v)}.`);
 
@@ -137,7 +164,12 @@ export const functions: Record<string, Word> = {
   max: { ...many(max, "max"), like: "max(a, b, ...)", says: "the largest; of a single row its largest number" },
   clamp: {
     args: [3, 3],
-    f: ([x, a, b]) => clamp(x, a, b),
+    f: ([x, a, b], c) => {
+      const [low, high] = [c.known(1), c.known(2)];
+      if (low !== null && high !== null && low > high)
+        c.fail(`Nothing lies between ${low} and ${high}: the lower number comes first.`);
+      return clamp(x, a, b);
+    },
     like: "clamp(x, low, high)",
     says: "x, but not below low and not above high",
   },
@@ -170,7 +202,7 @@ export const functions: Record<string, Word> = {
   round: { args: [1, 1], f: ([x]) => calc("floor", add(x, 0.5)), like: "round(x)", says: "the nearest whole number" },
   mod: {
     args: [2, 2],
-    f: ([a, b]) => sub(a, mul(b, calc("floor", div(a, b)))),
+    f: ([a, b]) => left(a, b),
     like: "mod(a, b)",
     says: "what is left when a is divided by b",
   },
@@ -255,7 +287,10 @@ export const functions: Record<string, Word> = {
   },
   direction: {
     args: [1, 1],
-    f: ([a]) => turned(mul(TURN, a)),
+    f: ([a], c) => {
+      inTurns(c, 0);
+      return turned(mul(TURN, a));
+    },
     like: "direction(angle)",
     says: "of length 1; angles go from 0 to 1 for a full turn",
   },
@@ -271,6 +306,7 @@ export const functions: Record<string, Word> = {
     pairs: true,
     f: ([v, a], c) => {
       if (!(v instanceof XY)) c.fail("turned() is for directions: turned(speed, 0.25)");
+      inTurns(c, 1);
       const t = turned(mul(TURN, a));
       return new XY(sub(mul(v.x, t.x), mul(v.y, t.y)), add(mul(v.x, t.y), mul(v.y, t.x)));
     },
@@ -306,14 +342,27 @@ export const functions: Record<string, Word> = {
     args: [0, 1],
     f: ([n], c) => {
       if (!n) return c.luck(1);
-      if (!n.constant || !(n.data >= 2 && n.data <= 128))
+      if (!n.constant || !(n.data >= 2 && n.data <= 128 && Number.isInteger(n.data)))
         c.fail("random(4) is a row of 4 numbers: the number has to be known, from 2 to 128.");
       return c.luck(n.data);
     },
     like: "random()",
     says: "a number from 0 to 1, each time another one; random(4): a row of 4",
   },
-  chance: { args: [1, 1], f: ([p], c) => calc("<", c.luck(p.shape), p), like: "chance(10%)", says: "true in so many cases" },
+  chance: {
+    args: [1, 1],
+    f: ([p], c) => {
+      const part = c.known(0);
+      if (part !== null && !(part > 0 && part < 1))
+        c.fail(
+          `This is ${part > 0 ? "always" : "never"} true: a chance lies between 0% and 100%.`,
+          part > 1 && part < 100 ? `In ${+part.toPrecision(4)} of 100 cases: chance(${+part.toPrecision(4)}%)` : "chance(10%)",
+        );
+      return calc("<", c.luck(p.shape), p);
+    },
+    like: "chance(10%)",
+    says: "true in so many cases",
+  },
   bell: {
     args: [0, 0],
     f: (_, c) => mul(calc("sqrt", mul(-2, calc("log", sub(1, c.luck(1))))), calc("cos", mul(TURN, c.luck(1)))),
@@ -332,7 +381,11 @@ export const functions: Record<string, Word> = {
   },
   fit: {
     args: [2, 2],
-    f: ([a, b]) => add(0.5, mul(0.5, calc("cos", mul(TURN, sub(a, b))))),
+    f: ([a, b], c) => {
+      inTurns(c, 0);
+      inTurns(c, 1);
+      return add(0.5, mul(0.5, calc("cos", mul(TURN, sub(a, b)))));
+    },
     like: "fit(a, b)",
     says: "how well two angles fit: 1 if they are the same, 0 if they are opposite",
   },
@@ -357,7 +410,12 @@ export const functions: Record<string, Word> = {
   },
   bit: {
     args: [1, 1],
-    f: ([k]) => node("bit", [whole(k)], null, "i"),
+    f: ([k], c) => {
+      const place = c.known(0);
+      if (place !== null && !(place >= 0 && place <= 15 && Number.isInteger(place)))
+        c.fail("A word has 16 bits, with the places 0 to 15.");
+      return node("bit", [whole(k)], null, "i");
+    },
     like: "bit(k)",
     says: "the word in which only the bit at place k is set (0 to 15)",
   },

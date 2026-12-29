@@ -58,7 +58,7 @@ export function rowsOf(f: Field, { state, seed }: Pick<Source, "state" | "seed">
   };
 }
 
-const over = (a: number, b: number) => (b !== 0 ? a / b : a > 0 ? 1e30 : -1e30),
+const over = (a: number, b: number) => (b ? a / b : a ? Math.sign(a) * 1e30 : 0),
   /** The place of the lowest bit that is set, or of the highest one; 32 if there is none. */
   lowest = (a: number) => (a ? 31 - Math.clz32(a & -a) : 32),
   highest = (a: number) => (a ? 31 - Math.clz32(a) : 32),
@@ -218,7 +218,9 @@ export class Columns {
       case "way":
         return () => its.fill(n.data[0][n.data[1]][this.at]);
       case "tick":
-        return ({ many, time }) => its.set(time.subarray(0, many));
+        return ({ many, time }) => {
+          for (let q = 0; q < many; q++) its[q] = n.data ? time[q] % n.data : time[q];
+        };
       case "luck":
         return ({ many, luck }) => {
           for (let e = 0; e < n.shape; e++)

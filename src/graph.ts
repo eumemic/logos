@@ -145,7 +145,7 @@ const FOLD: Record<string, (...x: any[]) => number | boolean> = {
   "+": (a, b) => a + b,
   "-": (a, b) => a - b,
   "*": (a, b) => a * b,
-  "/": (a, b) => (b ? a / b : a > 0 ? 1e30 : -1e30),
+  "/": (a, b) => (b ? a / b : a ? Math.sign(a) * 1e30 : 0),
   min: Math.min,
   max: Math.max,
   abs: Math.abs,

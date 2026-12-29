@@ -40,7 +40,7 @@ ${genes}
 const R = ${side}u; const N = ${cells}u; const INV = 1.52587890625e-05;
 fn hash(x: u32) -> u32 { let s = x * 747796405u + 2891336453u; \
 let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
-fn over(a: f32, b: f32) -> f32 { if (b != 0.0) { return a / b; } return select(-1e30, 1e30, a > 0.0); }
+fn over(a: f32, b: f32) -> f32 { if (b != 0.0) { return a / b; } return select(select(-1e30, 1e30, a > 0.0), 0.0, a == 0.0); }
 fn near(v: vec2f) -> vec2f { return clamp(v, vec2f(-${reach}.0), vec2f(${reach}.0)); }
 fn square_of(v: vec2f) -> u32 { let q = vec2i(floor(v)) & vec2i(i32(R) - 1); return u32(q.y) * R + u32(q.x); }
 fn inside(v: vec2f) -> vec2f { let q = v - floor(v / f32(R)) * f32(R); return select(q, vec2f(0.0), q >= vec2f(f32(R))); }
@@ -123,7 +123,7 @@ if (n != 0${limit}) { atomicAdd(&given[${to}], n); } }`;
 
 /** The same as `over`, for four numbers. */
 export const overFour = `fn over_4(a: vec4f, b: vec4f) -> vec4f { \
-return select(a / b, select(vec4f(-1e30), vec4f(1e30), a > vec4f(0.0)), b == vec4f(0.0)); }`;
+return select(a / b, select(select(vec4f(-1e30), vec4f(1e30), a > vec4f(0.0)), vec4f(0.0), a == vec4f(0.0)), b == vec4f(0.0)); }`;
 
 /** The number of a lane, if there are so many. In one direction there can't be more than 65,535 groups of 64, so what is more comes in the next row. */
 const lane = (many: number): string => (many > 64 * 65535 ? "(id.x + id.y * 4194240u)" : "id.x");

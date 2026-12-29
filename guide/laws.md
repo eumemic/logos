@@ -33,11 +33,11 @@ Laws say nothing about how a world begins: how large it is, what lies where, and
 
 Remarks begin with `#`. Blocks are made by indenting with spaces. A line that is indented further than the one before continues it.
 
-`logos check FILE.logos` says what is wrong and in which line, and what a state of this world needs. (What the words mean is only looked at once every line can be read, so more may come after the first mistakes are gone.) More examples are in `worlds/`: 3290 (places with a law of their own: snow that melts and freezes), 3286 (hunters, shells and reefs), 3289 (a small net), 3291 (a soup of germs), 3267 (nests and carriers), 3266 (matter that is kept). [advice.md](advice.md) has numbers to begin with, and what others have learned while writing worlds.
+`logos check FILE.logos` says what is wrong and in which line, and what a state of this world needs. (What the words mean is only looked at once every line can be read, so more may come after the first mistakes are gone.) What it calls a `note` is no mistake: these laws hold, but perhaps they say something else than was meant. More examples are in `worlds/`: 3290 (places with a law of their own: snow that melts and freezes), 3286 (hunters, shells and reefs), 3289 (a small net), 3291 (a soup of germs), 3267 (nests and carriers), 3266 (matter that is kept). [advice.md](advice.md) has numbers to begin with, and what others have learned while writing worlds.
 
 ## Two kinds of things: places and cells
 
-The world is flat, made of squares, and wraps around at its edges. **Places** are its squares, **cells** live on them; many can be on the same square. Each has amounts, and a law that knows only what is near: nobody looks or reaches farther than 8 squares. All cells live by the same rule at the same time; what makes them differ is what they inherit.
+The world is flat, made of squares, and wraps around at its edges. **Places** are its squares, **cells** live on them; many can be on the same square. Each has amounts, so much grass or so much energy, and a law that knows only what is near: nobody looks or reaches farther than 8 squares. All cells live by the same rule at the same time; what makes them differ is what they inherit.
 
 You choose all names. The language knows nothing about food, energy or scent.
 
@@ -45,7 +45,7 @@ You choose all names. The language knows nothing about food, energy or scent.
 
 `x = ...` says what a number is.
 
-`food -> energy at 0.1` says what becomes of an amount. **Only arrows change amounts, and nothing appears unless an arrow says so.**
+`food -> energy at 0.1` says what becomes of an amount. **Only arrows change amounts, and nothing appears unless an arrow says so.** (Besides that, what lies at places can fade and spread, and a cell that divides gives half of everything away.)
 
 ```
 food -> energy at 0.1 * food                    # a tenth of the food on my square becomes my energy
@@ -63,7 +63,7 @@ ore -> load                                     # without `at`: everything
 - **An arrow can't make more than it takes, and nothing is worth nothing.** So energy and matter can't come about by accident, nor on purpose: out of nothing cells can only make things that are declared as worth nothing (`has scent worth 0`), and of these nothing of worth can ever be made. They are there to be sensed. All that feeds anybody comes from outside, at places (`-> grass at 0.01` below `place`), and there it needs a limit.
 - If one thing is worth more than another, say so where it is declared: `has food worth 2.5`. Without that everything is worth 1.
 - All arrows of a step happen together at its end. Until then every amount is what it was at the beginning of the step, and so is all that is known of other cells. What is set with `=` is new at once: from the next line on `fear` is what it has been set to, and every formula that depends on it changes with it.
-- Nobody gets more than there is. If several cells take from the same square, it is as if they came one after the other: ten cells that each want 10% leave 35%. What a cell has itself, and what it gets in this step, it pays out in the order in which its arrows are written.
+- Nobody gets more than there is, and in company everybody gets less: it is as if cells came to a square one after the other, and each took the same part of what is left. Ten that each want 10% leave 35%, and ten that each want 0.5 of 10 get 0.4. (`meal` says how much it really was.) What a cell has itself, and what it gets in this step, it pays out in the order in which its arrows are written.
 - An arrow without `at` takes everything: of what a cell has also what it gets in this step, and at a place all but what its other arrows bring. So below `place` `heat -> nothing` and `-> heat at 5` leave 5.
 - An amount below 0 counts as 0.
 - What stands behind `at` is an amount, not a share: a tenth of the grass is `10% * grass`.
@@ -89,7 +89,7 @@ place
 
 Rivers need an arrow for each direction: `water -> water(1, 0) at 20% * max(level - level(1, 0), 0)`, with `level = height + water`.
 
-A thing that fades by 1% and gets 0.01 in every step gathers up to 1.
+A thing that fades by 1% and gets 0.01 in every step gathers up to 1. What spreads by more than 80% does so in several rounds, and some of it comes back: with `spreads 100%` 29% stay on the square.
 
 ## Cells
 
@@ -124,7 +124,7 @@ cell
 
 **Sums over the squares around**, for cells and for places: `sum(grass(there), there within 5)` adds up what lies on all squares that are no more than 5 away, the own one among them. `there` is the way to the one whose turn it is, so squares can count differently: `exp(-length(there)) * grass(there)`, `if cross(speed, there) > 0 then others(there) else 0`, or `there * grass(there)`, which points to where more is. How far has to be known before, 8 at most. It takes time: within 2 there are 13 squares, within 5 there are 81, within 8 there are 197.
 
-**Rows** are calculated as a whole: `taste * food` multiplies place by place, `sum(taste * food)` adds up. `0..3` is the row 0, 1, 2, 3, and `[0.1, 0.5, 2]` one that you write out: `-> scent at 0.1 * fit(skin, (0..3) / 4)` puts down something of each of four scents. `if 0..3 = kind then 1 else 0` is 1 at the place of my kind. A place that depends on something, `food[kind]`, is made a whole number that lies in the row.
+**Rows** are calculated as a whole: `taste * food` multiplies place by place, `sum(taste * food)` adds up. `0..3` is the row 0, 1, 2, 3, and `[0.1, 0.5, 2]` one that you write out: `-> scent at 0.1 * fit(skin, (0..3) / 4)` puts down something of each of four scents. `if 0..3 = kind then 1 else 0` is 1 at the place of my kind. A place that depends on something, `food[kind]`, is made a whole number that lies in the row. `food.next` is the same row one place further, `food.before` one place back: `food -> food.next at 10% * food` makes food 1 out of food 0, food 2 out of food 1, and what the last one gives is lost.
 
 The names of places belong to their row: with `has food[red, blue]` and `has store[red, blue]` there are `food[red]` and `store[red]`. Without such a row in front, as in `work[red]` with `work = share(taste)`, a name can only be used if it is the same place in all rows. `food[0..2]` is a part of a row, and an arrow between parts stands for one arrow for each place: `food[0..2] -> 90% food[1..3] + energy at 0.1 * food[0..2]`.
 
@@ -139,7 +139,7 @@ The names of places belong to their row: with `has food[red, blue]` and `has sto
     away = 2 * direction(way)                   # she begins somewhere else
 ```
 
-A gene can be set in the same way, `child.teeth = 0.5 * teeth`, and is then copied without mistakes.
+A gene can be set in the same way, `child.teeth = 0.5 * teeth`, and is then copied without mistakes. Without `child.` it is about the mother: `fear = 0` is new for her, and her daughter remembers what was before.
 
 **Dying:** what a cell still has is lost, unless arrows below say where it goes: `shell -> stone`.
 
@@ -148,7 +148,7 @@ A gene can be set in the same way, `child.teeth = 0.5 * teeth`, and is then copi
 1. Two of each square meet. All cells look at the world as it is, and live: what stands below `each step` is worked out, and all arrows happen together. Then `dies when` is asked, with the amounts that a cell has now.
 2. Those that go on living move by their `speed` and are one step older.
 3. `divides when` is asked, where they are now. New cells can't do anything before the next step.
-4. `time` goes on by one.
+4. `time` goes on by one. (So at places it is 1 in the first step, and never 0.)
 5. Places change: what lies there fades, and what cells have given or taken is added; then the arrows in `place` happen, all together; then things spread.
 
 ## Others
@@ -188,7 +188,7 @@ cell
     child inherits 50% from met                   # so many of her genes come from there, the others from her mother
 ```
 
-With `front = met` a cell holds on to somebody else, and with `front = nobody` it lets go. It is only one cell, so amounts and conditions can be anything here. All that is known of it is as it was at the beginning of the step, and 0 if there is nobody. If several take from the same one, each gets its share; an arrow without `at` takes everything. Whoever has died or is more than 8 squares away is forgotten. Of a crowd only two meet in a step, so for what many do at once there is `other`.
+With `front = met` a cell holds on to somebody else, and with `front = nobody` it lets go. (It also does if it meets nobody, so ask `if met` before.) It is only one cell, so amounts and conditions can be anything here. All that is known of it is as it was at the beginning of the step, and 0 if there is nobody: `met.energy < 1` is true for all who are alone, `met and met.energy < 1` isn't. If several take from the same one, each gets its share; an arrow without `at` takes everything. Whoever has died or is more than 8 squares away is forgotten. Of a crowd only two meet in a step, so for what many do at once there is `other`.
 
 `child inherits` deals out whole genes, of a table each row by itself, of a net each unit with all that it hears; mistakes happen as always. From somebody who has died in this step nothing is inherited.
 
@@ -202,11 +202,13 @@ With `front = met` a cell holds on to somebody else, and with `front = nobody` i
     else
       speed = (0, 0)
 
-    every 10 steps
+    every 10 steps                              # each cell at its own time
       home = mix(home, (0, 0), 10%)
 
     pull = if hungry then 1 else -1             # inside of a calculation
 ```
+
+Below `place`, `every 10 steps` comes for all squares at once. Cells that are to do something together ask `if mod(time, 10) = 0`.
 
 `and`, `or`, `not`, `<`, `<=`, `=` (or `==`), `!=`, `yes`, `no`. True counts as 1 where a number is wanted. Powers are written `x^2`.
 
@@ -235,7 +237,7 @@ cell
     energy -> soup[door]                                   at 0.01
 ```
 
-On a square there is room for 15 different words (or `holds 7`, `holds 31`). The word 0 is none. `soup[door]` is how much there is of one word; one word at a time. Only cells can make and use up words, places can't; what comes from outside needs an amount of its own. What has just been put in fades, too, so with `fades 100%` there is never anything.
+On a square there is room for 15 different words (or `holds 7`, `holds 31`), and what doesn't fit any more is lost. The word 0 is none. `soup[door]` is how much there is of one word; one word at a time. Only cells can make and use up words, places can't; what comes from outside needs an amount of its own. What has just been put in fades, too, so with `fades 100%` there is never anything.
 
 ## What has an angle
 

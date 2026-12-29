@@ -231,6 +231,49 @@ for (const [what, step, words, at] of [
   ],
 ])
   wrong(what, { step: `    ${step}` }, words, at);
+for (const [what, step, words] of [
+  ["a chance of 50", "if chance(50)\n      fear = 1", "In 50 of 100 cases: chance(50%)"],
+  ["a chance of 0", "if chance(0)\n      fear = 1", "This is never true"],
+  ["a chance below 0", "fear = if chance(-10%) then 1 else 0", "This is never true"],
+  ["a number that is too large", "fear = min(1e40 * energy, 1)", "Numbers go up to 3e38"],
+  ["numbers that get too large together", "fear = 1e30 * 1e30 * energy", "Numbers go up to 3e38"],
+  ["a second number behind a row", "fear = sum(taste, 2)", "sum is used like this"],
+  ["a row of four and a half", "fear = sum(random(4.5))", "random(4) is a row of 4"],
+  ["a bit that a word doesn't have", "fear = ones(bit(20))", "the places 0 to 15"],
+  ["bounds in the wrong order", "fear = clamp(energy, 2, 1)", "Nothing lies between 2 and 1"],
+  ["divided by 0", "fear = energy / 0", "divided by 0"],
+  ["divided by the way to one's own square", "fear = sum(grass(there) / length(there), there within 2)", "On one's own square"],
+  [
+    "divided by the way to another square",
+    "fear = sum(1 / length(there - (1, 0)) * grass(there), there within 2)",
+    "On the square (1, 0)",
+  ],
+])
+  wrong(what, { step: `    ${step}` }, words, step.split("\n")[0]);
+wrong("a gene that changes too often", { cell: "  inherits a changes 500%" }, "between 0% and 100%", "inherits a");
+for (const [what, parts] of Object.entries({
+  "from a cell": { step: "    fear = wet" },
+  "from another square": { place: "\n  -> grass at 0.1 * wet(1, 0)" },
+  "in a slope": { place: "\n  -> grass at 0.1 * sigmoid(slope(wet).x)" },
+  "through another formula": { cell: "  dry = 1 - wet", step: "    fear = dry" },
+} as Record<string, Parts>))
+  wrong(
+    `what a place has drawn by lot, asked for ${what}`,
+    { ...parts, place: `  wet = grass + random()${parts.place ?? ""}` },
+    "What a place has drawn by lot, nobody else knows",
+    "wet = ",
+  );
+for (const [what, arrow] of [
+  ["the next one", "ore -> ore.next at 0.1 * ore"],
+  ["the one before", "ore -> ore.before at 0.1 * ore"],
+  ["everything", "ore -> ore.next"],
+])
+  wrong(
+    `something kept, passed on in its row: ${what}`,
+    { place: `  has ore[3] kept\n  ${arrow}` },
+    "is kept, and what ore[",
+    "ore ->",
+  );
 wrong("a mean of all others", { step: "    fear = mean(other.energy)" }, "max(others, 1)", "mean");
 wrong("the largest of the others", { step: "    fear = max(other.energy)" }, "one by one", "max(other");
 

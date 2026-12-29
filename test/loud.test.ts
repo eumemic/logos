@@ -212,6 +212,52 @@ const NOTES: Record<string, [parts: Parts, note: string | null]> = {
     { place: SIGNAL, cell: "  has load worth 0", step: "    if fear > 1\n      load -> scent\n    else\n      -> load at 0.1" },
     null,
   ],
+  "a condition that never holds": [
+    { dies: "energy < 0" },
+    "line {dies when}: `energy < 0` is never true. `energy` is never below 0: to ask whether nothing is left, write energy = 0.",
+  ],
+  "a condition that always holds": [
+    { step: "    x = random() < 50\n    if x\n      fear = 1" },
+    "line {random()}: `random() < 50` is always true.",
+  ],
+  "the time at places, which is never 0 there": [
+    { place: "  if time = 0\n    -> grass at 1" },
+    "line {time = 0}: `time = 0` is never true. At places `time` is 1 in the first step.",
+  ],
+  "a condition that a knob decides": [
+    { top: "knob need = 0 from 0 to 1", cell: "  much = 2 * need", step: "    if energy >= much\n      fear = 1" },
+    null,
+  ],
+  "a condition within a function, which others use in another way": [
+    { cell: "  above(a, b) = if a > b then 1 else 0", step: "    fear = above(energy, -1) + above(energy, 1)" },
+    null,
+  ],
+  "a name that nobody uses": [
+    { step: "    sped = 0.3 * toward(grass)" },
+    "line {sped}: `sped` is never used. Did you mean `speed`?",
+  ],
+  "a name that is only given below an `if`, and used there": [{ step: "    if energy > 1\n      x = 1\n      fear = x" }, null],
+  "what a net says, and nobody uses": [
+    { step: "    think with 4 units\n      about grass\n      says push" },
+    "line {says push}: `push` is never used.",
+  ],
+  "something that a dying cell sets": [
+    { dies: "energy = 0\n    fear = 1" },
+    "line {fear = 1}: whoever dies forgets `fear`, so this changes nothing.",
+  ],
+  "something that a dying cell sets and gives away": [
+    { place: SIGNAL, dies: "energy = 0\n    fear = 0.5 * fear\n    -> scent at sigmoid(fear)" },
+    null,
+  ],
+  "a way that is too long": [
+    { step: "    speed = 20 * toward(grass)" },
+    "line {speed =}: `20 * toward(grass)` ends after 8 squares: nobody looks, reaches or goes farther.",
+  ],
+  "angles in degrees": [
+    { step: "    speed = 0.3 * direction(90)" },
+    "line {speed =}: angles go from 0 to 1 for a full turn, so 90 is more than one. A quarter is 0.25.",
+  ],
+  "a half turn back": [{ step: "    speed = 0.3 * turned(speed, -0.5)" }, null],
   "an amount below 0 that a knob has made": [
     { top: "knob toll = -0.1 from -1 to 1", step: "    energy -> nothing at toll * energy" },
     "line {at toll}: this amount is never above 0, so nothing ever flows.",
@@ -221,12 +267,87 @@ for (const [what, [parts, note]] of Object.entries(NOTES))
   test(`${note ? "there is a note" : "there is no note"}: ${what}`, () => {
     const text = world(parts),
       lines = text.split("\n"),
-      notes = compile(text, { side: 64 }).notes.filter((n) => !n.endsWith("is never used."));
+      notes = compile(text, { side: 64 }).notes.filter((n) => !/`(teeth|skin|door|taste|fear)` is never used\.$/.test(n));
     assert.deepEqual(
       notes,
       note ? [note.replace(/\{([^}]*)\}/g, (_, part) => String(1 + lines.findIndex((l) => l.includes(part))))] : [],
     );
   });
+
+test("nobody has to read thousands of notes", () => {
+  const { notes } = compile(world({ step: Array.from({ length: 3000 }, (_, k) => `    a${k} = ${k}`).join("\n") }), { side: 64 });
+  assert.equal(notes.length, 41);
+  assert.match(notes[40], /^\.\.\. and 2,9\d\d more/);
+});
+// Not refused, although something like it is
+for (const [what, parts] of Object.entries({
+  "a chance that a knob makes 0": { top: "knob often = 0 from 0 to 1", step: "    if chance(often)\n      fear = 1" },
+  "one's own square left out": {
+    step: "    fear = sum(if length(there) > 0 and grass(there) > 0 then grass(there) / length(there) else 0, there within 2)",
+  },
+  "divided by the way, but never more than 1": {
+    step: "    fear = sum(min(1 / length(there), 1) * grass(there), there within 2)",
+  },
+  "0 / 0 on one's own square": { step: "    speed = 0.1 * tanh(sum(there / length(there) * grass(there), there within 2))" },
+  "one's own luck, looked at from elsewhere": {
+    cell: "  keen = grass * random()",
+    step: "    speed = 0.1 * toward(keen)\n    fear = keen(1, 0)",
+  },
+  "something kept, passed on in its row up to the last place": {
+    place:
+      "  has ore[3] kept\n  ore -> ore.next at if 0..2 < 2 then 0.1 * ore else 0\n  ore[1..2] -> ore[0..1] at 0.1 * ore[1..2]",
+  },
+} as Record<string, Parts>))
+  test(`that is right: ${what}`, () => assert.ok(compile(world(parts), { side: 32 })));
+
+// --- time
+test("time is counted right after step 16,777,216, when numbers of 24 bits can't tell one step from the next any more", async () => {
+  const parts: Parts = {
+      place: "  has odd worth 0\n  has fifth worth 0\n  if mod(time, 2) = 1\n    -> odd at 1\n  every 5 steps\n    -> fifth at 1",
+      cell: "  remembers a\n  remembers b\n  remembers shift\n  hour = mod(time, 7)",
+      step: "    a = a + hour\n    if mod(3 - 2 * time + shift, 9) = 0\n      b = b + 1",
+      divides: "    child.teeth = mod(time, 3)",
+    },
+    count = (from: number, is: (t: number) => number) =>
+      Array.from({ length: 40 }, (_, k) => is(from + k)).reduce((s, x) => s + x, 0);
+  for (const time of [0, 2 ** 24 - 20, 2 ** 24 + 1, 2 ** 31 + 5]) {
+    const compiled = compile(world({ dies: "energy < 0", ...parts }), { side: 32 }),
+      state = { ...start(compiled, { side: 32, cells: 1, seed: 1, cell: { energy: 0.5, shift: 4 } }), time },
+      w = await openSlowly({ compiled, state, seed: 1 });
+    w.step(40);
+    const { lists } = await w.state(),
+      of = (name: string) => Number(lists[name].data[0]);
+    assert.equal(
+      of("place.odd"),
+      count(time + 1, (t) => t % 2),
+    ); // (at places the first step is the next one)
+    assert.equal(
+      of("place.fifth"),
+      count(time + 1, (t) => Number(t % 5 === 0)),
+    );
+    assert.equal(
+      of("cell.a"),
+      count(time, (t) => t % 7),
+    );
+    assert.equal(
+      of("cell.b"),
+      count(time, (t) => Number((((7 - 2 * t) % 9) + 9) % 9 === 0)),
+    );
+  }
+});
+test("nothing divided by nothing is nothing, and never makes an amount", async () => {
+  const cell = "  has load worth 0\n  remembers a\n  remembers b\n  remembers c\n  none = max(grass - 100, 0)",
+    { a, b, c, load, dirt } = await after(
+      {
+        place: "  has dirt worth 0\n  gone = max(grass - 100, 0)\n  dirt -> nothing at 0.5 * gone / gone",
+        cell,
+        step: "    a = none / none\n    b = energy / none\n    c = -energy / none\n    energy -> load at 0.1 * none / none",
+      },
+      ["a", "b", "c", "load", "dirt"],
+    );
+  assert.deepEqual([a[0], b[0], c[0]], [0, Math.fround(1e30), -Math.fround(1e30)]);
+  assert.deepEqual([load[2], dirt[2]], [1, 1]); // (had energy come out of nothing, the cell would have divided, and its load with it)
+});
 
 // --- names
 test("whatever name is accepted, a state keeps it apart from the lists that all states have", async () => {

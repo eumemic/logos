@@ -9,7 +9,7 @@ const CALC: Record<string, (...x: any[]) => number | boolean> = {
   "+": (a, b) => a + b,
   "-": (a, b) => a - b,
   "*": (a, b) => a * b,
-  "/": (a, b) => (b ? a / b : a > 0 ? 1e30 : -1e30),
+  "/": (a, b) => (b ? a / b : a ? Math.sign(a) * 1e30 : 0),
   min: Math.min,
   max: Math.max,
   abs: Math.abs,
@@ -141,7 +141,7 @@ function later(waters: Water[], law: [{ water: Water }, Num][], side: number, fr
         case "spot":
           return () => square[n.data as "x" | "y"];
         case "tick":
-          return () => step;
+          return () => (n.data ? step % n.data : step);
         case "luck":
           return n.shape > 1 ? () => Array.from({ length: n.shape }, roll) : roll;
         case "rate":

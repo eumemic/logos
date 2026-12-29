@@ -19,6 +19,7 @@ import {
   max,
   mul,
   Net,
+  need,
   nobody,
   node,
   Num,
@@ -52,7 +53,7 @@ import type { Divided, WorldRule } from "./wgsl.ts";
 import type { Field, Kind } from "./state.ts";
 import type { CompileOptions, Thing } from "./compile.ts";
 import { apart, bounds, depends, picked, rebuilt } from "./pairs.ts";
-import { ELSEWHERE, functions, LATER, power, TURN, values } from "./words.ts";
+import { ELSEWHERE, functions, LATER, left, power, TURN, values } from "./words.ts";
 import { cellColour, placeColour } from "./look.ts";
 import { facts, fixed } from "./facts.ts";
 
@@ -295,6 +296,20 @@ interface Line {
   isNew: Map<string, string>;
   theirs: Map<string, string>;
 }
+/** Whether a comparison is always true or never, whatever the two are within these bounds; null if that depends. */
+function decided(op: string, [a0, a1]: [number, number], [b0, b1]: [number, number]): boolean | null {
+  switch (op) {
+    case "<":
+      return a1 < b0 ? true : a0 >= b1 ? false : null;
+    case "<=":
+      return a1 <= b0 ? true : a0 > b1 ? false : null;
+    case ">":
+      return decided("<", [b0, b1], [a0, a1]);
+    case ">=":
+      return decided("<=", [b0, b1], [a0, a1]);
+  }
+  return a1 < b0 || a0 > b1 ? op === "!=" : null; // nobody can tell whether two numbers are the same
+}
 type Case = readonly [of: object, which: number];
 /** Whether two lines stand in different cases of the same `if`, so that a cell never does both in a step. */
 const neverBoth = (a: readonly Case[] = [], b: readonly Case[] = []): boolean =>
@@ -390,6 +405,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     },
     written = text.split("\n"),
     src = (at: At) => written[at.line].slice(at.from, at.to);
+  const noted = new Set<string>();
+  /** Something that isn't wrong, but hardly meant: once for each line. */
+  const note = (at: At, text: string): void => {
+    const all = `line ${at.line + 1}: ${text}`;
+    if (!noted.has(all)) notes.push(all);
+    noted.add(all);
+  };
   const attempt = <T>(f: () => T, broken: (string | false | undefined)[] | null = null): T | null => {
     const was = { within, here, lineNow };
     try {
@@ -625,6 +647,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     ...more,
   });
   const luck = (n: Expr, env: Env, k: number, shape: number): Num => {
+    const formula = env.under.at(-1);
+    if (formula?.inside === "place" && (env.inside === "cell" || env.shift))
+      fail(
+        "What a place has drawn by lot, nobody else knows.",
+        n.at,
+        `\`${formula.name}\` depends on luck, and here it is asked for from ${env.inside === "cell" ? "a cell" : "another square"}. If others are to know it, the place has to put it down: -> drawn at random(), with \`has drawn worth 0, fades 100%\``,
+      );
     if (!ids.has(n)) ids.set(n, ++idCount);
     const key = `${env.path}#${ids.get(n)}.${k}`;
     if (!lucky.has(key)) lucky.set(key, lucky.size + 1);
@@ -643,6 +672,22 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }
     return v;
   };
+  /** Says so if a direction is surely longer than anybody looks or goes: 20 * unit(speed). */
+  function tooFar(n: Expr): void {
+    if (n.t !== "calc" || n.op !== "*") return;
+    for (const [k, v] of [
+      [n.a, n.b],
+      [n.b, n.a],
+    ])
+      if (
+        k.t === "number" &&
+        k.v > REACH &&
+        v.t === "call" &&
+        v.f.t === "name" &&
+        ["unit", "toward", "direction"].includes(v.f.name)
+      )
+        note(n.at, `\`${src(n.at)}\` ends after ${REACH} squares: nobody looks, reaches or goes farther.`);
+  }
   const together = (a?: XY | null, b?: XY | null): XY | null => (a && b ? add(a, b) : (a ?? b ?? null));
 
   /** Counts how much has been worked out, and stops if that is too much. */
@@ -674,6 +719,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     here = n.at;
     const v = worth(n, env),
       depth = v instanceof XY ? Math.max(v.x.depth, v.y.depth) : v.depth;
+    for (const x of v instanceof XY ? [v.x, v.y] : [v])
+      if (
+        (x.constant || x.op === "table") &&
+        x.kind !== "b" &&
+        [x.data].flat().some((v) => !Number.isFinite(Math.fround(Number(v))))
+      )
+        fail("Numbers go up to 3e38 here, and this is larger.", n.at);
     if (depth > deepest.depth) deepest = { depth, at: here };
     within--;
     here = before;
@@ -705,7 +757,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         return power(number(x, n.a.at), number(y, n.b.at));
       }
       case "compare":
-        return compared(n.op, [ev(n.a, env), n.a], [ev(n.b, env), n.b]);
+        return compared(n.op, [ev(n.a, env), n.a], [ev(n.b, env), n.b], env);
       case "between": {
         // 0 < x < 1 is the same as 0 < x and x < 1
         let a = ev(n.parts[0], env),
@@ -713,7 +765,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         n.ops.forEach((op, k) => {
           const [x, y] = n.parts.slice(k),
             b = ev(y, env),
-            one = compared(op, [a, x], [b, y]);
+            one = compared(op, [a, x], [b, y], env);
           if (all) alike(all, one, { at: { ...n.parts[0].at, to: x.at.to } }, { at: { ...x.at, to: y.at.to } });
           all = all ? calc("&", all, one) : one;
           a = b;
@@ -758,7 +810,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }
     throw new Error((n as Expr).t);
   }
-  function compared(op: string, [a, na]: [Num | XY, Expr], [b, nb]: [Num | XY, Expr]): Num {
+  let atPlaces: Map<Num, [number, number]> | undefined; // what is known there of numbers: `time` has gone on before the first arrows happen
+  function compared(op: string, [a, na]: [Num | XY, Expr], [b, nb]: [Num | XY, Expr], env: Env): Num {
     for (const [v, m] of [
       [a, na],
       [b, nb],
@@ -786,7 +839,41 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           ? calc("!", s)
           : fail("True and false have no order.", { ...na.at, to: nb.at.line === na.at.line ? nb.at.to : na.at.to });
     }
-    return calc(op, number(a, na.at), number(b, nb.at));
+    const [x, y] = [number(a, na.at), number(b, nb.at)];
+    if (!(x.constant && y.constant) && !env.params && !env.there) {
+      const known_ = env.inside === "place" ? (atPlaces ??= new Map([[node("tick"), [1, Infinity]]])) : undefined,
+        is = decided(op, bounds(x, known_), bounds(y, known_));
+      if (is !== null && !byKnob(na, env) && !byKnob(nb, env)) {
+        const amount_ = is === false && op === "<" && y.constant && Number(y.data) === 0,
+          early = env.inside === "place" && [x, y].some((v) => v.op === "tick");
+        note(
+          na.at,
+          `\`${na.at.line === nb.at.line ? src({ ...na.at, to: nb.at.to }) : `${src(na.at)} ... ${src(nb.at)}`}\` is ${is ? "always" : "never"} true.${
+            amount_
+              ? ` \`${src(na.at)}\` is never below 0: to ask whether nothing is left, write ${src(na.at)} = 0.`
+              : early
+                ? " At places `time` is 1 in the first step."
+                : ""
+          }`,
+        );
+      }
+    }
+    return calc(op, x, y);
+  }
+  /** Whether a knob has a say in this, or something of which nobody can tell. */
+  function byKnob(n: any, env: Env, seen = new Set<unknown>()): boolean {
+    if (!n || typeof n !== "object" || seen.has(n)) return false;
+    seen.add(n);
+    if (Array.isArray(n)) return n.some((x) => byKnob(x, env, seen));
+    if (n.t === "name") {
+      const p = env.params?.get(n.name),
+        v = env.vars.get(n.name),
+        e = names.get(n.name);
+      if (p) return !!p.ast && byKnob(p.ast, p.env!, seen);
+      if (v) return v.fn ? byKnob(v.fn.value, v.fn.env!, seen) : !v.ast || byKnob(v.ast, v.env!, seen);
+      return e?.what === "knob" || (e?.what === "formula" && byKnob(e.value, { ...env, vars: new Names(), params: null }, seen));
+    }
+    return Object.entries(n).some(([k, x]) => k !== "at" && k !== "nameAt" && byKnob(x, env, seen));
   }
   const either = (c: Num, a: Num | XY, b: Num | XY, na: Here, nb: Here): Num | XY => {
     if (a instanceof XY !== b instanceof XY) {
@@ -827,6 +914,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         n.at,
         "A direction can be multiplied by a number, or divided by one.",
       );
+    if (op === "/" && n.b.t === "number" && n.b.v === 0) fail("Here something is divided by 0, and that is no number.", n.at);
     const plain = (v: Num | XY) => (v instanceof XY ? v : v.kind === "i" ? node("real", [v]) : v);
     return does(op, plain(a instanceof XY ? a : number(a, n.a.at)), plain(b instanceof XY ? b : number(b, n.b.at)));
   }
@@ -836,6 +924,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (p) return p.value ?? ev(p.ast!, seenThere({ ...p.env!, shift: env.shift, smooth: env.smooth, other: env.other }, env));
     const v = env.vars.get(n.name);
     if (v) {
+      heard.add(n.name);
       if (v.many) {
         if (!env.other)
           fail(
@@ -930,10 +1019,14 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   const reads: Map<string, Num | XY>[] = [], // what the formulas read that are just worked out, each within the one before
     first = new Map<Formula, { at: At; line: At; reads: Map<string, Num | XY> } & Pick<Env, "guard" | "cases">>(), // where a formula has been used first
     setIn = new Map<string, At>(), // the line that has set something
+    inVain = new Map<string, At>(), // where a dying cell sets something that nobody reads any more
+    named_ = new Map<string, At>(), // names that a line has given
+    heard = new Set<string>(), // and those that are used
     told = new Set<string>();
   const isNew = (name: string, v: Num | XY) => !same(v, name === "speed" ? atFirst.speed! : atFirst.mem!.get(name)!);
   /** Something that a cell remembers is read, or its speed. */
   function isRead<T extends Num | XY>(name: string, v: T, env: Env): T {
+    if (env.closed === "dies when") inVain.delete(name);
     if (!lineNow || env.state === atFirst) return v;
     reads[env.under.length - 1]?.set(name, v);
     if (isNew(name, v)) lineNow.isNew.set(name, name);
@@ -993,6 +1086,11 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       );
     }
     return v;
+  }
+  /** How often something happens: a share. */
+  function often(n: Expr): number {
+    const v = constant(n);
+    return v >= 0 && v <= 1 ? v : fail("How often a gene changes lies between 0% and 100%.", n.at, "changes 5%");
   }
   const whichRow = (table: string) =>
     `${table}[0], or ${table}[kind] with \`kind\` as a whole number, is one of its rows, and ${table}[0][1] a number in it.`;
@@ -1236,6 +1334,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   const offset = (args: Expr[], env: Env, at: At): XY => {
     if (args.length === 2) return new XY(single(ev(args[0], env), args[0].at), single(ev(args[1], env), args[1].at));
     if (args.length !== 1) fail("Where? For example grass(1, 0): one square to the right.", at);
+    tooFar(args[0]);
     const v = ev(args[0], env);
     return v instanceof XY && v.x.shape === 1
       ? v
@@ -1251,6 +1350,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     const f = n.f.name;
     let local = env.vars.get(f),
       e: Entry | undefined = local?.fn ?? names.get(f);
+    if (local) heard.add(f);
     if (functions[f] && !local?.fn) {
       local = undefined;
       if (e && UNCALLED.includes(e.what)) e = undefined;
@@ -1326,6 +1426,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       );
     if (n.args.length < w.args[0] || n.args.length > w.args[1]) fail(`${f} is used like this: ${w.like}`, n.at, w.says);
     if (n.args.at(-1)?.t === "within") return around(n, f, env);
+    if (f === "sum" && n.args.length > 1) fail(`${f} is used like this: ${w.like}`, n.at, w.says);
     if (f === "smooth") {
       const v = ev(n.args[0], { ...env, smooth: true });
       if (v === ev(n.args[0], env))
@@ -1419,7 +1520,16 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (adds && isOfOthers(v[0])) return overOthers(v[0], n, env);
     for (let k = 1; k < v.length; k++) alike(v[k - 1], v[k], n.args[k - 1], n.args[k]);
     let k = 0;
-    return w.f!(v, { fail: (t, hint = w.like) => fail(t, n.at, hint), kind, luck: (shape) => luck(n, env, k++, shape) });
+    return w.f!(v, {
+      fail: (t, hint = w.like) => fail(t, n.at, hint),
+      kind,
+      luck: (shape) => luck(n, env, k++, shape),
+      known: (k) => {
+        const x = v[k];
+        return x instanceof Num && x.constant && !env.params && !byKnob(n.args[k], env) ? Number(x.data) : null; // (what a function gets may be anything)
+      },
+      note: (text) => note(n.at, text),
+    });
   }
   /** Whether this is something for each of the others. */
   const isOfOthers = (v: Num | XY): boolean => (v instanceof XY ? [v.x, v.y] : [v]).some((x) => depends(x) & 2);
@@ -1482,8 +1592,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         other: "around",
         params: new Map([...(env.params ?? []), ["there", { value: there }]]),
       },
-      each = ev(what, inner),
-      v = isOfOthers(each) ? overOthers(each, n, inner) : each instanceof XY ? each : number(each, what.at),
+      each = ev(what, inner);
+    for (const x of each instanceof XY ? [each.x, each.y] : [each]) dividesByNothing(x, squares, what.at);
+    const v = isOfOthers(each) ? overOthers(each, n, inner) : each instanceof XY ? each : number(each, what.at),
       all = (x: Num): Num => {
         const known = x.constant ? squares.x.map(() => x.data) : bySquare(x);
         if (known) return num(known.reduce((sum: number, v) => sum + Number(v), 0));
@@ -1496,6 +1607,53 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         return overSquares(squares, real(x));
       };
     return v instanceof XY ? new XY(all(v.x), all(v.y)) : all(v);
+  }
+  /** Refuses a sum over squares in which something is divided by 0 on one of them, as on one's own in grass(there) / length(there). What an `if` leaves out doesn't count, nor what goes through something that keeps it small. */
+  function dividesByNothing(n: Num, squares: Squares, at: At): void {
+    const over = need([n]).filter(
+      (x) => x.op === "/" && !x.args[1].constant && bySquare(x.args[1])?.some((v) => Number(v) === 0),
+    );
+    for (let k = 0; over.length && k < squares.x.length; k++) {
+      type Known = number | boolean | undefined;
+      const values_ = new Map<Num, Known>(),
+        known = (x: Num): Known => {
+          if (!values_.has(x)) values_.set(x, valueOf(x));
+          return values_.get(x);
+        },
+        valueOf = (x: Num): Known => {
+          if (x.constant) return x.data;
+          const all = bySquare(x);
+          if (all) return all[k] as Known;
+          // One of them is enough to know that a & b is false, a | b true, and a * b nothing
+          if (x.op === "*") return x.args.some((v) => Number(known(v) ?? 1) === 0) ? 0 : undefined;
+          return ["&", "|"].includes(x.op)
+            ? x.args.map(known).find((v) => v !== undefined && Boolean(v) === (x.op === "|"))
+            : undefined;
+        },
+        done = new Map<Num, boolean>(),
+        counts = (x: Num): boolean => {
+          if (!done.has(x)) done.set(x, find(x));
+          return done.get(x)!;
+        },
+        find = (x: Num): boolean => {
+          const [a, b, c] = x.args;
+          if (x.op === "/") return (over.includes(x) && Number(known(b)) === 0 && Number(known(a) ?? 1) !== 0) || counts(a);
+          if (x.op === "where") {
+            const is = known(a);
+            return is === undefined ? counts(b) || counts(c) : counts(is ? b : c);
+          }
+          return ["+", "-", "*", "sum", "pick", "real"].includes(x.op) && known(x) !== 0 && x.args.some(counts);
+        };
+      if (!counts(n)) continue;
+      const own_ = squares.x[k] === 0 && squares.y[k] === 0;
+      fail(
+        `${own_ ? "On one's own square" : `On the square (${squares.x[k]}, ${squares.y[k]})`} this divides by 0.`,
+        at,
+        own_
+          ? "There the way is (0, 0). Divide by 1 + length(there), or leave that square out: if length(there) > 0 then grass(there) / length(there) else 0"
+          : "",
+      );
+    }
   }
   /** Does this stand for many numbers, one for each of the others, because `other.x` stands in it outside of a sum? */
   const ofOthers = (n: any, env: Env): boolean =>
@@ -1939,7 +2097,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             of: !!each_,
             rowsOf: !!rows?.of,
             size: p.by ? constant(value(p.by)) : null,
-            rate: p.changes ? constant(value(p.changes)) : null,
+            rate: p.changes ? often(value(p.changes)) : null,
           });
           parts.push(gene);
           declare(d.name, d.at, { what: "gene", inside: "cell", gene, n, names, rows, of: each_, whole: !!p.whole, ...NAMED });
@@ -2345,6 +2503,20 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             s.at,
             `All of it has to go to something that is kept, too: ${f.entry.name} -> ... (declared with \`kept\`).`,
           );
+        // food.next: what the last one gives would go nowhere
+        for (const { pick, at, entry } of to) {
+          if (!pick?.by) continue;
+          const last = pick.by > 0 ? f.entry.n - 1 : 0,
+            its = v && picked(v, last);
+          if (!(its?.constant && Number(its.data) === 0))
+            fail(
+              `\`${f.entry.name}\` is kept, and what ${f.entry.name}[${last}] gives would get lost here: there is none ${pick.by > 0 ? "behind" : "before"} it.`,
+              at,
+              pick.by > 0
+                ? `${f.entry.name}[0..${last - 1}] -> ${entry!.name}[1..${last}]`
+                : `${f.entry.name}[1..${f.entry.n - 1}] -> ${entry!.name}[0..${f.entry.n - 2}]`,
+            );
+        }
       }
     if (env.inside === "place") {
       const w = [...from, ...to].find((x) => x.kind === "soup");
@@ -2595,10 +2767,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (s.t === "every") {
       const n = constant(s.n);
       if (!Number.isInteger(n) || n < 2 || n > 1e4) fail("every 2 steps, every 100 steps: a whole number from 2 on.", s.n.at);
-      const cond =
-          env.inside === "place"
-            ? calc("==", calc("-", node("tick"), calc("*", n, calc("floor", calc("/", node("tick"), n)))), 0)
-            : node("every", [], null, "b", n),
+      const cond = env.inside === "place" ? calc("==", left(node("tick"), num(n)), 0) : node("every", [], null, "b", n),
         inner = branch(env, both(env.guard, cond));
       run(s.block, inner);
       return joined(env, [{ cond, inner }], s.at);
@@ -2660,6 +2829,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       many = !s.params && !e && !its && env.inside === "cell" && !!env.state.sum && ofOthers(s.value, env),
       v = s.params ? num(0) : ev(s.value, many ? { ...env, other: "sum" } : env);
     if (e?.what === "broken") throw new Skip();
+    if (its) tooFar(s.value);
     if (s.name === "speed") {
       const speed = direction(
         v,
@@ -2670,6 +2840,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       if (env.child) fail("Here nobody moves.", s.at, "A daughter goes on as her mother does.");
       env.state.speed = speed;
       setIn.set("speed", s.at);
+      if (env.closed === "dies when") inVain.set("speed", s.at);
       return;
     }
     if (s.name === "away" && "away" in env) {
@@ -2693,6 +2864,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         if (its && isItself(its)) fail("A cell can't remember itself.", s.value.at, `For the daughter: child.${s.name} = me`);
         env.state.mem?.set(s.name, now);
         setIn.set(s.name, s.at);
+        if (env.closed === "dies when") inVain.set(s.name, s.at);
         return;
       }
       fail(
@@ -2718,6 +2890,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         `${functions[s.name]?.like ?? s.name}: ${functions[s.name]?.says ?? values[s.name]}`,
       );
     if (env.labels.has(s.name)) fail(`There is already something called \`${s.name}\`.`, s.nameAt);
+    if (!named_.has(s.name)) named_.set(s.name, s.at);
     const snap: Env = { ...env, vars: env.vars.copy(), state: { ...env.state, mem: env.state.mem?.copy() } };
     env.vars.set(
       s.name,
@@ -2792,6 +2965,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           "What a net says gets a name of its own, or goes into something that the cell remembers.",
         );
       says[o.name] = many;
+      if (m?.what !== "memory" && !named_.has(o.name)) named_.set(o.name, o.at);
     }
     const net = new Net({ name: nets.length ? `net${nets.length + 1}` : "net", senses: n, units, says, size, held });
     nets.push(net);
@@ -3117,10 +3291,19 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       );
     }
   });
+  // --- what does nothing
+  for (const [name, at] of inVain)
+    note(at, `whoever dies ${name === "speed" ? "goes nowhere any more" : `forgets \`${name}\``}, so this changes nothing.`);
+  for (const [name, at] of named_)
+    if (!heard.has(name)) {
+      const meant = nearest(name, ["speed", ...memories.map((e) => e.name)]);
+      note(at, `\`${name}\` is never used.${meant ? ` Did you mean \`${meant}\`?` : ""}`);
+    }
   // --- what is never used
   for (const e of names.values())
     if (["knob", "gene", "memory", "own", "water", "formula"].includes(e.what) && !used.has(e.name!))
       notes.push(`line ${e.at!.line + 1}: \`${e.name}\` is never used.`);
+  if (notes.length > MANY) notes.push(`... and ${notes.splice(MANY).length.toLocaleString("en")} more like these.`);
   stop();
   if (!parted) throw new Error("Nobody divides, and no mistake was found."); // can't be: whatever is missing has been told above
 

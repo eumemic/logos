@@ -664,7 +664,7 @@ const WRITTEN: Record<string, Written> = {
   // what doesn't depend on other numbers
   table: (p, n) => `${p.shared.row(n.data)}[e]`,
   index: () => "f32(e)",
-  tick: (p) => `f32(${p.clock})`,
+  tick: (p, n) => (n.data ? `f32(${p.clock} % ${n.data}u)` : `f32(${p.clock})`),
   rate: () => "max(p.rate, 0.0)", // it is -1 if there are to be no mistakes at all
   luck: (p, n) => `chance(${n.data}u${n.shape > 1 ? " + 1024u * e" : ""})`,
   every: (p, n) => `((p.tick + (pt.alive >> 4u)) % ${n.data}u == 0u)`,

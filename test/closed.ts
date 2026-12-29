@@ -83,6 +83,13 @@ add(
 );
 add("taking from others", closed("    other.energy -> energy at 40% * fit(p, other.q) * other.energy"));
 add(
+  "dividing by nothing",
+  closed(
+    "    none = max(a - 100, 0) / max(b - 100, 0)\n    energy -> a at 0.1 * none\n    a -> energy at 0.1 * none\n    other.energy -> energy at none * other.energy\n    met.store -> store at none\n    store -> b(1, 0) at 0.1 * store",
+    { place: "  a -> b at max(a - 100, 0) / max(b - 100, 0)\n" },
+  ),
+);
+add(
   "taking from others ahead",
   closed(
     "    other(1.4 * unit(speed)).energy -> 70% energy + a at 40% * fit(p, other.q) * other.energy\n    a -> energy at 0.2 * a",

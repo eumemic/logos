@@ -137,8 +137,9 @@ function boundsOf(n: Num, seen: NonNullable<Parameters<typeof bounds>[1]>): Boun
       case "caught":
       case "scoop":
       case "here":
-      case "tick":
         return some;
+      case "tick":
+        return n.data ? [0, n.data - 1] : some;
       case "wanted":
         return some;
       case "total":
@@ -170,7 +171,7 @@ export function highest(n: Num): number | null {
   if (plain < 1e29) return plain;
   const free = new Set<Num>();
   rebuilt(n, (x) => {
-    if (["here", "square", "look", "much", "strange", "tick"].includes(x.op)) free.add(x);
+    if (["here", "square", "look", "much", "strange"].includes(x.op) || (x.op === "tick" && !x.data)) free.add(x);
     return null;
   });
   if (free.size > TRIED) return null;

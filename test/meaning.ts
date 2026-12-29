@@ -111,7 +111,7 @@ const PLAIN: Record<string, (...x: any[]) => number | boolean> = {
   "+": (a, b) => a + b,
   "-": (a, b) => a - b,
   "*": (a, b) => a * b,
-  "/": (a, b) => (b !== 0 ? a / b : a > 0 ? 1e30 : -1e30),
+  "/": (a, b) => (b !== 0 ? a / b : a > 0 ? 1e30 : a < 0 ? -1e30 : 0),
   min: Math.min,
   max: Math.max,
   abs: Math.abs,
@@ -178,7 +178,7 @@ function everything(ends: Num[]): Num[] {
 const SPECIAL: Record<string, (s: Step, n: Num) => Value> = {
   table: (_, n) => n.data,
   index: (_, n) => row(n, (e) => e),
-  tick: (s) => s.time,
+  tick: (s, n) => (n.data ? s.time % n.data : s.time),
   rate: (s) => s.world.rate,
   luck: (s, n) => row(n, (e) => chance(s.luck, n.data + 1024 * e)),
   every: (s, n) => (s.time + (s.cell.key >>> 4)) % n.data === 0,

@@ -283,6 +283,16 @@ const PARTS: Record<string, Parts> = {
     step: "    meal: forms[0..3] -> 1 forms[1..4] + energy at 0.1 * sigmoid(taste) * forms[0..3]\n    forms[2..4] -> load at 0.02 * forms[2..4]\n    load[1..2] -> forms[3..4] at 0.1 * load[1..2]\n    fear = sum(meal) + meal[2]",
     dies: "energy = 0\n    load -> forms[2..4]",
   },
+  "time in whole numbers": {
+    place: "  every 3 steps\n    -> food at 0.1\n  if mod(5 - time, 7) = 0\n    -> grass at 0.1",
+    cell: "  remembers shift",
+    step: "    shift = floor(16 * skin)\n    fear = mod(time, 7) + mod(2 * time + shift, 5)\n    if mod(time + shift, 16) = 0\n      energy -> grass at 0.01",
+    divides: "    child.teeth = mod(time, 3)",
+  },
+  "divided by nothing": {
+    place: "  none = max(grass - 100, 0)\n  -> food at 0.01 * min(1, 1 + none / none)",
+    step: "    fear = none / none + teeth / none + sum(food / (none * food)) / 1e30",
+  },
   "what has an angle at places": {
     place:
       "  has nest[angle]  worth 0, fades 10%, spreads 40%\n  has wind[angle]  worth 0, fades 2%\n  -> wind[0.25] at 0.01 * sum(nest)",

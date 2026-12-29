@@ -12,14 +12,17 @@ That makes worlds up to 18% slower, most of them by a few percent.
 
 ## What that means for laws
 
-- Numbers have 24 bits, about seven digits: `0.1 + 0.2 = 0.3` may be false.
+- Numbers have 24 bits, about seven digits: `0.1 + 0.2 = 0.3` may be false. They go up to 3e38, and what gets larger isn't the same on every card.
+- `time` is such a number, too. From step 16,777,216 on it is only right to 2 steps, later to 4 and 8. `every 100 steps` and `mod(time, 100)` count in whole numbers and stay right, so for something that goes on for long write `sin(2 * pi * mod(time, 5000) / 5000)`.
 - Whole results are exact: `6 / 3 = 2`, `mod(9, 3) = 0`, `sqrt(49) = 7`. (Up to 4095 for divisors and roots; beyond that the last digit can be off.)
-- Dividing by 0 gives 1e30 or -1e30, the root of a negative number is 0, and `log` of 0 is -69. There is no infinity, and nothing that is no number.
+- 0 / 0 is 0, and anything else divided by 0 is 1e30 or -1e30. The root of a negative number is 0, and `log` of 0 is -69. `exp(x)` stays the same from x = 60 on.
 - Genes have 11 bits: 0.3 becomes 0.30005. They lie within -8 and 8, or the bounds that you give, and those below 0.00006 are 0. An angle is never 1: that is a full turn, 0.
 - Words have 16 bits. `door << 2` loses what goes beyond them.
-- What moves between cells and places does so in 65,536ths. Traces that are smaller get lost, except for what is `kept`: that is rounded up or down by chance, so nothing is lost on the average. On a square no more than 32,767 of one thing can move in a step.
+- What moves between cells and places does so in 65,536ths. Traces that are smaller get lost, except for what is `kept`: that is rounded up or down by chance, so nothing is lost on the average. On a square no more than 32,767 of one thing can move in a step, and a single cell that takes everything there is leaves a thousandth of it.
+- All things of a world spread in the same number of rounds, one for each 80% of what spreads most. So `spreads 40%` leaves 60% on a square, and 65% if something else spreads 100%.
 - `random()` has 24 bits, and is never 1: `floor(4 * random())` is 0, 1, 2 or 3.
 - All chance comes from the seed, the time, and the `key` of a cell or the number of a square, not from the order in which things are worked out. So it makes no difference in which order the cells of a state are written.
+- A formula with luck in it (`ready = chance(5%)`) is the same wherever a cell uses it in `each step` and `dies when`, and drawn anew in `divides when`.
 
 ## Where that has been tested
 
