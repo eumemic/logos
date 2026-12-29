@@ -213,7 +213,7 @@ export function plain(file: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
 }
 /** Whether a file is byte for byte what Logos writes for this state, with its seed if it has one: so nothing else is hidden in it. */
 export const isPlain = (file: Uint8Array): boolean => isFileOf(read(file, { lazy: true }), file);
-/** Reads such a file. Whether it fits to any laws, `check` says. `lazy`: takes the numbers of a list out of the file each time that somebody asks for them, which saves memory. */
+/** Reads such a file. Whether it fits to any laws, `check` says. `lazy`: lists are looked up in the file each time that somebody asks for them, which takes no memory of its own. Nobody may write into them then: that would change the file. */
 export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): State {
   const no = (why: string): never => {
     throw new Misfits([`This is no state: ${why}.`]);
@@ -284,12 +284,18 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
     wrong.push("The list `cell.birth` and `past` in its head belong together: there is one without the other.");
   if (wrong.length) throw new Misfits(wrong);
   for (const { name, kind, shape, from, to } of found) {
-    // A lazy list only takes its numbers out when somebody asks for them: whoever goes through one after the other never needs all at once
-    const take = (): Data => {
-      if (!(kind in BYTES)) return new Uint8Array(0);
-      const raw = bytes.slice(8 + long + from, 8 + long + to).buffer;
-      return kind === "F16" ? wides(new Uint16Array(raw)) : new ARRAYS[kind](raw);
-    };
+    /** The bytes of this list as numbers. A lazy one looks at those in the file, if they begin where such numbers may; otherwise it is a copy. */
+    const as = <T>(Numbers: { new (b: ArrayBuffer, at?: number, many?: number): T; BYTES_PER_ELEMENT: number }): T => {
+        const at = bytes.byteOffset + 8 + long + from,
+          each = Numbers.BYTES_PER_ELEMENT;
+        return lazy && at % each === 0
+          ? new Numbers(bytes.buffer as ArrayBuffer, at, (to - from) / each)
+          : new Numbers(bytes.slice(8 + long + from, 8 + long + to).buffer);
+      },
+      take = (): Data => {
+        if (!(kind in BYTES)) return new Uint8Array(0);
+        return kind === "F16" ? wides(as(Uint16Array)) : as<Data>(ARRAYS[kind]);
+      };
     lists[name] = lazy
       ? {
           kind,
@@ -298,8 +304,7 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
             return take();
           },
           get bits() {
-            const raw = () => bytes.slice(8 + long + from, 8 + long + to).buffer;
-            return kind === "F16" ? new Uint16Array(raw()) : kind === "F32" ? new Uint32Array(raw()) : undefined;
+            return kind === "F16" ? as(Uint16Array) : kind === "F32" ? as(Uint32Array) : undefined;
           },
         }
       : { kind, shape, data: take() };
