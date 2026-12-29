@@ -3,6 +3,7 @@
 //        node test/meet/proof.ts soft     and then the same on the card that is made of software: slow, but it needs no other one
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { compile } from "../../src/compile.ts";
 import type { Compiled } from "../../src/compile.ts";
 import { device, openHere } from "../../src/here.ts";
@@ -15,7 +16,7 @@ import { compileMeeting, ready } from "./programs.ts";
 
 if (process.argv[2] === "soft") {
   // It stops if two lanes use the same word in one pass and one of them writes it
-  const wanted = JSON.parse(readFileSync(`${process.env.STATES ?? "/tmp/side-meet"}/proof.json`, "utf8"));
+  const wanted = JSON.parse(readFileSync(`${process.env.STATES ?? tmpdir()}/proof.json`, "utf8"));
   for (const [what, its] of Object.entries(wanted)) {
     const at = what.indexOf(" "),
       laws = lawsOf(what.slice(0, at)),
@@ -130,7 +131,7 @@ for (const slots of [1, 2, 4] as const)
 }
 
 // --- 3. it has an effect, and nothing depends on where cells lie in memory: whether they are sorted, or stay where they are and places are used again at once
-const STATES = process.env.STATES ?? "/tmp/side-meet",
+const STATES = process.env.STATES ?? tmpdir(),
   wanted: Record<string, string> = {};
 for (const name of ["3267", "3289"]) {
   const laws = lawsOf(name),

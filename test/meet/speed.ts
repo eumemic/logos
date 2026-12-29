@@ -1,6 +1,8 @@
 // How much slower does a world get if its cells can meet, or remember, one particular other cell? All variants go on from the same state, in turn, and do exactly the same (test/meet/proof.ts says so); so whatever time one takes longer is what it costs.
-// usage: node test/meet/speed.ts WORLD SIDE [VARIANT ...]      WORLD: 3286, 3316 ...; states lie in $STATES
+// usage: node test/meet/speed.ts WORLD SIDE [VARIANT ...]             one of ../../worlds, after 4,000 steps (that state is kept in $STATES)
+//        node test/meet/speed.ts LAWS.logos STATE.safetensors [VARIANT ...]
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { compile } from "../../src/compile.ts";
 import { device, openHere, startHere } from "../../src/here.ts";
 import { resized } from "../../src/start.ts";
@@ -10,13 +12,7 @@ import { lawsOf, recipeOf, WORLDS } from "../help.ts";
 import { compileMeeting, ready } from "./programs.ts";
 import type { Meeting } from "./programs.ts";
 
-const STATES = process.env.STATES ?? "/tmp/side-meet",
-  LAWS = process.env.LAWS ?? `${process.env.HOME}/code/life/search/show`,
-  OTHERS: Record<string, { laws: string; states: Record<number, string> }> = {
-    3316: { laws: "hunt7", states: { 256: "hunt7", 512: "hunt7-large" } },
-    3313: { laws: "single", states: { 256: "single-near", 512: "single-a" } },
-    3314: { laws: "dense", states: { 256: "dense2" } },
-  };
+const STATES = process.env.STATES ?? tmpdir();
 const VARIANTS: Record<string, Meeting | null> = {
   without: null,
   again: null, // the same once more: so much is noise
@@ -39,13 +35,9 @@ const VARIANTS: Record<string, Meeting | null> = {
 };
 
 /** Laws and a state in which the world has settled. */
-export async function world(name: string, side: number): Promise<{ laws: string; state: State }> {
-  const other = OTHERS[name];
-  if (other)
-    return {
-      laws: readFileSync(`${LAWS}/${other.laws}.logos`, "utf8"),
-      state: read(readFileSync(`${STATES}/${other.states[side]}.safetensors`)),
-    };
+async function world(name: string, from: string): Promise<{ laws: string; state: State }> {
+  if (name.endsWith(".logos")) return { laws: readFileSync(name, "utf8"), state: read(readFileSync(from)) };
+  const side = Number(from);
   const laws = lawsOf(name),
     file = `${STATES}/${name}-${side}.safetensors`;
   if (!WORLDS.includes(name)) throw new Error(`${name}?`);
@@ -60,9 +52,9 @@ export async function world(name: string, side: number): Promise<{ laws: string;
 }
 
 if (import.meta.main) {
-  const [name, side_, ...wanted] = process.argv.slice(2),
-    side = Number(side_),
-    { laws, state } = await world(name, side),
+  const [name, from, ...wanted] = process.argv.slice(2),
+    { laws, state } = await world(name, from),
+    { side } = state,
     names = wanted.length ? ["without", ...wanted] : Object.keys(VARIANTS),
     ROUNDS = Number(process.env.ROUNDS ?? 48),
     memory = 400e6,
