@@ -6,6 +6,8 @@ export { compile, Mistakes } from "./compile.ts";
 export type { About, Compiled, CompileOptions, Thing } from "./compile.ts";
 export { bytesOf, check, checksum, isPlain, isSide, mark, Misfits, misfits, plain, read, write } from "./state.ts";
 export type { Field, Kind, List, State } from "./state.ts";
+export { picture } from "./picture.ts";
+export type { PictureOptions } from "./picture.ts";
 export { open } from "./run.ts";
 export type { Options, View, World } from "./run.ts";
 export { resized, start } from "./start.ts";

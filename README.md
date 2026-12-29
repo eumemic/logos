@@ -64,7 +64,7 @@ world.step(16);
 world.draw({ target: context.getCurrentTexture().createView(), width, height, x: 0.5, y: 0.5, zoom: 1 });
 ```
 
-`logos/node` has the same for Node: `openHere` finds the graphics card, `tryOut` lets a world live and says what becomes of it, `openSlowly` needs no graphics card at all. With `compile(laws, { memory: 500e6 })` a world takes so many bytes at most, for phones; it stays the same world. `change(laws, { set: { turns: "20%" }, lines: [["OLD", "NEW"]] })` gives the same laws with something changed, and `differences(old, now)` says what is different between two texts.
+`logos/node` has the same for Node: `openHere` finds the graphics card, `tryOut` lets a world live and says what becomes of it, `openSlowly` needs no graphics card at all. `picture(compiled, state, { width: 1200, height: 900 })` doesn't, either, and also works on servers where no program may write another one: it draws a state in about half a second. With `compile(laws, { memory: 500e6 })` a world takes so many bytes at most, for phones; it stays the same world. `change(laws, { set: { turns: "20%" }, lines: [["OLD", "NEW"]] })` gives the same laws with something changed, and `differences(old, now)` says what is different between two texts.
 
 ## The guide
 

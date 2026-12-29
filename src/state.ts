@@ -135,8 +135,9 @@ function halves(all: ArrayLike<number>): Uint16Array<ArrayBuffer> {
   for (let i = 0; i < out.length; i++) out[i] = half(all[i]);
   return out;
 }
-let table: Float32Array | null = null; // what each number of 16 bits is worth
-const worths = (): Float32Array => {
+let table: Float32Array | null = null;
+/** What each number of 16 bits is worth. */
+export const worths = (): Float32Array => {
   if (table) return table;
   table = new Float32Array(65536);
   for (let h = 0; h < 65536; h++) table[h] = wide(h);
@@ -556,7 +557,7 @@ export function check(compiled: Compiled, state: State): State {
 // ---------- from a state to the memory of a card, and back
 
 /** What stands in lists that somebody has left out: cells that stand still, are new, and get the rest by chance. */
-function usual(f: Field, state: State, seed: number): Data {
+export function usual(f: Field, state: State, seed: number): Data {
   const data = empty(f.kind, size(shaped(f.shape, state)));
   if (f.usual === "chance")
     for (let i = 0; i < data.length; i++) {

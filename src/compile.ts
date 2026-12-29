@@ -3,6 +3,7 @@ import { Mistake } from "./parse.ts";
 import { Mistakes, read, tooDeep } from "./laws.ts";
 import { isDish } from "./dishes.ts";
 import { write } from "./wgsl.ts";
+import type { WorldRule } from "./wgsl.ts";
 import { TooDeep } from "./graph.ts";
 import type { Carried, Gene, Net, Water } from "./graph.ts";
 import type { Field } from "./state.ts";
@@ -90,6 +91,8 @@ export interface Compiled {
   /** Which lists a state of this world has. */
   form: Field[];
   places: Places;
+  /** How it looks: three numbers each for the colours of cells and of places. */
+  view: WorldRule["view"];
   /** What may be a slip. */
   notes: string[];
   /** The first lines of the text. */
@@ -153,5 +156,5 @@ export function compile(
       "",
     );
   }
-  return { name, laws: text, set, side, ...written, form, notes, remarks, things, facts };
+  return { name, laws: text, set, side, ...written, form, view: world.view, notes, remarks, things, facts };
 }
