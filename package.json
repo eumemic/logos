@@ -45,11 +45,11 @@
   },
   "scripts": {
     "prepare": "npm run build",
-    "check": "tsc && prettier --check src test",
+    "check": "tsc && prettier --check src test examples",
     "test": "node --test \"test/*.test.ts\"",
     "prove": "node test/proofs.ts",
     "build": "tsc -p tsconfig.build.json",
-    "format": "prettier --write src test",
+    "format": "prettier --write src test examples",
     "page": "node test/page/serve.ts"
   },
   "optionalDependencies": {

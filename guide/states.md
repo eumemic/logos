@@ -112,7 +112,7 @@ print(later["cell.pace"].mean())
 And in a program:
 
 ```js
-import { check, compile, mark, open, read, start, write } from "logos";
+import { check, compile, mark, open, read, start, write } from "@eumemic/logos";
 
 const compiled = compile(laws, { side: 256 }),
   state = start(compiled, { cells: 1000, place: { snow: 2 }, cell: { energy: 0.6 } });

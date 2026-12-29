@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Cells that eat grass</title>
+<body style="margin: 0; background: black; color: white">
+  <canvas width="1024" height="1024" style="width: 100vmin; height: 100vmin"></canvas>
+</body>
+<script type="module">
+  import { compile, open, start } from "../dist/index.js"; // with a bundler: from "@eumemic/logos"
+
+  const laws = await (await fetch("haste.logos")).text(),
+    compiled = compile(laws, { side: 256 }),
+    state = start(compiled, { cells: 250, place: { grass: 0.1 }, cell: { energy: 0.5 } }),
+    adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) document.body.textContent = "This browser has no WebGPU.";
+  else {
+    const device = await adapter.requestDevice({ requiredLimits: compiled.about.needs }),
+      format = navigator.gpu.getPreferredCanvasFormat(),
+      context = document.querySelector("canvas").getContext("webgpu"),
+      view = { width: 1024, height: 1024, x: 0.5, y: 0.5, zoom: 1 }, // all of the world
+      world = await open({ device, compiled, state, format });
+    context.configure({ device, format });
+    for (;;) {
+      world.step(4);
+      world.draw({ target: context.getCurrentTexture().createView(), ...view });
+      await device.queue.onSubmittedWorkDone(); // a slow card needs its time
+      await new Promise(requestAnimationFrame);
+    }
+  }
+</script>

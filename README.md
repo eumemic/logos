@@ -1,70 +1,178 @@
 # Logos
 
-A language for worlds of artificial life, and the program that runs them on graphics cards.
+Logos is a language for worlds of artificial life: a short text says by which rules cells live, and a program lets the world run on a graphics card, so that you can watch what evolution makes of it.
 
-A world is two things: its **laws**, a short text that says by which rules everything lives, and a **state**, a file with everything that there is at one moment. Logos turns the laws into programs for a graphics card (WebGPU), so a world with hundreds of thousands of cells runs in a browser, on a phone or on a server, thousands of steps a second.
+![Rings of cells melt their way through the snow, meet, and leave bare ground behind](pictures/3290.webp)
+
+_World [3290](worlds/3290.logos): only many cells together can melt the snow that they live on._
+
+**https://worlds-zcfryp8u.pages.dev** shows this world and many others live, in the browser, on your own graphics card. There you can read the laws of each world, change them while it runs, and keep what comes of it as a world of your own. You don't need to know how graphics cards are programmed, neither there nor here.
+
+## A small world
+
+A world is two things: its **laws**, a text that says by which rules everything lives, and a **state**, a file with everything that there is at one moment. These laws are complete ([examples/haste.logos](examples/haste.logos)):
 
 ```
-# Hunters and grazers, from one kind of cell.
+# Cells that eat grass, and pay for their haste.
 place
-  has grass
-  has scent  worth 0, fades 5%, spreads 80%
-  -> grass   at 0.06 * max(grass, 0.01) * (1 - grass)
+  has grass                                           # on each square of the world there is some grass
+  -> grass           at 3% * grass * (1 - grass)      # it grows out of itself, up to 1
 
 cell
-  has energy
-  inherits teeth within 0 to 1
-  inherits to_grass, to_scent
+  has energy                                          # cells live on the squares, and have some energy
+  inherits haste within 0 to 1                        # a gene: daughters get it, now and then changed
 
   each step
-    grass -> energy             at 25% * (1 - teeth)^1.5 * grass
-    other.energy -> 80% energy  at 40% * teeth^1.5 * other.energy
-    energy -> nothing           at 0.012
-    -> scent                    at 0.1
-    speed = 0.5 * unit(to_grass * toward(grass) + to_scent * toward(scent) + jitter())
+    grass -> energy    at 20% * max(grass - 0.02, 0)  # eats a fifth of the grass, but not its roots
+    energy -> nothing  at 0.01 + 0.02 * haste         # living costs energy, and haste costs more
+    speed = haste * jitter()                          # moves in any direction, the hastier the farther
 
-  divides when energy > 1
+  divides when energy > 1                             # mother and daughter get half of the energy each
   dies when energy = 0
 
 show
-  cells by teeth
-  places by grass, scent / 4
+  cells by haste                                      # slow ones are blue, then green, yellow and red
+  places by grass
 ```
 
-What it promises:
+![The same world three times: at first rings of all colours, in the end nearly all of them are red](pictures/haste.webp)
+
+_After 500, 2,000 and 8,000 steps._
+
+Nothing in these laws says that there should be rings, or that cells should become faster. Behind them the cells have eaten everything, so they can only go on where there still is grass. The fast ones get there first and have the most daughters. So on the average the haste rises from 0.5 to 0.8, although it costs energy.
+
+## If something is wrong
+
+Logos says what is wrong, in which line, and what one can write instead. For example if one takes energy away as in other languages:
+
+```
+line 12: `energy` is an amount, and amounts only change by arrows.
+    energy = energy - 0.01
+    ^^^^^^
+  energy -> nothing at 0.01, or grass -> energy at 0.1 * grass
+```
+
+## First steps
+
+You need [Node](https://nodejs.org) 22.18 or a later one, and a graphics card.
+
+```sh
+git clone https://github.com/eumemic/logos
+cd logos
+npm install
+npx logos try examples/haste.logos examples/haste.start.json --side 256 --out out
+```
+
+`try` lets the world above live for 20,000 steps, on 256 x 256 squares. That takes a few seconds. Then it shows how much there was of everything on the average, at eight moments, and in the last column how much the cells differ in the end:
+
+```
+step                      100      600     2000     5000     8000    12000    16000    20000   spread
+cells                   3,382      493   12,847    9,750   10,187    9,413    7,465   12,522
+  grass                  0.63     0.46     0.25     0.39     0.52     0.21     0.23      0.3        –
+  age                      17       25       34       28       26       33       38       30       22
+  energy                 0.71     0.67     0.46     0.52     0.52     0.42      0.4      0.5     0.25
+  haste                  0.67     0.53     0.71     0.89     0.88     0.83     0.83     0.83     0.16
+```
+
+You get the same numbers, whatever computer you have. `out/haste.png` shows the world at these moments. Now change something in `examples/haste.logos` and try it again. What if haste costs nothing? What if cells eat the roots, too?
+
+What else the program can do:
+
+```sh
+npx logos check examples/haste.logos
+npx logos run examples/haste.logos examples/haste.start.json 1000 out/later.safetensors
+npx logos state out/later.safetensors
+npx logos change worlds/3290.logos --set turns=20% --out out/mine.logos
+npx logos --help
+```
+
+`check` only says whether laws are right, and what a state of their world needs. `run` lets a world live and writes down the state in which it is then; with `--picture FILE.png` it draws it, too. `state` says what is in a state, and `change` writes laws in which something is different.
+
+(`npx logos` finds this program in this folder, and in projects in which it is installed. Elsewhere it would load another one: the package that is just called `logos` on npm has nothing to do with this.)
+
+## In your own programs
+
+```sh
+npm install git+https://github.com/eumemic/logos.git
+```
+
+(npm may warn that install scripts aren't covered by `allowScripts`. Logos works all the same.)
+
+In Node ([examples/run.mjs](examples/run.mjs), here: `node examples/run.mjs`):
+
+```js
+// Lets a world live on this computer's graphics card, and asks what evolution makes of a gene.
+import { readFileSync, writeFileSync } from "node:fs";
+import { compile, start, write } from "@eumemic/logos";
+import { openHere, png } from "@eumemic/logos/node";
+
+const laws = readFileSync(new URL("haste.logos", import.meta.url), "utf8"),
+  compiled = compile(laws, { side: 256 }),
+  state = start(compiled, { cells: 250, place: { grass: 0.1 }, cell: { energy: 0.5 } }),
+  world = await openHere({ compiled, state, pictures: true });
+
+for (let k = 0; k < 5; k++) {
+  await world.go(1000);
+  const { time, cells, lists } = await world.state(), // everything that is there now
+    haste = lists["cell.haste"].data, // one number for each cell
+    mean = haste.reduce((sum, h) => sum + h, 0) / cells;
+  console.log(`step ${time}: ${cells} cells, haste ${mean.toFixed(2)}`);
+}
+writeFileSync("haste.png", png(await world.picture(800), 800, 800));
+writeFileSync("haste.safetensors", write(await world.state())); // from here it can go on, anywhere
+world.close();
+```
+
+In a page ([examples/page.html](examples/page.html), here: `node examples/serve.mjs`, and then open the address that it prints):
+
+```html
+<!doctype html>
+<meta charset="utf-8" />
+<title>Cells that eat grass</title>
+<body style="margin: 0; background: black; color: white">
+  <canvas width="1024" height="1024" style="width: 100vmin; height: 100vmin"></canvas>
+</body>
+<script type="module">
+  import { compile, open, start } from "../dist/index.js"; // with a bundler: from "@eumemic/logos"
+
+  const laws = await (await fetch("haste.logos")).text(),
+    compiled = compile(laws, { side: 256 }),
+    state = start(compiled, { cells: 250, place: { grass: 0.1 }, cell: { energy: 0.5 } }),
+    adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) document.body.textContent = "This browser has no WebGPU.";
+  else {
+    const device = await adapter.requestDevice({ requiredLimits: compiled.about.needs }),
+      format = navigator.gpu.getPreferredCanvasFormat(),
+      context = document.querySelector("canvas").getContext("webgpu"),
+      view = { width: 1024, height: 1024, x: 0.5, y: 0.5, zoom: 1 }, // all of the world
+      world = await open({ device, compiled, state, format });
+    context.configure({ device, format });
+    for (;;) {
+      world.step(4);
+      world.draw({ target: context.getCurrentTexture().createView(), ...view });
+      await device.queue.onSubmittedWorkDone(); // a slow card needs its time
+      await new Promise(requestAnimationFrame);
+    }
+  }
+</script>
+```
+
+The remarks in `dist/*.d.ts` say what all functions take and give. What else there is:
+
+- `tryOut` (from `@eumemic/logos/node`) does what `logos try` does.
+- `openSlowly` (from there, too) lets a small world live without a graphics card, for example in tests. It is slow, and the same comes out.
+- `picture(compiled, state, { width: 1200, height: 900 })` draws a state without a graphics card, also on servers where no program may write another one.
+- `compile(laws, { memory: 500e6 })`: the world takes so many bytes at most, for phones. It stays the same world.
+- `change(laws, { set: { NAME: "20%" }, lines: [["OLD", "NEW"]] })` gives the same laws with something changed, and `differences(old, now)` says what is different between two texts.
+
+For pages one doesn't need the package `webgpu`, which is large: `npm install --omit=optional` leaves it out. TypeScript before version 6 needs `@webgpu/types`; later ones know WebGPU by themselves.
+
+## What it promises
 
 - **The same everywhere.** The same laws, the same state and the same seed make the same world on every device, bit by bit.
 - **Nothing comes out of nothing.** Only arrows change amounts, no arrow makes more than it takes, and what comes from outside needs a limit. Laws that break this don't compile.
-- **Fast on any size.** Cells know only what is near, and of others only sums, or a few single ones. So the time that a step takes grows with the number of cells, never with the number of their pairs.
+- **Fast on any size.** Cells know only what is near, and of others only sums, or a few single ones. So the time that a step takes grows with the number of cells, never with the number of their pairs. On an Apple M4 the small world above makes about 10,000 steps a second with 10,000 cells, and [mimics.logos](examples/mimics.logos) about 3,000 with 58,000.
 - **What doesn't fit is refused.** Mistakes are told with their line and what to do about them; a state that doesn't belong to the laws isn't opened.
-
-## How to use it
-
-```
-npm install && npm run build
-
-npx logos check worlds/3290.logos
-npx logos try   worlds/3290.logos worlds/3290.start.json --side 256
-npx logos start worlds/3290.logos worlds/3290.start.json first.safetensors
-npx logos run   worlds/3290.logos first.safetensors 1000 later.safetensors --picture later.png
-npx logos change worlds/3290.logos --set turns=20% --out mine.logos
-```
-
-In a page or in another program:
-
-```js
-import { compile, open, start } from "logos";
-
-const adapter = await navigator.gpu.requestAdapter(),
-  compiled = compile(laws, { side: 512 }),
-  device = await adapter.requestDevice({ requiredLimits: compiled.about.needs }),
-  state = start(compiled, { cells: 5000, cell: { energy: 0.6 } }),
-  world = await open({ device, compiled, state, format: navigator.gpu.getPreferredCanvasFormat() });
-world.step(16);
-world.draw({ target: context.getCurrentTexture().createView(), width, height, x: 0.5, y: 0.5, zoom: 1 });
-```
-
-`logos/node` has the same for Node: `openHere` finds the graphics card, `tryOut` lets a world live and says what becomes of it, `openSlowly` needs no graphics card at all. `picture(compiled, state, { width: 1200, height: 900 })` doesn't, either, and also works on servers where no program may write another one: it draws a state in about half a second. With `compile(laws, { memory: 500e6 })` a world takes so many bytes at most, for phones; it stays the same world. `change(laws, { set: { turns: "20%" }, lines: [["OLD", "NEW"]] })` gives the same laws with something changed, and `differences(old, now)` says what is different between two texts.
 
 ## The guide
 
@@ -73,19 +181,18 @@ world.draw({ target: context.getCurrentTexture().createView(), width, height, x:
 - [numbers.md](guide/numbers.md): why worlds are the same everywhere, and what that means for laws
 - [advice.md](guide/advice.md): for those who write worlds
 
-`worlds/` has 28 worlds, each with its laws (`NAME.logos`) and a recipe for a first state.
+`worlds/` has 28 worlds, each with its laws (`NUMBER.logos`) and a recipe for a first state. The first line of the laws says what the world is about, and the numbers are those that they have on the site.
 
-## Inside
+## How finished it is
 
-A text goes through these files, in this order:
+This is version 0.1, the first one that others can use. The language can still change; [CHANGELOG.md](CHANGELOG.md) will say what is different. The tests let all worlds in `worlds/` live, and more than a hundred small ones, and compare what comes out with what came out before, to the last bit. So no change to Logos changes a world without anybody noticing.
 
-|             |                                                                                                                                                                                                                                                                                         |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `parse.ts`  | the text as a tree, and all mistakes in how it is written                                                                                                                                                                                                                               |
-| `laws.ts`   | what it means. The rule is gone through once, with stand-ins for numbers; what comes out is a graph (`graph.ts`). `flows.ts`: arrows, `pairs.ts`: what cells do to each other as sums, `words.ts`: all functions, `look.ts`: colours, `facts.ts`: what can be said before a world lives |
-| `wgsl.ts`   | programs for the card from the graph, with the parts in `texts.ts`                                                                                                                                                                                                                      |
-| `exact.ts`  | the same programs with exact numbers                                                                                                                                                                                                                                                    |
-| `run.ts`    | runs them, `state.ts` puts states in and takes them out                                                                                                                                                                                                                                 |
-| `births.ts` | who comes from whom: with that a state needs only the genes of the first cells, and the card works out the others again                                                                                                                                                                 |
+It runs on Apple computers and phones; before the last change to its numbers it has also run on an NVIDIA card under Linux and on an Android phone ([numbers.md](guide/numbers.md)). Under Windows nobody has tried it yet.
 
-`npm test` takes some seconds and needs a graphics card. It runs all worlds and more than a hundred small texts, and compares what comes out with `test/marks.json`, to the last bit. As long as that stays the same, everything that was ever proven about a text still holds. Only what is new or different has to be proven: `node test/marks.ts --note` does that and writes it down. It works out steps a second time straight from the laws (`test/meaning.ts`), without any of the programs, compares the card with one made of software (`src/software.ts`), where every calculation is defined to the last bit, and does the books of closed worlds. `npm run prove` proves all texts again. `node test/speed.ts LAWS.logos OTHER.logos STATE.safetensors` measures how much longer a step takes under other laws. `npm run check` checks types and formatting.
+If a law does something else than the guide says, or a message doesn't help, please [say so](https://github.com/eumemic/logos/issues). [CONTRIBUTING.md](CONTRIBUTING.md) says how Logos is made inside, and how to change it.
+
+## Who made it
+
+eumemic together with Claude, an AI made by Anthropic, since December 2026. The commits say which of them Claude has written.
+
+Logos is under the [MIT licence](LICENSE). If you use it for a publication, [CITATION.cff](CITATION.cff) says how to cite it.

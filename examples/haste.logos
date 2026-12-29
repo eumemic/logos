@@ -1,0 +1,20 @@
+# Cells that eat grass, and pay for their haste.
+place
+  has grass                                           # on each square of the world there is some grass
+  -> grass           at 3% * grass * (1 - grass)      # it grows out of itself, up to 1
+
+cell
+  has energy                                          # cells live on the squares, and have some energy
+  inherits haste within 0 to 1                        # a gene: daughters get it, now and then changed
+
+  each step
+    grass -> energy    at 20% * max(grass - 0.02, 0)  # eats a fifth of the grass, but not its roots
+    energy -> nothing  at 0.01 + 0.02 * haste         # living costs energy, and haste costs more
+    speed = haste * jitter()                          # moves in any direction, the hastier the farther
+
+  divides when energy > 1                             # mother and daughter get half of the energy each
+  dies when energy = 0
+
+show
+  cells by haste                                      # slow ones are blue, then green, yellow and red
+  places by grass

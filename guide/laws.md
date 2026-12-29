@@ -3,35 +3,30 @@
 The laws of a world are a text. They say what lies at places, what cells have, inherit and remember, and by which rule they live. These are complete:
 
 ```
-# Cells that eat what light lets grow, and leave something behind that others can eat.
-
-knob bright = 0.015 from 0.002 to 0.1
-knob upkeep = 0.012 from 0.002 to 0.1
-
+# Hunters and grazers, from one kind of cell.
 place
-  has food[4]  fades 1%, spreads 24%
-  has scent    worth 0, fades 10%, spreads 40%
-  -> food[0]   at bright
+  has grass
+  has scent  worth 0, fades 5%, spreads 80%
+  -> grass   at 0.06 * max(grass, 0.01) * (1 - grass)
 
 cell
   has energy
-  inherits taste[food]
-  remembers fear
+  inherits teeth within 0 to 1
+  inherits to_grass, to_scent
 
   each step
-    eats = share(sigmoid(taste))               # whoever likes everything is good at nothing
-    food -> energy + 40% food.next   at 0.2 * eats * food
-    energy -> nothing                at upkeep
-    -> scent                         at 0.1
-    fear = mix(fear, scent, 10%)
-    speed = 0.1 * jitter() - 0.3 * clamp(fear, 0, 1) * toward(scent)
+    grass -> energy             at 25% * (1 - teeth)^1.5 * grass
+    other.energy -> 80% energy  at 40% * teeth^1.5 * other.energy
+    energy -> nothing           at 0.012
+    -> scent                    at 0.1
+    speed = 0.5 * unit(to_grass * toward(grass) + to_scent * toward(scent) + jitter())
 
   divides when energy > 1
   dies when energy = 0
 
 show
-  cells by best(taste)
-  places by food, scent
+  cells by teeth
+  places by grass, scent / 4
 ```
 
 Laws say nothing about how a world begins: how large it is, what lies where, and what the first cells are like stands in a [state](states.md). The same laws hold for every state that fits to them.

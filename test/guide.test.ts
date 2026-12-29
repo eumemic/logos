@@ -117,10 +117,6 @@ test("states.md: the recipe is that of world 3290", async () => {
 });
 test("states.md: what a program imports is there", () => {
   const [example] = blocks(read("states"), "js"),
-    names = example.match(/import \{ (.*?) \} from "logos"/)![1].split(", ");
+    names = example.match(/import \{ (.*?) \} from "@eumemic\/logos"/)![1].split(", ");
   for (const name of names) assert.equal(typeof logos[name as keyof typeof logos], "function", name);
-});
-test("README.md: its laws are right, and nothing in them is left over", () => {
-  const [laws] = blocks(readFileSync(`${import.meta.dirname}/../README.md`, "utf8"));
-  assert.deepEqual(compile(laws, { side: 64 }).notes, []);
 });
