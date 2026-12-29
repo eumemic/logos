@@ -124,7 +124,9 @@ cell
   dies when energy = 0
 ```
 
-**What a cell knows:** what lies on its own square (`grass`), what lies elsewhere (`grass(1, 0)`: one square to the right; `grass(2 * unit(speed))`: two ahead), what it has, inherits and remembers, its `speed` and `age`, how many `others` are on its square and how many are `near(2)`, within two squares, sums over those on its square (`sum(other.energy)`), and how much they have taken from it (`lost(energy)`).
+**What a cell knows:** what lies on its own square (`grass`), what lies elsewhere (`grass(1, 0)`: one square to the right; `grass(2 * unit(speed))`: two ahead), what it has, inherits and remembers, its `speed` and `age`, how many `others` are on its square, or on another one (`others(1, 0)`), and how many are `near(2)`, within two squares, sums over those on its square (`sum(other.energy)`), and how much they have taken from it (`lost(energy)`).
+
+**Sums over the squares around**, for cells and for places: `sum(grass(there), there within 5)` adds up what lies on all squares that are no more than 5 away, the own one among them. `there` is the way to the one whose turn it is, so squares can count differently: `exp(-length(there)) * grass(there)`, `if cross(speed, there) > 0 then others(there) else 0`, or `there * grass(there)`, which points to where more is. How far has to be known before, 8 at most. It takes time: within 2 there are 13 squares, within 5 there are 81, within 8 there are 197.
 
 **Rows** are calculated as a whole: `taste * food` multiplies place by place, `sum(taste * food)` adds up. `0..3` is the row 0, 1, 2, 3, and `[0.1, 0.5, 2]` one that you write out: `-> scent at 0.1 * fit(skin, (0..3) / 4)` puts down something of each of four scents. `if 0..3 = kind then 1 else 0` is 1 at the place of my kind. A place that depends on something, `food[kind]`, is made a whole number that lies in the row.
 
@@ -326,7 +328,7 @@ All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a
 | `round(x)` | the nearest whole number |
 | `mod(a, b)` | what is left when a is divided by b |
 | `sign(x)` | 1, -1 or 0 |
-| `sum(row)` | all numbers of a row together; sum(other.energy): of all other cells on the square |
+| `sum(row)` | all numbers of a row together; sum(other.energy): of all other cells on the square; sum(grass(there), there within 5): over the squares around |
 | `count(taste > 0)` | for how many of a row it is true |
 | `best(row)` | the place of the largest number in a row; best(row, 5): 5 if none is above 0 (without that, 0) |
 | `share(row)` | each number as a share of all together |
@@ -364,7 +366,7 @@ All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a
 | --- | --- |
 | `speed` | how a cell moves: a direction, squares a step (at most 8); it is kept until something else is said |
 | `age` | how many steps a cell has lived |
-| `others` | how many other cells are on the same square; near(2): within 2 squares |
+| `others` | how many other cells are on the same square; others(1, 0): on the one to the right; near(2): within 2 squares |
 | `time` | how many steps the world has made |
 | `side` | how many squares the world has along each side |
 | `x` | in `place`: how far right of the middle of the world, in squares |
@@ -374,4 +376,5 @@ All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a
 | `met` | the one other cell that a cell meets in this step, if any |
 | `nobody` | no cell: front = nobody |
 | `me` | the cell itself, for a daughter who is to remember her mother: child.front = me |
+| `there` | in a sum over the squares around: the way to the one whose turn it is; sum(grass(there), there within 5) |
 <!-- end of words -->

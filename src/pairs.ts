@@ -1,6 +1,6 @@
 // What cells on the same square do to each other. A cell never sees another one, only sums over all of them. So an amount that depends on both ("a quarter of their energy, if my teeth fit their skin") has to be taken apart into products of
 // something that only I know and something that only they know: these can be added up over all cells of a square, and nobody has to look at anybody.
-import { calc, need, node, num, sub, TURNED, where } from "./graph.ts";
+import { calc, fromBelow, need, node, num, remembering, sub, TURNED, where } from "./graph.ts";
 import type { Num } from "./graph.ts";
 import * as math from "./math.ts";
 
@@ -11,27 +11,6 @@ export type Pair = [mine: Num, theirs: Num];
 
 /** What is known about numbers already. In a graph many numbers are used more than once, and whoever forgets what has been worked out takes twice as long with each of them: forty lines would be enough to never come to an end. */
 const plainly = new WeakMap<Num, Bounds>();
-/** A function of a Num that remembers what it has said. */
-export function remembering<T>(f: (n: Num) => T): (n: Num) => T {
-  const known = new WeakMap<Num, { v: T }>();
-  return (n) => {
-    const old = known.get(n);
-    if (old) return old.v;
-    const v = f(n);
-    known.set(n, { v });
-    return v;
-  };
-}
-/** The same for something that depends on the same thing about everything that a number is made of. That is found out from below, so it needs little room, however deep a graph is. */
-export function fromBelow<T>(f: (n: Num) => T): (n: Num) => T {
-  const known = new WeakMap<Num, { v: T }>();
-  return (n) => {
-    const old = known.get(n);
-    if (old) return old.v;
-    for (const x of n.args.every((a) => known.has(a)) ? [n] : need([n], known)) known.set(x, { v: f(x) });
-    return known.get(n)!.v;
-  };
-}
 /** Between which numbers this surely lies: [lowest, highest]. `seen`: what is known about some of them; if nobody says, only what holds always. */
 export function bounds(n: Num, seen: { get(n: Num): Bounds | undefined; set(n: Num, b: Bounds): unknown } = plainly): Bounds {
   const old = seen.get(n);
@@ -170,6 +149,13 @@ function boundsOf(n: Num, seen: NonNullable<Parameters<typeof bounds>[1]>): Boun
       }
       case "around":
         return [-2048, 2048];
+      case "way":
+        return [-8, 8];
+      case "squares": {
+        const [a, b] = g(0),
+          many = n.data.x.length;
+        return [mult(many, a), mult(many, b)];
+      }
       default:
         return n.kind === "b" ? [0, 1] : n.kind === "i" ? some : all;
     }
@@ -224,7 +210,7 @@ const isWhole: (n: Num) => boolean = fromBelow((n) => {
       ? isWhole(n.args[1]) && isWhole(n.args[2])
       : n.op === "seen"
         ? isWhole(n.data)
-        : ["real", "theirs", "whole"].includes(n.op) && isWhole(n.args[0]);
+        : n.op === "way" || (["real", "theirs", "whole", "squares"].includes(n.op) && isWhole(n.args[0]));
 });
 
 /** What this depends on: 1 on me, 2 on the others, 3 on both, 0 on neither. */

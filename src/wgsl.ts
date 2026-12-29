@@ -10,10 +10,10 @@
 //   square, and that is in a file of its own, law.wgsl.
 // - A pass writes down everything that it needs, line by line, and gives each number a name: v1, v2 and so on.
 // - How things look has no effect on anything, so it is in a file of its own, view.wgsl.
-import { Carried, Gene, isStored, need, Net, Soup, XY, mul, node, num, Water } from "./graph.ts";
-import type { Num, NumKind, Rule } from "./graph.ts";
+import { bySquare, Carried, fromBelow, Gene, isBySquare, isStored, need, Net, Soup, XY, mul, node, num, Water } from "./graph.ts";
+import type { Num, NumKind, Rule, Squares } from "./graph.ts";
 import { strict } from "./exact.ts";
-import { bounds, fromBelow } from "./pairs.ts";
+import { bounds } from "./pairs.ts";
 import { ENTRY } from "./births.ts";
 import { FRESH, placesInNet, roundUp } from "./places.ts";
 import { isSide } from "./state.ts";
@@ -105,6 +105,9 @@ const UNITS = 32,
   LONG = 64,
   // So many numbers a cell can put down for those who know it
   TOLD = 256,
+  // Sums over the squares around with more to do than this become loops: in the law of places, and in all other programs. So many numbers for them the settings can hold
+  SHORT = { places: 1500, cells: 300 },
+  WAYS = 15_000,
   // So many births the card can note down until somebody has to read them
   LOGS = 65_536;
 // The buffer `list` begins with a few counts. From ROW on it says who divides in this step.
@@ -181,6 +184,7 @@ function findLow(n: Num): number | null {
     case "where":
       return of[1] === null || of[2] === null ? null : Math.min(of[1], of[2]);
     case "sum":
+    case "squares":
       return all ? 0 : null;
     case "seen":
       return low(n.data) === null ? null : 0;
@@ -219,6 +223,9 @@ class Layout implements Places {
   totals: number[] = [];
   given = 0;
   singles: Singles | null = null;
+  /** What only depends on which square of a sum it is: where in the settings it stands, and the lists there. */
+  ways = new Map<Num, Way>();
+  tables = new Map<string, number[]>();
   constructor(world: WorldRule, rule: Rule) {
     this.side = world.side;
     this.squares = this.side ** 2;
@@ -366,6 +373,40 @@ class Layout implements Places {
       );
     this.singles = { meets, ties, wanted: wants.length ? singles : 0, each, told, met, gone, other };
   }
+  /** What is different for each square that a sum goes through, and depends on nothing else, needn't be worked out while the world runs. If the sum is a loop, it stands in the settings, four numbers for each square in one list. */
+  placeWays(ends: [cells: Num[], places: Num[]]) {
+    const lists = new Map<Squares, { name: string; numbers: number[][] }[]>(),
+      placed = new Map<string, Way>(),
+      loops = ends.flatMap((all, k) => loopsAmong(needOfAll(all), k ? SHORT.places : SHORT.cells));
+    let named = 0;
+    for (const sum of loops) {
+      const squares: Squares = sum.data,
+        many = squares.x.length,
+        own = lists.get(squares) ?? [];
+      lists.set(squares, own);
+      for (const v of need(sum.args, undefined, inSquares)) {
+        const numbers = bySquare(v)?.map(Number);
+        if (!numbers || this.ways.has(v)) continue;
+        const key = `${many} ${numbers}`;
+        if (!placed.has(key)) {
+          if (!own.length || own.at(-1)!.numbers.length === 4) own.push({ name: `way_${++named}`, numbers: [] });
+          const list = own.at(-1)!;
+          placed.set(key, { list: list.name, at: "xyzw"[list.numbers.push(numbers.map((x) => Number(nine(x)))) - 1] });
+        }
+        this.ways.set(v, placed.get(key)!);
+      }
+      for (const { name, numbers } of own)
+        this.tables.set(
+          name,
+          squares.x.flatMap((_, s) => [0, 1, 2, 3].map((k) => numbers[k]?.[s] ?? 0)),
+        );
+    }
+    const many = [...this.tables.values()].reduce((sum, list) => sum + list.length, 0);
+    if (many > WAYS)
+      throw new Error(
+        `These laws need ${many.toLocaleString("en")} numbers for sums over the squares around, and ${WAYS.toLocaleString("en")} are the most: four for each square and four things that only depend on \`there\`.`,
+      );
+  }
   /** Where in `given` it stands who meets whom, four numbers for each square; and what is wanted of each cell, behind everything else. */
   get seats(): number {
     return this.given;
@@ -393,6 +434,32 @@ class Layout implements Places {
 }
 
 const placeIn = (at: number, square: string, wide: number) => `${at}u + ${square}${wide > 1 ? ` * ${wide}u + e` : ""}`;
+
+/** Where in the settings a number stands that is another one for each square: in which list, and which one of the four there. */
+interface Way {
+  list: string;
+  at: string;
+}
+/** What one has to work out in a sum over the squares around: what only depends on the way there is known already. */
+const inSquares = (n: Num): readonly Num[] => (bySquare(n) ? [] : n.args),
+  /** Which of these sums become loops: all that go through the same squares, if together they have more to do than this. That makes programs shorter; but every place goes through all squares in every step, and that is quicker if it needn't wait for one square after the other. So there short sums are written out. */
+  loopsAmong = (all: Num[], most: number): Num[] => {
+    const sums = Map.groupBy(
+      all.filter((n) => n.op === "squares"),
+      (n): Squares => n.data,
+    );
+    return [...sums].flatMap(([{ x }, some]) => {
+      const parts = need(
+        some.flatMap((n) => n.args),
+        undefined,
+        (n) => (isBySquare(n) ? inSquares(n) : []),
+      ).filter((n) => isBySquare(n) && !bySquare(n));
+      return (parts.length + some.length) * x.length > most ? some : [];
+    });
+  },
+  /** And what before it: everything that is the same for all squares. */
+  beforeSquares = (n: Num): readonly Num[] =>
+    n.op === "squares" ? need(n.args, undefined, (x) => (isBySquare(x) ? x.args : [])).filter((x) => !isBySquare(x)) : n.args;
 
 /** What is needed once all have said what they want: while cells live, and when they divide. */
 interface Later {
@@ -689,7 +756,7 @@ class Pass {
   lines: string[] = [];
   names = new Map<Num, string>();
   squares = new Map<string, string>();
-  counts = { names: 0, takes: 0, gifts: 0 };
+  counts = { names: 0, squares: 0, rows: 0, takes: 0, gifts: 0 };
   /** `from`: the place from which one looks around. */
   constructor(
     layout: Layout,
@@ -792,7 +859,7 @@ class Pass {
    *  around before it gives something away, then the place that gets it works out the same from its own square, and looks as far as both distances together. */
   away(x: Num, y: Num): string {
     const away = `vec2f(${this.value(x)}, ${this.value(y)})`;
-    return x.constant && y.constant ? away : `near(${away})`;
+    return [x, y].every((v) => v.constant || bySquare(v)) ? away : `near(${away})`;
   }
   /** The place so many squares from the cell, for looking between squares. */
   place([x, y]: Num[]): string {
@@ -802,8 +869,9 @@ class Pass {
   square([x, y]: Num[] = []): string {
     if (!x || (isNothing(x) && isNothing(y))) return "own";
     const key = `${x.id} ${y.id}`;
+    if (bySquare(x) && bySquare(y) && [x, y].every((v) => Number(this.value(v)) === 0)) return "own"; // in a sum that is written out
     if (!this.squares.has(key)) {
-      const name = `square_${this.squares.size + 1}`;
+      const name = `square_${++this.counts.squares}`;
       this.squares.set(key, name);
       this.say(`let ${name} = square_of(${this.from} + ${this.away(x, y)});`);
     }
@@ -904,9 +972,14 @@ const chosen = (k: Num, v: string, row: Num) => `min(${k.kind === "i" ? v : `u32
 /** A pass in which one lane does a whole cell. Single numbers get their names in `run`. Rows are worked out where they are used, one number after the other. */
 class Alone extends Pass {
   remembers: boolean;
+  /** How much a sum over the squares around may have to do before it becomes a loop. */
+  short: number;
   arrays = new Map<Num, string>();
   /** Rows that are worth keeping. */
   wanted = new Set<Num>();
+  /** Sums over the squares around, those together that can be worked out together; and which of them are loops. */
+  sums = new Map<string, Num[]>();
+  loops = new Set<Num>();
   /** What needs a loop, or is only known here. */
   methods: Record<string, (n: Num) => void> = {
     sum: (n) => this.sum(n),
@@ -924,20 +997,74 @@ class Alone extends Pass {
     shared: Shared,
     {
       remembers = false,
+      short = SHORT.cells,
       ...more
-    }: { remembers?: boolean; indent?: string; from?: string; clock?: string; when?: Pass["when"] } = {},
+    }: { remembers?: boolean; short?: number; indent?: string; from?: string; clock?: string; when?: Pass["when"] } = {},
   ) {
     super(layout, shared, more);
     this.remembers = remembers;
+    this.short = short;
   }
 
   /** Works out all single numbers that these need. */
   run(ends: Num[]) {
     this.wanted = oftenLooked(ends);
-    for (const n of need(early(ends), this.names)) {
-      this.prepare(n);
-      if (n.shape === 1) this.define(n);
-    }
+    const all = need(early(ends), this.names, beforeSquares),
+      sums = all.filter((n) => n.op === "squares"),
+      depth = new Map<Num, number>(); // so many sums have to be there before
+    if (sums.length)
+      for (const n of all) {
+        const below = beforeSquares(n).map((x) => (depth.get(x) ?? 0) + Number(x.op === "squares"));
+        depth.set(n, Math.max(0, ...below));
+      }
+    this.sums = Map.groupBy(sums, (n) => `${n.data.x.length} ${depth.get(n)}`);
+    this.loops = new Set(loopsAmong(sums, this.short));
+    for (const n of all) this.workOut(n);
+  }
+  workOut(n: Num) {
+    if (n.op === "squares") return this.names.has(n) ? undefined : this.goAround(n);
+    this.prepare(n);
+    if (n.shape === 1) this.define(n);
+  }
+  /** A sum over the squares around: a loop, or written out. All that go through the same squares do so together, because mostly they look for the same things there; only those have to wait that need what comes out of another one. */
+  goAround(first: Num) {
+    const squares: Squares = first.data,
+      loop = this.loops.has(first),
+      together = [...this.sums.values()].find((all) => all.includes(first))!;
+    for (const n of together) for (const x of need([...beforeSquares(n)], this.names, beforeSquares)) this.workOut(x);
+    const sums = together.map((n) => {
+        const name = n.shape > 1 ? `row_${++this.counts.rows}` : this.name(n);
+        this.say(`var ${name}${n.shape > 1 ? `: array<f32, ${n.shape}>` : " = 0.0"};`);
+        if (n.shape > 1) {
+          this.arrays.set(n, name);
+          this.names.set(n, `${name}[e]`);
+        }
+        return { v: n.args[0], name };
+      }),
+      { names, squares: known, arrays } = this,
+      parts = need(
+        sums.map(({ v }) => v),
+        names,
+        inSquares,
+      );
+    /** What there is to do on one square. `s`: which one, if that is known. What gets a name there is only known there. */
+    const visit = (s?: number) => {
+      [this.names, this.squares, this.arrays] = [new Map(names), new Map(known), new Map(arrays)];
+      for (const x of parts) {
+        const numbers = s === undefined ? null : bySquare(x);
+        if (numbers) this.names.set(x, x.kind === "b" ? String(numbers[s!]) : lit(Number(numbers[s!])));
+        else this.workOut(x);
+      }
+      for (const { v, name } of sums)
+        if (v.shape > 1) this.loop("", v, (x) => `${name}[e] += ${x};`);
+        else this.say(`${name} += ${this.value(v)};`);
+    };
+    if (loop) {
+      this.say(`for (var s = 0u; s < ${squares.x.length}u; s++) {`);
+      visit();
+      this.say("}");
+    } else squares.x.forEach((_, s) => visit(s));
+    [this.names, this.squares, this.arrays] = [names, known, arrays];
   }
   /** What a number needs that has to be written in front of all loops, because more than one of them may use it. */
   prepare(n: Num) {
@@ -946,8 +1073,15 @@ class Alone extends Pass {
     if (n.shape > 1 && (GETS.includes(n.op) || this.wanted.has(n))) this.keep(n); // it takes long to find out what one gets, or what lies between squares, and that is used several times
   }
   override define(n: Num) {
-    const how = this.names.has(n) ? undefined : this.methods[n.op];
-    if (how) how(n);
+    const how = this.names.has(n) ? undefined : this.methods[n.op],
+      way = this.names.has(n) ? undefined : this.layout.ways.get(n);
+    if (way) {
+      const { list, at } = way,
+        number = `${list}.${at}`;
+      if (!this.squares.has(list)) this.say(`let ${list} = p.${list}[s];`);
+      this.squares.set(list, list);
+      this.names.set(n, n.kind === "b" ? `(${number} != 0.0)` : number);
+    } else if (how) how(n);
     else super.define(n);
   }
 
@@ -989,9 +1123,10 @@ class Alone extends Pass {
 
   /** Works a row out as a whole, for those who want to see other numbers of it than the one whose turn it is. */
   keep(row: Num) {
-    if (isOwnNow(row)) this.arrays.set(row, nowName(this.layout, row.data)); // that is one already
     if (this.arrays.has(row)) return;
-    const name = `row_${this.arrays.size + 1}`;
+    this.counts.rows++;
+    if (isOwnNow(row)) return void this.arrays.set(row, nowName(this.layout, row.data)); // that is one already
+    const name = `row_${this.counts.rows}`;
     this.loop(`var ${name}: array<${TYPES[row.kind]}, ${row.shape}>; `, row, (v) => `${name}[e] = ${v};`);
     this.arrays.set(row, name);
     this.names.set(row, `${name}[e]`);
@@ -1239,7 +1374,7 @@ function lawOf(world: WorldRule, layout: Layout): Map<Water, Num> | null {
 /** law.wgsl: one lane does a square, with all that lies there. */
 function lawFile(layout: Layout, law: Map<Water, Num>, heads: Heads): string {
   const shared = new Shared(),
-    pass = new Alone(layout, shared, { from: "here" }),
+    pass = new Alone(layout, shared, { from: "here", short: SHORT.places }),
     { soup, squares } = layout,
     waters = [...layout.waters.keys()];
   for (const water of waters) {
@@ -1298,6 +1433,7 @@ function tablesOf(layout: Layout): Map<string, number[]> {
   for (const [water, { index, wide }] of layout.waters) {
     if (water.n > 1) tables.set(`fade_${index}`, filled(water.fade, wide)).set(`spread_${index}`, filled(water.spread, wide));
   }
+  for (const [name, numbers] of layout.tables) tables.set(name, numbers);
   return tables;
 }
 /** A row with as many numbers as it has places in memory. */
@@ -1893,8 +2029,12 @@ export function write(world: WorldRule): { files: Record<string, string>; about:
   const layout = new Layout(world, world.lives.rule),
     lived = { ...world.lives, rule: withTaken(world.lives.rule) };
   check(world, layout, lived.rule);
+  const law = lawOf(world, layout);
+  layout.placeWays([
+    [...allOf(world.lives.rule, lookedAtLater(world)), ...world.view.cells, ...(world.view.places ?? []), world.size],
+    [...(law?.values() ?? [])],
+  ]);
   const heads = headsOf(layout),
-    law = lawOf(world, layout),
     files: Record<string, string> = { water: waterFile(layout, !!law, heads) };
   if (law) files.law = lawFile(layout, law, heads);
   files.cells = cellsFile(world, layout, lived, heads);

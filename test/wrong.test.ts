@@ -520,6 +520,98 @@ wrong(
 );
 wrong("a wind from anywhere", { place: "  grass -> grass(toward(food[0])) at 0.1 * grass" }, "before the world runs", "(toward");
 wrong(
+  "a way without a sum",
+  { step: "    fear = length(there)" },
+  "`there` is only known in a sum over the squares around",
+  "there",
+);
+wrong(
+  "a sum over squares that doesn't say how far",
+  { step: "    fear = sum(grass(there))" },
+  "`there` is only known in a sum over the squares around",
+  "there",
+);
+wrong(
+  "a sum of the same for all squares",
+  { step: "    fear = sum(grass, there within 3)" },
+  "`grass` is the same for each of these squares",
+  "sum(grass, there",
+);
+wrong(
+  "squares too far away",
+  { step: "    fear = sum(grass(there), there within 9)" },
+  "Nobody looks farther than 8 squares",
+  "9",
+);
+wrong(
+  "squares farther away than one may look",
+  { step: "    fear = sum(grass(there + (1, 0)), there within 8)" },
+  "Nobody looks or reaches farther than 8 squares, and this is 9",
+  "grass(there + (1, 0))",
+);
+wrong(
+  "squares as far as nobody knows before",
+  { step: "    fear = sum(grass(there), there within energy)" },
+  "`energy` isn't known before the world runs",
+  "within energy",
+);
+wrong(
+  "the highest of all squares",
+  { step: "    fear = max(grass(there), there within 3)" },
+  "Only sum() goes through the squares around",
+  "max(grass(there), there within 3)",
+);
+wrong(
+  "a sum that begins with something else",
+  { step: "    fear = sum(grass(there), grass within 3)" },
+  "sum() goes through the squares around like this",
+  "sum(grass(there), grass within 3)",
+);
+wrong(
+  "squares around squares",
+  { step: "    fear = sum(sum(grass(there), there within 2) * grass(there), there within 2)" },
+  "This would go through the squares around each of the squares around",
+  "sum(grass(there), there within 2)",
+);
+wrong(
+  "squares around squares, by a formula",
+  { cell: "  green(way) = sum(grass(there + way), there within 1)", step: "    fear = sum(green(there), there within 2)" },
+  "This would go through the squares around each of the squares around",
+);
+wrong(
+  "squares around squares, by a name",
+  { step: "    green = sum(grass(there), there within 1)\n    fear = sum(green(there), there within 2)" },
+  "This would go through the squares around each of the squares around",
+);
+wrong("a way in a way", { step: "    fear = sum(there(1, 0), there within 2)" }, "`there` doesn't lie at places", "there(1, 0)");
+wrong(
+  "others, to places",
+  { place: "  -> grass at 0.01 * max(others(1, 0), 0)" },
+  "Others are only counted while a cell lives",
+  "others(1, 0)",
+);
+wrong(
+  "a row of directions, to remember",
+  { cell: "  inherits likes[2]\n  remembers going direction", step: "    going = likes * (1, 0)" },
+  "`going` is a direction, and this is a row of 2 directions",
+  "likes * (1, 0)",
+);
+wrong(
+  "a row of directions, to go",
+  { cell: "  inherits likes[2]", step: "    speed = likes * (1, 0)" },
+  "Speed is a direction, and this is a row of 2 directions",
+  "likes * (1, 0)",
+);
+wrong(
+  "a row of directions, for a daughter",
+  {
+    cell: "  inherits likes[2]\n  remembers going direction",
+    divides: "    child.going = likes * (1, 0)\n    away = likes * (1, 0)",
+  },
+  "`going` is a direction, and this is a row of 2 directions",
+  "likes * (1, 0)",
+);
+wrong(
   "how much one takes from a cell, by how much others take from oneself in the same way",
   { cell: "  remembers boss cell", step: "    boss.energy -> energy at 0.1 * sigmoid(lost(energy))" },
   "How much is taken from others can't depend on `lost(energy)`, if that depends on it as well",
@@ -772,6 +864,26 @@ for (const [what, parts, words] of [
       ].join("\n"),
     },
     null,
+  ],
+  [
+    "sums over all squares around",
+    {
+      step: Array.from(
+        { length: 3000 },
+        (_, k) => `    a${k} = sum(exp(-${k} * length(there)) * grass(there), there within 8)`,
+      ).join("\n"),
+    },
+    /Too much has to be worked out/,
+  ],
+  [
+    "sums with something else for each square",
+    {
+      step:
+        Array.from({ length: 300 }, (_, k) => `    a${k} = sum(exp(-${k} * length(there)) * grass(there), there within 8)`).join(
+          "\n",
+        ) + `\n    fear = ${Array.from({ length: 150 }, (_, k) => `a${k}`).join(" + ")}`,
+    },
+    /numbers for sums over the squares around, and 15,000 are the most/,
   ],
   [
     "many bites at one",

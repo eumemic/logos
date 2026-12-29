@@ -181,11 +181,11 @@ export const functions: Record<string, Word> = {
     says: "1, -1 or 0",
   },
   sum: {
-    args: [1, 1],
+    args: [1, 2],
     pairs: true,
     f: ([v], c) => (v instanceof XY ? sum(v) : sum(isRow(v, c, "sum"))),
     like: "sum(row)",
-    says: "all numbers of a row together; sum(other.energy): of all other cells on the square",
+    says: "all numbers of a row together; sum(other.energy): of all other cells on the square; sum(grass(there), there within 5): over the squares around",
   },
   count: {
     args: [1, 1],
@@ -404,7 +404,7 @@ export const functions: Record<string, Word> = {
 export const values: Record<string, string> = {
   speed: "how a cell moves: a direction, squares a step (at most 8); it is kept until something else is said",
   age: "how many steps a cell has lived",
-  others: "how many other cells are on the same square; near(2): within 2 squares",
+  others: "how many other cells are on the same square; others(1, 0): on the one to the right; near(2): within 2 squares",
   time: "how many steps the world has made",
   side: "how many squares the world has along each side",
   x: "in `place`: how far right of the middle of the world, in squares",
@@ -414,6 +414,7 @@ export const values: Record<string, string> = {
   met: "the one other cell that a cell meets in this step, if any",
   nobody: "no cell: front = nobody",
   me: "the cell itself, for a daughter who is to remember her mother: child.front = me",
+  there: "in a sum over the squares around: the way to the one whose turn it is; sum(grass(there), there within 5)",
 };
 /** Those that came later than others, so something in the laws may have the same name, and goes first. */
-export const LATER = ["met", "nobody", "me"];
+export const LATER = ["met", "nobody", "me", "there"];

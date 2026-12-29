@@ -1,0 +1,26 @@
+# Particles that turn by how many others are left and right of them. Out of that alone come clumps that grow and fall apart.
+#
+# In every step each turns by half a turn, and a little more for each neighbour, to the side where more of them are; then it goes ahead.
+knob turns = 0.0472222 from 0 to 0.2     # by so much of a full turn for each neighbour
+knob sees  = 5         from 1 to 8       # as many squares away
+world
+  room = 1
+place
+  has nothing_here
+cell
+  has energy
+  remembers way angle
+
+  each step
+    ahead = direction(way)
+    right = sum(if cross(ahead, there) > 0 then others(there) else 0, there within sees)
+    all = sum(others(there), there within sees)
+    left = all - right - others
+    way = mod(way + 0.5 + turns * all * sign(right - left), 1)
+    speed = 0.67 * direction(way)
+
+  divides when energy > 9
+  dies when energy = 0
+
+show
+  cells by way

@@ -12,12 +12,19 @@ export type Value = Num | number | boolean | number[];
 type Two = Value | XY;
 
 let made = new Map<string, Num>(),
+  own: Num[] = [], // all of them, by their numbers
   things = new WeakMap<object, number>(),
   count = 0;
 /** Forgets everything. To be called before each world. */
 export function afresh() {
   made = new Map();
+  own = [];
 }
+/** Under which number a Num goes into others. Some constants are older than all worlds, and there can be something else with their number in this one. */
+const numberOf = (n: Num): number | string => {
+  const now = own[n.id];
+  return now === n || (now?.constant && n.constant && now.data === n.data && now.kind === n.kind) ? n.id : `old ${n.id}`;
+};
 
 export class Num {
   op: string;
@@ -54,15 +61,17 @@ const keyOf = (d: any): string =>
       : `#${things.get(d) ?? (things.set(d, ++count), count)}`;
 /** The Num with these properties. If no shape is given, it is that of the arguments. */
 export function node(op: string, args: Num[] = [], shape: number | null = null, kind: NumKind = "f", data: any = null): Num {
-  const key = `${op} ${args.map((a) => a.id)} ${keyOf(data)} ${kind} ${shape}`,
-    old = made.get(key);
+  let key = `${op} ${kind} ${shape} ${keyOf(data)}`;
+  for (const a of args) key += ` ${own[a.id] === a ? a.id : numberOf(a)}`;
+  const old = made.get(key);
   if (old) return old;
   if (shape === null) {
     const wide = new Set(args.map((a) => a.shape).filter((s) => s !== 1));
     if (wide.size > 1) throw new Error(`These rows have different lengths: ${[...wide].sort((a, b) => a - b).join(" and ")}`);
     shape = wide.size ? [...wide][0] : 1;
   }
-  const n = new Num(op, args, shape, kind, data, made.size);
+  const n = new Num(op, args, shape, kind, data, own.length);
+  own.push(n);
   if (n.depth > DEEPEST) throw new TooDeep(`${DEEPEST} calculations can build on one another.`);
   made.set(key, n);
   return n;
@@ -86,6 +95,27 @@ export function need(
   return out;
 }
 
+/** A function of a Num that remembers what it has said. */
+export function remembering<T>(f: (n: Num) => T): (n: Num) => T {
+  const known = new WeakMap<Num, { v: T }>();
+  return (n) => {
+    const old = known.get(n);
+    if (old) return old.v;
+    const v = f(n);
+    known.set(n, { v });
+    return v;
+  };
+}
+/** The same for something that depends on the same thing about everything that a number is made of. That is found out from below, so it needs little room, however deep a graph is. */
+export function fromBelow<T>(f: (n: Num) => T): (n: Num) => T {
+  const known = new WeakMap<Num, { v: T }>();
+  return (n) => {
+    const old = known.get(n);
+    if (old) return old.v;
+    for (const x of n.args.every((a) => known.has(a)) ? [n] : need([n], known)) known.set(x, { v: f(x) });
+    return known.get(n)!.v;
+  };
+}
 /** Whatever it is as a Num: numbers, true and false, arrays of numbers. */
 export function num(v: Value): Num {
   if (v instanceof Num) return v;
@@ -259,6 +289,44 @@ export function wayTo(who: Num): XY {
     );
   return new XY(along("x"), along("y"));
 }
+
+// --- sums over the squares around
+
+/** The squares that a sum goes through: how far each is to the right, and how far down. */
+export interface Squares {
+  x: number[];
+  y: number[];
+}
+const known_ = new Map<number, Squares>();
+/** Those whose middles are no farther away than this. They come in lines, each from left to right, from the top to the bottom: in this order everything is added up, because sums of rounded numbers depend on that. */
+export function squaresWithin(far: number): Squares {
+  const some = Array.from({ length: 2 * Math.floor(far) + 1 }, (_, k) => k - Math.floor(far)),
+    all = some.flatMap((y) => some.filter((x) => x * x + y * y <= far * far).map((x) => [x, y])),
+    squares = known_.get(all.length) ?? { x: all.map(([x]) => x), y: all.map(([, y]) => y) };
+  known_.set(all.length, squares);
+  return squares;
+}
+/** The way to the square whose turn it is. */
+export const wayThere = (squares: Squares): XY => {
+  const [x, y] = ["x", "y"].map((axis) => node("way", [], 1, "f", [squares, axis]));
+  return new XY(x, y);
+};
+/** v, added up over all these squares. */
+export const overSquares = (squares: Squares, v: Num): Num => node("squares", [v], v.shape, "f", squares);
+/** What a number is for each square of a sum, if it depends on nothing but the way there; otherwise null. */
+export const bySquare: (n: Num) => (number | boolean)[] | null = fromBelow((n) => {
+  if (n.op === "way") return n.data[0][n.data[1]];
+  if (n.shape > 1 || n.kind === "i" || n.kind === "c") return null;
+  const f = n.op === "where" ? (yes: boolean, a: number, b: number) => (yes ? a : b) : FOLD[n.op],
+    of = n.args.map((a) => (a.constant ? a.data : bySquare(a))),
+    many = of.find(Array.isArray)?.length;
+  if (!f || !many || of.includes(null)) return null;
+  return Array.from({ length: many }, (_, s) => f(...(of.map((v) => (Array.isArray(v) ? v[s] : v)) as [any, any, any])));
+});
+/** Whether it is another one for each square of the sum around it. */
+export const isBySquare: (n: Num) => boolean = fromBelow(
+  (n) => n.op === "way" || (n.op !== "squares" && n.args.some(isBySquare)),
+);
 
 /** The numbers 0, 1, 2 ... n - 1, as a row. */
 export const each = (n: number): Num => node("index", [], n);

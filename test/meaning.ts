@@ -1,7 +1,7 @@
 // What laws mean: works out a step of a world without any program for a card, straight from what laws.ts makes of a text, one number after the other, as plainly as possible.
 // It knows nothing of how wgsl.ts writes programs, so a mistake there shows: then the two come to different results. A mistake in laws.ts doesn't.
 // It calculates with more digits than a card, so results are only nearly the same. How genes are copied with mistakes and how a soup is stirred, it doesn't know.
-import { Carried, Gene, Net, node, num, Water } from "../src/graph.ts";
+import { Carried, Gene, isBySquare, Net, node, num, Water } from "../src/graph.ts";
 import type { Num, Rule, XY } from "../src/graph.ts";
 import { hash } from "../src/math.ts";
 import type { Field, State } from "../src/state.ts";
@@ -232,6 +232,9 @@ const SPECIAL: Record<string, (s: Step, n: Num) => Value> = {
   wanted: (s, n) => s.wanted[n.data][s.cell.n - 1] / ONE,
   stand: (s, n) => s.place[n.data as "x" | "y"],
   around: (s, n) => s.around(s.number(n.args[0])),
+  // sums over the squares around
+  way: (s, n) => n.data[0][n.data[1]][s.turn],
+  squares: (s, n) => s.overSquares(n),
   // places. here: what lies there when places follow their law
   spot: (s, n) => s.place[n.data as "x" | "y"] - s.side / 2,
   same: (s, n) => s.there(n.args) === s.own,
@@ -294,6 +297,8 @@ export class Step {
   wanted: Float64Array[] = [];
   /** The number of the daughter who is just being born. */
   daughter = 0;
+  /** In a sum over the squares around: the how manyth it is, counted from 0. */
+  turn = 0;
   /** How far one may look. */
   limit: (v: number) => number = near;
   constructor(world: WorldRule, before: Moment) {
@@ -466,6 +471,23 @@ export class Step {
         }
       }
     return all;
+  }
+
+  /** One square after the other. What depends on which one it is has to be worked out anew each time. */
+  overSquares(n: Num): Value {
+    const [v] = n.args,
+      { x }: { x: number[] } = n.data,
+      { turn } = this, // (this can be a part of another sum)
+      changes = everything([v]).filter(isBySquare),
+      sum = Array<number>(n.shape).fill(0);
+    for (let k = 0; k < x.length; k++) {
+      this.turn = k;
+      for (const n of changes) this.known.delete(n);
+      const now = this.value(v);
+      sum.forEach((_, e) => (sum[e] += Number(Array.isArray(now) ? now[e] : now)));
+    }
+    this.turn = turn;
+    return n.shape > 1 ? sum : sum[0];
   }
 
   // --- single others

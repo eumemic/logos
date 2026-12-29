@@ -186,6 +186,31 @@ const PARTS: Record<string, Parts> = {
     divides:
       "    front = if chance(50%) then child else (if chance(20%) then nobody else met)\n    back = if front then met else child\n    if not back\n      child.fear = 1\n    if child and me\n      child.front = if chance(50%) then me else nobody",
   },
+  // --- sums over the squares around
+  "how many others are around, and on which side": {
+    top: "knob sees = 3 from 1 to 8",
+    cell: "  crowd = others",
+    step: "    ahead = direction(skin)\n    right = sum(if cross(ahead, there) > 0 then others(there) else 0, there within sees)\n    fear = 0.1 * right - 0.02 * sum(others(there), there within sees) + 0.3 * others(1, 0) + 0.1 * others(1.5 * ahead) + sum(crowd(there), there within 1)",
+    divides: "    away = 0.5 * unit(sum(there * grass(there), there within 1))",
+    dies: "energy = 0 or sum(grass(there), there within 1) > 19",
+  },
+  "what lies around, weighed by how far away it is": {
+    place: `${SIGNAL}\n  near_(v) = exp(-v * v / 4)\n  smell = sum(near_(length(there)) * scent(there), there within 4.5)`,
+    step: "    energy -> scent at 0.1 * energy\n    speed = 0.2 * tanh(slope(smell)) + 0.1 * tanh(sum(there * (grass(there) - grass), there within 2))\n    fear = sum((grass(there) - smell)^2, there within 2) / 13 + smooth(smell(0.5, 0))",
+    show: "show\n  cells by sum(grass(there), there within 1)\n  places by smell",
+  },
+  "rows, and what others have, around": {
+    place: "  has nest[angle] worth 0, fades 10%",
+    step: "    energy -> nest[skin] at 0.01\n    all = sum(food(there) * taste, there within 2)\n    grass -> energy at 0.02 * sigmoid(sum(all)) * grass\n    fear = sum(other(there).energy, there within 2) + sum(fit(skin, other(there).skin) * length(there), there within 1) + sum(nest(there)[skin], there within 1) + sum(food(there)[floor(length(there))], there within 1)",
+  },
+  "places that look around": {
+    place:
+      "  has moss\n  lie = sum(max(1 - length(there) / 3, 0) * moss(there), there within 3)\n  grass -> moss at 0.01 * grass * sigmoid(lie - 4)\n  moss -> moss(1, 0) at 0.01 * moss * sigmoid(sum(there.x * grass(there), there within 2))\n  food -> 1 food at 0.01 * food * sum(food(there), there within 1) / 9",
+  },
+  "something taken by what is around, and by whom one meets": {
+    cell: "  has hoard\n  view = sum(others(there), there within 2)",
+    step: "    grass -> hoard at 0.02 * grass * sum(others(there), there within 1)\n    met.energy -> energy at 0.01 * max(met.view * sum(others(there) * met.energy, there within 1), 0)\n    other.energy -> energy at 0.002 * max(sum(others(there), there within 1), 0) * other.energy\n    think with 3 units about sum(others(there), there within 2), sum(food(there), there within 1) says push\n    fear = met.view + sum(other.view) + tanh(push)",
+  },
   "genes from two parents": {
     top: "world\n  mutation = 20% by 0.5\n  swap = 5%",
     cell: "  inherits jobs[4][food] within -2 to 2\n  inherits legs whole within 0 to 5\n  inherits signs[3] word",

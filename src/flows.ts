@@ -2,6 +2,7 @@
 // same square, it is as if they came one after the other: each takes its part of what is left, and in the end all get the same for the same wish. What a cell has itself, and what it gets in this step, is paid out in the order in which the arrows are written.
 import {
   add,
+  bySquare,
   calc,
   DEEPEST,
   div,
@@ -103,6 +104,9 @@ export function itself(off?: XY | null): Num | false | null {
   const [x, y] = [off.x, off.y].map((v) => (v.constant ? Number(v.data) : NaN));
   if (x === 0 && y === 0) return null;
   if (Number.isInteger(x) && Number.isInteger(y)) return false;
+  // For whole ways that is known, too, for each square of a sum
+  const all = [off.x, off.y].map(bySquare);
+  if (all.every((v) => v?.every((x) => Number.isInteger(x)))) return calc("&", calc("==", off.x, 0), calc("==", off.y, 0));
   return node("same", [off.x, off.y], 1, "b");
 }
 /** A number as it is rounded in sums over a square. Whoever takes and whoever loses have to count with the same one, or energy would come out of nothing. */

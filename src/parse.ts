@@ -29,7 +29,7 @@ export type Expr = { at: At; inside?: boolean } & (
   | { t: "minus" | "not"; a: Expr }
   | { t: "calc" | "compare" | "logic"; op: string; a: Expr; b: Expr }
   | { t: "between"; parts: Expr[]; ops: string[] }
-  | { t: "power" | "range"; a: Expr; b: Expr }
+  | { t: "power" | "range" | "within"; a: Expr; b: Expr }
   | { t: "if"; c: Expr; yes: Expr; no: Expr }
   | { t: "row"; items: Expr[] }
   | { t: "index"; of: Expr; k: Expr }
@@ -472,7 +472,9 @@ function list(r: Reader, open: string, close: string): [Expr[], At] {
   r.want(open);
   const out: Expr[] = [];
   while (!r.is(close)) {
-    out.push(expression(r));
+    const a = expression(r),
+      b = r.now.text === "within" && r.now.kind === "name" && r.take("within") ? expression(r) : null; // sum(grass(there), there within 5)
+    out.push(b ? { t: "within", a, b, at: span(a.at, b.at) } : a);
     if (!r.take(",")) break;
   }
   const end = r.want(close, "Brackets have to be closed.").at;

@@ -1,0 +1,14 @@
+# A field that grows where the weighted sum of what lies around it fits, and fades elsewhere: lumps of it hold together and move. No cells are needed for that.
+place
+  has a
+  core(r) = exp(4 - 1 / (r * (1 - r)))                     # what lies about halfway counts most
+  u = sum(core(length(there) / 8) * a(there), there within 8) / sum(core(length(there) / 8), there within 8)
+  grows = 2 * max(1 - (u - 0.15)^2 / 0.002025, 0)^4 - 1
+  -> a          at min(0.1 * max(grows, 0), 1 - a)
+  a -> nothing  at 0.1 * max(0 - grows, 0)
+cell
+  has nobody_here
+  divides when nobody_here > 9
+  dies when nobody_here = 0
+show
+  places by a

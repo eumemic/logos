@@ -130,13 +130,15 @@ export function compile(
     const why = (e as Error).message,
       about = /those who know it/.test(why)
         ? "known"
-        : /net|units/i.test(why)
-          ? "net"
-          : /soup/i.test(why)
-            ? "soup"
-            : /room|side/i.test(why)
-              ? "room"
-              : null,
+        : /squares around/.test(why)
+          ? "around"
+          : /net|units/i.test(why)
+            ? "net"
+            : /soup/i.test(why)
+              ? "soup"
+              : /room|side/i.test(why)
+                ? "room"
+                : null,
       gap = /^This can't be used here|^A row of|^A number in this world/.test(why);
     if (!about && !gap) throw e;
     throw new Mistakes(

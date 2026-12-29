@@ -3,13 +3,16 @@
 import {
   add,
   afresh,
+  bySquare,
   calc,
   Carried,
   DEEPEST,
   div,
   does,
   each,
+  fromBelow,
   Gene,
+  isBySquare,
   isThere,
   length,
   listed,
@@ -18,23 +21,29 @@ import {
   Net,
   nobody,
   node,
-  num,
   Num,
+  num,
+  overSquares,
+  real,
+  remembering,
   Rule,
   seen,
   shifted,
   Soup,
+  squaresWithin,
   sub,
   sum,
   TooDeep,
   TURNED,
   unit,
   Water,
+  wayThere,
   wayTo,
   where,
   whole,
   XY,
 } from "./graph.ts";
+import type { Squares } from "./graph.ts";
 import { myPart, resolved, settle } from "./flows.ts";
 import { Mistake, nearest, parse, told } from "./parse.ts";
 import type { At, Declared, Expr, Of, Prop, SideText, Statement } from "./parse.ts";
@@ -42,7 +51,7 @@ import type { Arrow, Side } from "./flows.ts";
 import type { Divided, WorldRule } from "./wgsl.ts";
 import type { Field, Kind } from "./state.ts";
 import type { CompileOptions, Thing } from "./compile.ts";
-import { apart, bounds, depends, picked, rebuilt, fromBelow, remembering } from "./pairs.ts";
+import { apart, bounds, depends, picked, rebuilt } from "./pairs.ts";
 import { ELSEWHERE, functions, LATER, power, TURN, values } from "./words.ts";
 import { cellColour, placeColour } from "./look.ts";
 import { facts, fixed } from "./facts.ts";
@@ -285,14 +294,16 @@ interface Env {
   state: State;
   vars: Names<Var>;
   /** What a function has got. */
-  params: Map<string, { value?: Num; ast?: Expr; env?: Env }> | null;
+  params: Map<string, { value?: Num | XY; ast?: Expr; env?: Env }> | null;
   /** For a single name within the square brackets behind a row: which names its places have, in words. */
   places?: string;
   /** How far away places are looked at (for slope), and whether between squares, too. */
   shift: XY | null;
   smooth?: boolean;
-  /** Whether other.x may stand here. */
-  other: false | "sum" | "arrow";
+  /** Over so many squares around something is being added up. */
+  there?: number;
+  /** Whether other.x may stand here. "around": in a sum over squares, where what is there for each of the others is added up as well. */
+  other: false | "sum" | "arrow" | "around";
   /** Whether it is known here whom a cell has met, and what those are like whom it remembers. */
   knows?: boolean;
   path: string;
@@ -607,13 +618,15 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     return node("luck", [], shape, "f", lucky.get(key));
   };
   const reach = (v: XY, at: At): XY => {
-    for (const x of [v.x, v.y])
-      if (x.constant && Math.abs(x.data) > REACH)
+    for (const x of [v.x, v.y]) {
+      const far = x.constant ? Math.abs(x.data) : Math.max(0, ...(bySquare(x) ?? []).map((v) => Math.abs(Number(v))));
+      if (far > REACH)
         fail(
-          `Nobody looks or reaches farther than ${REACH} squares, and this is ${Math.abs(x.data)}.`,
+          `Nobody looks or reaches farther than ${REACH} squares, and this is ${far}.`,
           at,
           "What is farther away has to come here by itself: a scent that spreads, for example.",
         );
+    }
     return v;
   };
   const together = (a?: XY | null, b?: XY | null): XY | null => (a && b ? add(a, b) : (a ?? b ?? null));
@@ -642,6 +655,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   /** What an expression stands for: a Num (a number, a row, true or false) or an XY (a direction). */
   function ev(n: Expr, env: Env): Num | XY {
     deeper(n.at);
+    if (env.there) charge(Math.ceil(env.there / 16), n.at); // (what only depends on the way there is worked out for each square)
     const before = here;
     here = n.at;
     const v = worth(n, env),
@@ -719,6 +733,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           fail("A range goes from a whole number to a larger one: 0..7", n.at);
         return add(each(b - a + 1), a);
       }
+      case "within":
+        return fail("`within` belongs into a sum over the squares around.", n.at, "sum(grass(there), there within 5)");
       case "index":
         return indexed(n, env);
       case "dot":
@@ -803,7 +819,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   /** What a name stands for here. */
   function named(n: Extract<Expr, { t: "name" }>, env: Env): Num | XY {
     const p = env.params?.get(n.name);
-    if (p) return p.value ?? ev(p.ast!, { ...p.env!, shift: env.shift, smooth: env.smooth, other: env.other });
+    if (p) return p.value ?? ev(p.ast!, seenThere({ ...p.env!, shift: env.shift, smooth: env.smooth, other: env.other }, env));
     const v = env.vars.get(n.name);
     if (v) {
       if (v.many) {
@@ -813,7 +829,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             n.at,
             `sum(${n.name}) adds them up. In an arrow that takes something from the others it can be used as it is.`,
           );
-        return ev(v.ast!, { ...v.env!, shift: env.shift, smooth: env.smooth, other: env.other });
+        return ev(v.ast!, seenThere({ ...v.env!, shift: env.shift, smooth: env.smooth, other: env.other }, env));
       }
       if (v.partly)
         fail(
@@ -823,7 +839,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         );
       if (v.fn) fail(`\`${n.name}\` is a function: ${n.name}(...)`, n.at);
       return (env.shift || env.smooth) && v.ast
-        ? ev(v.ast, { ...v.env!, shift: env.shift, smooth: env.smooth, other: env.other })
+        ? ev(v.ast, seenThere({ ...v.env!, shift: env.shift, smooth: env.smooth, other: env.other }, env))
         : v.value!;
     }
     let e = names.get(n.name);
@@ -878,7 +894,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       case "formula":
         if (e.params) fail(`\`${n.name}\` is a function: ${n.name}(${e.params.map((p) => p.name).join(", ")})`, n.at);
         if (env.under.includes(e)) fail(`\`${n.name}\` depends on itself.`, n.at);
-        return ev(e.value, { ...env, vars: new Names(), params: null, places: undefined, path: "", under: [...env.under, e] });
+        return ev(
+          e.value,
+          seenThere(
+            { ...env, there: undefined, vars: new Names(), params: null, places: undefined, path: "", under: [...env.under, e] },
+            env,
+          ),
+        );
       case "own":
         return env.state.own?.get(e) ?? fail("The amounts of a cell aren't known here.", n.at);
       case "gene":
@@ -938,6 +960,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
               "`me` only has a meaning below `divides when`, for a daughter who is to remember her mother: child.front = me",
               n.at,
             );
+      case "there":
+        return fail(
+          "`there` is only known in a sum over the squares around: it is the way to the one whose turn it is.",
+          n.at,
+          "sum(grass(there), there within 5)",
+        );
       case "met":
         if (inside === "place") fail("A place knows nothing about the cells on it.", n.at);
         if (inside === "top") fail("`met` isn't known before the world runs.", n.at);
@@ -1004,7 +1032,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     return e;
   }
   let atFirst: State = {}, // what every cell has at the beginning of a step
-    atFirstKnown: At | undefined; // and where laws speak of what single others are like
+    atFirstKnown: At | undefined, // where laws speak of what single others are like
+    firstAround: At | undefined; // and where they add something up over the squares around
   const numbers = new Set<Num>(); // what is known of single others
   /** Something that a single other cell has, inherits or remembers: what it says about itself. */
   function known(who: Num, n: Extract<Expr, { t: "dot" }>, env: Env, all = false): Num | XY {
@@ -1030,6 +1059,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
               params: null,
               other: false,
               shift: null,
+              there: undefined,
               smooth: false,
               losses: false,
               child: undefined,
@@ -1100,6 +1130,24 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (!env.state.water) return fail(`What lies at places isn't known here.`, at);
     return env.state.water(e, away && reach(away, at), env.smooth);
   }
+  /** If something else is worked out for a sum over the squares around, elsewhere in the laws: whether it depends on which square it is, because it is looked at from there. */
+  const seenThere = (inner: Env, env: Env): Env => {
+    const { shift } = inner;
+    return shift && (isBySquare(shift.x) || isBySquare(shift.y)) ? { ...inner, there: env.there } : inner;
+  };
+  /** Whether a function may get to know through these which square it is. */
+  const handsOn = (n: any, env: Env): boolean =>
+    !!n &&
+    typeof n === "object" &&
+    (Array.isArray(n)
+      ? n.some((x) => handsOn(x, env))
+      : (n.t === "name" && !!env.params?.has(n.name)) || Object.entries(n).some(([k, x]) => k !== "at" && handsOn(x, env)));
+  /** The squares that are no farther away than this. */
+  function within_(n: Expr): Squares {
+    const far = constant(n, "How far");
+    if (!(far >= 0 && far <= REACH)) fail(`Nobody looks farther than ${REACH} squares.`, n.at);
+    return squaresWithin(far);
+  }
   const offset = (args: Expr[], env: Env, at: At): XY => {
     if (args.length === 2) return new XY(single(ev(args[0], env), args[0].at), single(ev(args[1], env), args[1].at));
     if (args.length !== 1) fail("Where? For example grass(1, 0): one square to the right.", at);
@@ -1124,17 +1172,22 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }
     const p = env.params?.get(f);
     if (p) {
-      return ev(p.ast!, {
-        ...p.env!,
-        shift: together(offset(n.args, env, n.at), env.shift),
-        smooth: env.smooth,
-        other: env.other,
-      });
+      if (!p.ast) return fail(`\`${f}\` doesn't lie at places.`, n.at);
+      return ev(
+        p.ast,
+        seenThere(
+          { ...p.env!, shift: together(offset(n.args, env, n.at), env.shift), smooth: env.smooth, other: env.other },
+          env,
+        ),
+      );
     }
     if (e?.what === "broken") throw new Skip();
     if (local && !local.fn) {
       if (!local.ast) return fail(`\`${f}\` doesn't lie at places.`, n.at);
-      return ev(local.ast, { ...local.env!, shift: together(offset(n.args, env, n.at), env.shift), smooth: env.smooth });
+      return ev(
+        local.ast,
+        seenThere({ ...local.env!, shift: together(offset(n.args, env, n.at), env.shift), smooth: env.smooth }, env),
+      );
     }
     if (e) {
       used.add(f);
@@ -1148,31 +1201,41 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         );
       if (e.inside === "cell" && env.inside === "place") fail("A place knows nothing about the cells on it.", n.at);
       if (!e.params)
-        return ev(e.value, {
-          ...env,
-          vars: new Names(),
-          params: null,
-          path: "",
-          under: [...env.under, e],
-          shift: together(offset(n.args, env, n.at), env.shift),
-        }); // a formula that depends on places, looked at somewhere else
+        return ev(
+          e.value,
+          seenThere(
+            {
+              ...env,
+              there: undefined,
+              vars: new Names(),
+              params: null,
+              path: "",
+              under: [...env.under, e],
+              shift: together(offset(n.args, env, n.at), env.shift),
+            },
+            env,
+          ),
+        ); // a formula that depends on places, looked at somewhere else
       if (n.args.length !== e.params.length)
         fail(`${f} takes ${amount(e.params.length, "value")}: ${f}(${e.params.map((p) => p.name).join(", ")})`, n.at);
       if (env.under.filter((x) => x === e).length) fail(`\`${f}\` depends on itself.`, n.at);
       if (!ids.has(n)) ids.set(n, ++idCount);
       const { params } = e,
         back = e.env ?? { ...env, vars: new Names() };
-      return ev(e.value, {
+      const inner: Env = {
         ...back,
         state: env.state,
         shift: env.shift,
         smooth: env.smooth,
         other: env.other,
+        there: handsOn(n.args, env) ? env.there : undefined,
         params: new Map([...(e.env?.params ?? []), ...params.map((p, k) => [p.name, { ast: n.args[k], env }] as const)]),
         path: `${env.path}/${ids.get(n)}`,
         under: [...env.under, e],
-      });
+      };
+      return ev(e.value, seenThere(inner, env));
     }
+    if (f === "others") return others(reach(together(offset(n.args, env, n.at), env.shift)!, n.at), env, n.at);
     const w = functions[f];
     if (!w) return unknown(f, n.f.at, env, true);
     const looks = n.args.find((x) => x.t === "dot" && x.of.t === "name" && x.of.name === "other");
@@ -1183,6 +1246,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         `Of all others on its square a cell only knows sums: ${src(looks.at)} added up is sum(${src(looks.at)}), and their mean is sum(${src(looks.at)}) / max(others, 1). Nobody knows which one has most.`,
       );
     if (n.args.length < w.args[0] || n.args.length > w.args[1]) fail(`${f} is used like this: ${w.like}`, n.at, w.says);
+    if (n.args.at(-1)?.t === "within") return around(n, f, env);
     if (f === "smooth") {
       const v = ev(n.args[0], { ...env, smooth: true });
       if (v === ev(n.args[0], env))
@@ -1240,14 +1304,11 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       );
     if (w.counts) {
       others(env.shift, env, n.at); // (says so if they can't be counted here)
-      const far = constant(n.args[0], "How far"),
-        some = Array.from({ length: 2 * REACH + 1 }, (_, k) => k - REACH);
-      if (!(far >= 0 && far <= REACH)) fail(`Nobody looks farther than ${REACH} squares.`, n.args[0].at);
-      const squares = some.flatMap((y) => some.filter((x) => x * x + y * y <= far * far).map((x) => new XY(x, y))),
-        key = `${squares.length} ${env.shift?.x.id} ${env.shift?.y.id}`;
+      const { x, y } = within_(n.args[0]),
+        key = `${x.length} ${env.shift?.x.id} ${env.shift?.y.id}`;
       if (!crowds.has(key)) {
-        charge(squares.length, n.at);
-        const each = squares.map((off) => others(reach(together(off, env.shift)!, n.at), env, n.at));
+        charge(x.length, n.at);
+        const each = x.map((x, s) => others(reach(together(new XY(x, y[s]), env.shift)!, n.at), env, n.at));
         crowds.set(
           key,
           each.reduce((all, x) => add(all, x)),
@@ -1267,35 +1328,76 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         ? env.state.strange(s, words, off && reach(off, n.at))
         : fail("What lies at places isn't known here.", n.at);
     }
+    const adds = f === "sum" && (!env.other || env.other === "around"); // over all others, if it is about them
     const v = n.args.map((x): Num | XY => {
-      const v = ev(x, f === "sum" && !env.other ? { ...env, other: "sum" } : env);
+      const v = ev(x, adds ? { ...env, other: "sum" } : env);
       return v instanceof Num || w.pairs
         ? v instanceof XY
           ? v
           : number(v, x.at)
         : fail(`${f}() is for numbers, and this is ${kind(v)}.`, x.at, w.like);
     });
-    const [v0] = v;
-    if (f === "sum" && !env.other && (v0 instanceof XY ? [v0.x, v0.y] : [v0]).some((x) => depends(x) & 2)) {
-      const all = (x: Num): Num => {
-        if (x.shape > 1)
-          return listed(
-            Array.from({ length: x.shape }, (_, k) => all(depends(x) === 3 ? picked(x, k) : node("pick", [x], 1, "f", k))),
-          );
-        const p = apart(x, (why) => fail("This can't be added up over all others.", n.args[0].at, why));
-        return env.state.sum
-          ? env.state.sum(p, awayOf(x))
-          : fail(
-              "Sums over others are only known while a cell lives, below `each step`.",
-              n.at,
-              "To use it elsewhere, remember it.",
-            );
-      };
-      return v0 instanceof XY ? new XY(all(v0.x), all(v0.y)) : all(v0);
-    }
+    if (adds && isOfOthers(v[0])) return overOthers(v[0], n, env);
     for (let k = 1; k < v.length; k++) alike(v[k - 1], v[k], n.args[k - 1], n.args[k]);
     let k = 0;
     return w.f!(v, { fail: (t, hint = w.like) => fail(t, n.at, hint), kind, luck: (shape) => luck(n, env, k++, shape) });
+  }
+  /** Whether this is something for each of the others. */
+  const isOfOthers = (v: Num | XY): boolean => (v instanceof XY ? [v.x, v.y] : [v]).some((x) => depends(x) & 2);
+  /** The sum of it over all others on a square. */
+  function overOthers(v: Num | XY, n: Extract<Expr, { t: "call" }>, env: Env): Num | XY {
+    const all = (x: Num): Num => {
+      if (x.shape > 1)
+        return listed(
+          Array.from({ length: x.shape }, (_, k) => all(depends(x) === 3 ? picked(x, k) : node("pick", [x], 1, "f", k))),
+        );
+      const p = apart(x, (why) => fail("This can't be added up over all others.", n.args[0].at, why));
+      return env.state.sum
+        ? env.state.sum(p, awayOf(x))
+        : fail(
+            "Sums over others are only known while a cell lives, below `each step`.",
+            n.at,
+            "To use it elsewhere, remember it.",
+          );
+    };
+    return v instanceof XY ? new XY(all(v.x), all(v.y)) : all(v);
+  }
+  /** A sum over the squares around: sum(grass(there), there within 5). In it `there` is the way to the square whose turn it is. */
+  function around(n: Extract<Expr, { t: "call" }>, f: string, env: Env): Num | XY {
+    const [what, where_] = n.args,
+      like = "sum(grass(there), there within 5)";
+    if (f !== "sum") return fail("Only sum() goes through the squares around.", n.at, like);
+    if (n.args.length !== 2 || where_.t !== "within" || where_.a.t !== "name" || where_.a.name !== "there")
+      return fail("sum() goes through the squares around like this: ... , there within 5)", n.at, like);
+    if (env.there)
+      fail(
+        "This would go through the squares around each of the squares around.",
+        n.at,
+        "Let cells remember the inner sum, or put it down at places, and add that up in the next step. If it is the same for all squares, give it a name before.",
+      );
+    firstAround ??= n.at;
+    const squares = within_(where_.b),
+      there = wayThere(squares),
+      inner: Env = {
+        ...env,
+        there: squares.x.length,
+        other: "around",
+        params: new Map([...(env.params ?? []), ["there", { value: there }]]),
+      },
+      each = ev(what, inner),
+      v = isOfOthers(each) ? overOthers(each, n, inner) : each instanceof XY ? each : number(each, what.at),
+      all = (x: Num): Num => {
+        const known = x.constant ? squares.x.map(() => x.data) : bySquare(x);
+        if (known) return num(known.reduce((sum: number, v) => sum + Number(v), 0));
+        if (!isBySquare(x))
+          fail(
+            `\`${src(what.at)}\` is the same for each of these squares.`,
+            what.at,
+            "grass(there) is what lies on the square whose turn it is, others(there) how many cells there are on it, and length(there) says how far away it is.",
+          );
+        return overSquares(squares, real(x));
+      };
+    return v instanceof XY ? new XY(all(v.x), all(v.y)) : all(v);
   }
   /** Does this stand for many numbers, one for each of the others, because `other.x` stands in it outside of a sum? */
   const ofOthers = (n: any, env: Env): boolean =>
@@ -1447,7 +1549,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           ? state.gene!(e)
           : ev(
               { t: "name", name: n.name, at: n.nameAt },
-              { ...env, vars: new Names(), params: null, other: false, shift: null, state },
+              { ...env, vars: new Names(), params: null, other: false, shift: null, there: undefined, state },
             ),
       key = off ? offsets.push(off) - 1 : null,
       wrap = (x: Num) => node("theirs", [x], x.shape, x.kind, key);
@@ -2313,15 +2415,20 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }
     throw new Error(s.t);
   }
+  /** Is this a direction? `what`: why it has to be one. */
+  function direction(v: Num | XY, at: At, what: string, hint = ""): XY {
+    if (v instanceof XY && v.x.shape === 1) return v;
+    if (!(v instanceof XY) && v.constant && Number(v.data) === 0) return new XY(0, 0);
+    return fail(
+      `${what}, and this is ${kind(v)}.`,
+      at,
+      v instanceof XY ? "sum(row) adds up a row of directions, for example sum(likes * (1, 0))." : hint,
+    );
+  }
   /** Is this what fits into a gene or a memory? */
   function fitting(e: Inherited | Remembered, v: Num | XY, at: At): Num | XY {
     const type = e.what === "gene" ? (e.gene.kind === "bits" ? "word" : "number") : e.type;
-    if (type === "pair")
-      return v instanceof XY
-        ? v
-        : v.constant && Number(v.data) === 0
-          ? new XY(0, 0)
-          : fail(`\`${e.name}\` is a direction, and this is ${kind(v)}.`, at);
+    if (type === "pair") return direction(v, at, `\`${e.name}\` is a direction`);
     if (type === "truth") return truth(v, at);
     if (type === "cell")
       return asCell(v)
@@ -2364,24 +2471,26 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       v = s.params ? num(0) : ev(s.value, many ? { ...env, other: "sum" } : env);
     if (e?.what === "broken") throw new Skip();
     if (s.name === "speed") {
-      if (!(v instanceof XY) && !(v.constant && Number(v.data) === 0))
-        fail(
-          `Speed is a direction, and this is ${kind(v)}.`,
-          s.value.at,
-          "For example 0.5 * toward(grass), direction(way) or (0.1, 0).",
-        );
+      const speed = direction(
+        v,
+        s.value.at,
+        "Speed is a direction",
+        "For example 0.5 * toward(grass), direction(way) or (0.1, 0).",
+      );
       if (env.child) fail("Here nobody moves.", s.at, "A daughter goes on as her mother does.");
-      env.state.speed = v instanceof XY ? v : new XY(0, 0);
+      env.state.speed = speed;
       return;
     }
     if (s.name === "away" && "away" in env) {
-      if (!(v instanceof XY))
-        fail(
-          `Where the daughter begins is a direction, seen from her mother, and this is ${kind(v)}.`,
+      env.away = reach(
+        direction(
+          v,
           s.value.at,
+          "Where the daughter begins is a direction, seen from her mother",
           "away = 0.5 * direction(random())",
-        );
-      env.away = reach(v, s.value.at);
+        ),
+        s.value.at,
+      );
       return;
     }
     if (e) {
@@ -2861,6 +2970,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   const all = (s: Statement): Statement[] => [s, ...("block" in s ? s.block.flatMap(all) : [])],
     spots = {
       known: atFirstKnown,
+      around: firstAround,
       net: eachStep.flatMap(all).find((s) => s.t === "think")?.at,
       soup: [...names.values()].find((e) => e.what === "soup")?.at,
       room: of("world").find((s) => s.t === "setting" && s.name === "room")?.at ?? part("cell")[0].at,
