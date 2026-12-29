@@ -170,11 +170,12 @@ function later(waters: Water[], law: [{ water: Water }, Num][], side: number, fr
   } catch {
     return null; // it depends on words, for example
   }
-  const sum = (row: number[]) => row.reduce((a, b) => a + b, 0);
+  const sum = (row: number[]) => row.reduce((a, b) => a + b, 0),
+    on = (row: number[], w: Water) => (w.turns ? 2 / 3 : 1) * sum(row);
   return new Map(
     waters.map((w, i) => {
-      const all = some.map((s) => sum(s.now[i])),
-        half = some.map((s) => sum(s.half[i]));
+      const all = some.map((s) => on(s.now[i], w)),
+        half = some.map((s) => on(s.half[i], w));
       return [w, { mean: sum(all) / all.length, least: Math.min(...all), most: Math.max(...all), half: sum(half) / half.length }];
     }),
   );

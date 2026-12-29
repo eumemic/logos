@@ -7,8 +7,9 @@ import type { Field, List, State } from "./state.ts";
 
 /** One number: always the same, or by chance anything in between. */
 type Part = number | boolean | { from: number; to: number };
-/** What somebody can say about a list: one number for all; a row, with one for each of its places, or by their names, if they have some; or a function (then it is no JSON any more). */
-export type Amount = Part | Part[] | { [place: string]: Part } | ((one: One) => number | boolean | number[]);
+type Row = Part | Part[] | { [place: string]: Part };
+/** What somebody can say about a list: one number for all; a row, with one for each of its places, or by their names, if they have some; for a table one of these for each of its rows; or a function (then it is no JSON any more). */
+export type Amount = Row | Row[] | { [row: string]: Row } | ((one: One) => number | boolean | number[] | number[][]);
 /** What such a function gets: whose turn it is. */
 export interface One {
   /** A number from 0 to 1, each time another one. */
@@ -72,33 +73,49 @@ const isRange = (v: unknown): v is { from: number; to: number } =>
     isNumber(v.to),
   isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v),
   isPart = (v: unknown): v is Part => isNumber(v) || typeof v === "boolean" || isRange(v);
-/** What has been said about a list, with the names of places in a row replaced: Part, Part[] or a function; or why that isn't possible. `row`: how many numbers each cell or square has. */
+/** What has been said about a list, with the names of places in a row replaced: Part, Part[] or a function; or why that isn't possible. `row`: how many numbers each cell or square has, or each row of a table. */
 function understood(
   f: Field,
   said: unknown,
   row: number,
 ): { how: Part | Part[] | Extract<Amount, Function> } | { wrong: string } {
   if (typeof said === "function") return { how: said as Extract<Amount, Function> };
-  const names = f.names ?? [],
-    named = typeof said === "object" && said !== null && !Array.isArray(said) && names.length > 0 && !isRange(said);
-  if (named) {
-    const odd = Object.keys(said as object).find((k) => !names.includes(k)),
+  const gene = "gene" in f.lies ? f.lies.gene : null,
+    rows = gene && gene.n > gene.row ? gene.n / gene.row : 0,
+    whole = rows > 0 && row > gene!.row, // it is about a table with all its rows
+    keys = typeof said === "object" && said !== null && !Array.isArray(said) && !isRange(said) ? Object.keys(said) : null,
+    byRow = whole && !!f.rows && !!keys && !keys.some((k) => f.names?.includes(k)),
+    names = (byRow ? f.rows : f.names) ?? [];
+  if (keys && names.length && (byRow || !whole)) {
+    const odd = keys.find((k) => !names.includes(k)),
       near = odd && nearest(odd, names);
     if (odd)
       return {
-        wrong: `\`${f.name}\` has no place \`${odd}\`, only ${names.join(", ")}.${near ? ` Did you mean \`${near}\`?` : ""}`,
+        wrong: `\`${f.name}\` has no ${byRow ? "row" : "place"} \`${odd}\`, only ${names.join(", ")}.${near ? ` Did you mean \`${near}\`?` : ""}`,
       };
     said = names.map((k) => (said as Record<string, unknown>)[k] ?? 0);
   }
   if (isPart(said)) return { how: said };
+  if (whole && !(Array.isArray(said) && (said.length === row || said.some((x) => typeof x === "function")))) {
+    // Something for each row, or the same for all of them
+    const all = (Array.isArray(said) && said.length === rows ? said : Array(rows).fill(said)).map((x) =>
+        understood(f, x, gene!.row),
+      ),
+      how: Part[] = [];
+    for (const one of all) {
+      if ("wrong" in one) return one;
+      how.push(...(Array.isArray(one.how) ? one.how : Array<Part>(gene!.row).fill(one.how as Part)));
+    }
+    return { how };
+  }
   if (Array.isArray(said) && said.length !== row)
     return {
-      wrong: `\`${f.name}\` has ${row} number${row === 1 ? "" : "s"} for each ${f.name.startsWith("place.") ? "square" : "cell"}, and here are ${said.length}.`,
+      wrong: `\`${f.name}\` has ${row} number${row === 1 ? "" : "s"} for each ${rows ? "row" : f.name.startsWith("place.") ? "square" : "cell"}, and here are ${said.length}.`,
     };
   if (Array.isArray(said) && said.every(isPart)) return { how: said };
   const ways = [
     "a number",
-    ...(row > 1 ? [`a row of ${row}`] : []),
+    ...(whole ? [`${rows} rows of ${gene!.row}`] : row > 1 ? [`a row of ${row}`] : []),
     ...(names.length ? [`{ "${names[0]}": 1 }`] : []),
     `{ "from": 0, "to": 1 }`,
   ];
@@ -155,7 +172,9 @@ export function start(
   };
   for (const name of Object.keys(says))
     if (!form.some((f) => f.name === name)) wrong.push(`\`${name}\` isn't in the laws.${hint(name)}`);
-  const first = form.find((f) => "cell" in f.lies && f.lies.cell === "energy");
+  const first = form.find(
+    (f) => ("cell" in f.lies && f.lies.cell === "energy") || ("carried" in f.lies && f.lies.carried.amount),
+  );
   if (cells > 0 && first && says[first.name] === undefined)
     wrong.push(
       `How much \`${first.name.slice(5)}\` do the first cells have? For example "cell": { "${first.name.slice(5)}": 0.6 }`,
@@ -199,13 +218,14 @@ export function start(
     const one = (i: number) => (row === 1 ? data[i] : Array.from(data.subarray(i * row, (i + 1) * row)));
     for (let i = 0; i < many && typeof how === "function"; i++) {
       let asked = 0;
-      const v = how({
+      const told = how({
         random: () => luck(i, ++asked),
         x: (i % about.side) + 0.5 - about.side / 2,
         y: Math.floor(i / about.side) + 0.5 - about.side / 2,
         side: about.side,
         cell: isPlace(f) ? {} : known(i),
       });
+      const v = Array.isArray(told) ? told.flat() : told;
       if (Array.isArray(v) && v.length !== row) throw new Misfits([(understood(f, v, row) as { wrong: string }).wrong]);
       for (let k = 0; k < row; k++) {
         const x = Number(Array.isArray(v) ? v[k] : v);

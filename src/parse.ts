@@ -50,8 +50,9 @@ export interface Prop {
 export interface Declared {
   name: string;
   at: At;
-  /** What stands in square brackets. */
+  /** What stands in square brackets. A table has two of them: how many rows it has, and then what a row is. */
   size: Expr[] | null;
+  rows?: Expr[];
 }
 export type Statement = { at: At } & (
   | { t: "knob"; name: string; nameAt: At; value: Expr; low: Expr; high: Expr }
@@ -125,36 +126,45 @@ const FOREIGN: Record<string, string> = {
   "?": "Write if a then b else c.",
   "=>": "A function is written as f(x) = ...",
 };
+const MOD = "What is left when a is divided by b is mod(a, b).";
 const TOKEN =
-  /(\s+)|(#.*)|(0x[0-9a-fA-F_]+|0b[01_]+)|(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?%?|\.\d+(?:[eE][+-]?\d+)?%?)|([A-Za-z_]\w*)|(->|\.\.|<<|>>|<=|>=|==|!=|\*\*|&&|\|\||\+=|-=|\*=|\/=|=>|[-+*\/^&|~()[\],.:=<>;{}?!])|(.)/y;
+  /(\s+)|(0x[0-9a-fA-F_]+|0b[01_]+)|(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?%?|\.\d+(?:[eE][+-]?\d+)?%?)|([A-Za-z_]\w*)|(->|\.\.|<<|>>|<=|>=|==|!=|\*\*|&&|\|\||\+=|-=|\*=|\/=|=>|[-+*\/^&|~()[\],.:=<>;{}?!])|(.)/y;
 
+/** A line without its remark, and the remark: it goes from the first # to the end of the line, whatever signs are in it. */
+export function split(line: string): [code: string, remark: string] {
+  const at = line.indexOf("#");
+  return at < 0 ? [line, ""] : [line.slice(0, at), line.slice(at)];
+}
 /** Cuts one line into tokens. */
-function tokens(text: string, line: number): Token[] {
-  const out: Token[] = [];
+export function tokens(text: string, line: number): Token[] {
+  const out: Token[] = [],
+    [code] = split(text);
   TOKEN.lastIndex = 0;
-  while (TOKEN.lastIndex < text.length) {
+  while (TOKEN.lastIndex < code.length) {
     const from = TOKEN.lastIndex,
-      m = TOKEN.exec(text)!,
+      m = TOKEN.exec(code)!,
       at = { line, from, to: TOKEN.lastIndex };
-    if (m[1] || m[2]) continue;
-    if (m[7])
+    if (m[1]) continue;
+    if (m[6])
       throw new Mistake(
-        `This sign has no meaning here: ${m[7]}`,
+        `This sign has no meaning here: ${m[6]}`,
         at,
-        m[7] === '"' || m[7] === "'"
+        m[6] === '"' || m[6] === "'"
           ? "There are no texts in this language; remarks begin with #."
-          : m[7] === "@"
+          : m[6] === "@"
             ? "Remarks begin with #."
-            : "",
+            : m[6] === "%"
+              ? `${MOD} As a sign for shares it stands right behind a number: 5%.`
+              : "",
       );
-    if (m[6] in FOREIGN || m[6] === "!") throw new Mistake(`This language has no ${m[6]}`, at, FOREIGN[m[6]] ?? "Write `not`.");
+    if (m[5] in FOREIGN || m[5] === "!") throw new Mistake(`This language has no ${m[5]}`, at, FOREIGN[m[5]] ?? "Write `not`.");
     const text_ = m[0];
-    if (m[3]) out.push({ kind: "number", text: text_, value: Number(text_.replaceAll("_", "")), bits: true, at });
-    else if (m[4]) {
+    if (m[2]) out.push({ kind: "number", text: text_, value: Number(text_.replaceAll("_", "")), bits: true, at });
+    else if (m[3]) {
       const share = text_.endsWith("%"),
         v = Number(text_.replaceAll("_", "").replace("%", ""));
       out.push({ kind: "number", text: text_, value: share ? v / 100 : v, at });
-    } else out.push({ kind: m[5] ? "name" : "sign", text: text_, at });
+    } else out.push({ kind: m[4] ? "name" : "sign", text: text_, at });
   }
   return out;
 }
@@ -407,6 +417,7 @@ function power(r: Reader): Expr {
 function after(r: Reader): Expr {
   let a = primary(r);
   for (;;) {
+    if (r.is("mod")) r.fail("`mod` stands in front of its two numbers.", MOD); // (no amount can have that name)
     if (r.is("(") && a.t === "index" && r.now.at.from === r.t[r.k - 1].at.to) {
       const [args, end] = list(r, "(", ")"),
         at = span(a.at, end);
@@ -555,9 +566,11 @@ function declaration(r: Reader, verb: "has" | "inherits" | "remembers", properti
   do {
     const n = r.name("the name of what it " + verb),
       d: Declared = { name: n.text, at: n.at, size: null };
-    if (r.is("[")) {
+    while (r.is("[")) {
       const [items, end] = list(r, "[", "]");
       if (!items.length) r.fail("How many? For example food[4], or taste[food]: one for each food.", "", span(n.at, end));
+      if (d.rows) r.fail("Nothing has more than rows and columns: jobs[4][3].", "", span(n.at, end));
+      if (d.size) d.rows = d.size;
       d.size = items;
       d.at = span(n.at, end);
     }
@@ -569,6 +582,13 @@ function declaration(r: Reader, verb: "has" | "inherits" | "remembers", properti
     if (w.kind !== "name" || !(w.text in properties)) {
       const near = nearest(w.text, Object.keys(properties));
       if (w.text in BEGINNING) r.fail(`Laws don't say \`${w.text}\`.`, BEGINNING[w.text]);
+      if (verb === "has" && w.text in MANY)
+        r.fail(
+          `\`${names[0].name}\` is an amount, not ${MANY[w.text]}.`,
+          properties === AMOUNT
+            ? `At places very many amounts can lie, each with ${MANY[w.text]} of its own: has ${names[0].name}[${w.text === "word" ? "word]" : "angle] worth 0"}`
+            : `If a cell is to have ${MANY[w.text]}, it inherits or remembers it: remembers ${names[0].name} ${w.text}`,
+        );
       r.fail(
         `I don't understand \`${w.text}\` here.${near ? ` Did you mean \`${near}\`?` : ""}`,
         !near && properties === MEMORY && w.text in GENE
@@ -627,6 +647,9 @@ const BEGINNING: Record<string, string> = {
     "How much of something there is at the beginning, and what the first cells are like, stands in the state from which a world goes on, not in its laws.",
   from: "Between which numbers a gene lies in the first cells stands in the state from which a world goes on, not in its laws. Which bounds it can never leave is said with `within 0 to 8`.",
 };
+
+/** What no amount is. */
+const MANY: Record<string, string> = { word: "a word", angle: "an angle", direction: "a direction" };
 
 const HELP = {
   top: "Laws consist of remarks (#), knobs (knob bright = 0.01 from 0.001 to 0.1), formulas (x = ...), and the parts `world`, `place`, `cell` and `show`.",

@@ -260,6 +260,30 @@ function again(n: Num, args: Num[]): Num {
   if (folds) return calc(n.op, ...args);
   return node(n.op, args, same ? n.shape : ["sum", "most", "which"].includes(n.op) ? 1 : null, n.kind, n.data);
 }
+/** What is worked out for each place of a row alike. */
+const ALIKE = [
+  ...["+", "-", "*", "/", "min", "max", "abs", "exp", "exp2", "sqrt", "log", "cos", "sin", "atan2", "tanh", "sigmoid", "floor"],
+  ...["<", "<=", ">", ">=", "==", "!=", "&", "|", "!", "^", "<<", ">>", "ones", "lowest", "highest", "bit"],
+  ...["where", "real", "whole", "theirs"],
+];
+/** One number of a row, worked out by itself as far as that goes. */
+export function picked(row: Num, k: number, done = new Map<Num, Num>()): Num {
+  if (row.shape === 1) return row;
+  const old = done.get(row);
+  if (old) return old;
+  const all = () => row.args.map((a) => picked(a, k, done)),
+    of = (): Num => {
+      if (row.op === "table") return num(row.data[k]);
+      if (row.op === "index") return num(k);
+      if (ALIKE.includes(row.op)) return again(row, all());
+      if (row.op !== "choose") return node("pick", [row], 1, row.kind, k);
+      const [from, at] = [row.args[0], picked(row.args[1], k, done)];
+      return at.constant ? picked(from, Number(at.data)) : node("choose", [from, at], 1, row.kind);
+    },
+    out = of();
+  done.set(row, out);
+  return out;
+}
 const ONE = num(1),
   ZERO = num(0);
 /** Splits a sum into a part of mine and a part of theirs, or says null. */
@@ -281,7 +305,12 @@ const linear: (n: Num) => Pair | null = remembering((n) => {
   if (n.op === "real" || n.op === "whole") return linear(n.args[0]);
   return null;
 });
-class Tangled extends Error {}
+/** Why something can't be taken apart. */
+class Tangled extends Error {
+  constructor(why = TANGLED) {
+    super(why);
+  }
+}
 const MOST = 4096; // products: an amount that needs more of them is refused
 const few = (p: Pair[]): Pair[] => {
     if (p.length > MOST) throw new Tangled();
@@ -389,11 +418,12 @@ function truthOf(n: Num): Pair[] {
     if (t) return t.map((v): Pair => [yes(calc(n.op, mine, v)), yes(calc("==", theirs, v))]);
     const m = all(mine);
     if (m) return m.map((v): Pair => [yes(calc("==", mine, v)), yes(calc(n.op, v, theirs))]);
+    if (isWhole(mine) && isWhole(theirs)) throw new Tangled(MARKS);
   }
   throw new Tangled();
 }
-/** Takes an amount apart that depends on me and on the others: [[mine, theirs], ...], as few as possible. Says null if that can't be done. */
-export function apart(n: Num): Pair[] | null {
+/** Takes an amount apart that depends on me and on the others: [[mine, theirs], ...], as few as possible. `fail` hears why, if that can't be done. */
+export function apart(n: Num, fail: (why: string) => never): Pair[] {
   try {
     let p = parts(n);
     for (const k of [1, 0] as const) {
@@ -408,9 +438,13 @@ export function apart(n: Num): Pair[] | null {
     }
     return p.filter(([a, b]) => !((a.constant && Number(a.data) === 0) || (b.constant && Number(b.data) === 0)));
   } catch (e) {
-    if (e instanceof Tangled) return null;
+    if (e instanceof Tangled) return fail(e.message);
     throw e;
   }
 }
-export const TANGLED =
+const TANGLED =
   "Cells never see each other one by one. So an amount that depends on others can only be made of what can be added up over all of them: sums and products of mine and theirs, angles (fit(teeth, other.skin), cos of a difference), and comparisons of whole numbers of which there are few (other.class < class, with class = floor(clamp(..., 0, 7))).";
+/** How those who belong together find each other. */
+export const WORDS =
+  "Those with the same mark find each other by a word: with `has purse[word]` in `place`, energy -> purse[mark] puts something down that only purse[mark] -> energy finds again.";
+const MARKS = `Whole numbers can only be compared with those of others if there are 17 of them at most, for example floor(clamp(mark, 0, 15)). ${WORDS}`;

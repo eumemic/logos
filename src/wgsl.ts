@@ -295,7 +295,7 @@ class Layout implements Places {
       at = this.nets.get(net)!.end;
     }
     for (const gene of sorted(rows)) {
-      if (gene.n > 128) throw new Error(`${gene.name} has ${gene.n} numbers: a row of genes has 128 at most.`);
+      if (gene.row > 128) throw new Error(`${gene.name} has ${gene.row} numbers: a row of genes has 128 at most.`);
       places.set(gene, at);
       at += gene.n;
     }
@@ -1337,7 +1337,7 @@ class Copying {
   constructor(world: WorldRule, layout: Layout, pass: Alone, shared: Shared, genes: [Gene | Net, number][]) {
     const among = (this.among = amongOf(layout)),
       thinking = new Map(world.lives.rule.nets.map((n) => [n.data[0] as Net, n]));
-    this.swap = world.swap > 0 && genes.some(([gene]) => gene instanceof Net || gene.of) ? world.swap : 0;
+    this.swap = world.swap > 0 && genes.some(([gene]) => gene instanceof Net || gene.of || gene.rowsOf) ? world.swap : 0;
     this.nets = thinking;
     if (this.swap) {
       shared.declare(texts.otherPlace);
@@ -1368,7 +1368,15 @@ class Copying {
     if (!this.swap) return "e";
     const moved = (what: string) => texts.traded(lit(this.swap), `${what}(e, a_, b_)`);
     if (gene instanceof Net) return moved(`moved_${gene.name}`);
-    if (gene.of && gene.n === this.among) return moved("other_place");
+    if (gene.n === gene.row && gene.of && gene.n === this.among) return moved("other_place");
+    // In a table its columns trade places, or its rows
+    const [rows, columns] = [gene.rowsOf && gene.n / gene.row === this.among, gene.of && gene.row === this.among],
+      other = (is: boolean, x: string) => (is ? `other_place(${x}, a_, b_)` : `(${x})`);
+    if (rows || columns)
+      return texts.traded(
+        lit(this.swap),
+        `${other(rows, `e / ${gene.row}u`)} * ${gene.row}u + ${other(columns, `e % ${gene.row}u`)}`,
+      );
     const net = [...this.nets.keys()].find((net) => net.held === gene);
     return net ? moved(`moved_sense_${net.name}`) : "e";
   }
@@ -1459,7 +1467,7 @@ function mistake(gene: Gene, by: string, roll: (j: number) => string): string {
 /** How often a gene changes when it is copied: like the others, or as it says itself. Whole numbers do so more often: they only go one step at a time. */
 const howOften = ({ kind, rate }: Gene) => (rate !== null ? lit(rate) : kind === "count" ? "p.rate * 4.0" : "p.rate");
 /** How many substances can trade places. */
-const amongOf = (layout: Layout) => Math.max(...[...layout.waters.keys()].map((water) => water.n));
+const amongOf = (layout: Layout) => Math.max(...[...layout.waters.keys()].map((water) => (water.turns ? 1 : water.n)));
 
 // ---------- order.wgsl and view.wgsl, and what all files begin with
 

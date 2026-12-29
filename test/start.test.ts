@@ -93,6 +93,43 @@ test("rows whose places have names, and rows with something in between", () => {
   assert.deepEqual(Array.from(lists["cell.likes"].data.slice(3, 6)), [0, 1, 0]);
   assert.ok(of("cell.taste", 4, 1).every((v) => v >= 1 && v <= 2) && of("cell.taste", 4, 3).every((v) => v === 3));
 });
+/** Everybody inherits a table: two kinds, with a number for each of three things. */
+const table = compile(world({ cell: "  inherits jobs[young, old][red, green, blue]\n  inherits plain[3][2]" }), { side: 32 }),
+  tables = (cell: Record<string, unknown>) => start(table, { cells: 50, cell: { energy: 1, ...cell } as Recipe["cell"] }).lists;
+test("tables: something for each of their rows, or the same for all", () => {
+  const first = (name: string, cell: Record<string, unknown>) => {
+    const { shape, data } = tables(cell)[name];
+    assert.deepEqual(shape, name === "cell.jobs" ? [50, 2, 3] : [50, 3, 2]);
+    return Array.from(data.slice(-6));
+  };
+  assert.deepEqual(first("cell.plain", { plain: 0.5 }), [0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
+  assert.deepEqual(first("cell.plain", { plain: [[1, 2], [3, 4], 5] }), [1, 2, 3, 4, 5, 5]);
+  assert.deepEqual(first("cell.plain", { plain: [1, 2, 3, 4, 5, 6] }), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(first("cell.jobs", { jobs: { red: 1, blue: 2 } }), [1, 0, 2, 1, 0, 2]);
+  assert.deepEqual(first("cell.jobs", { jobs: [{ red: 1 }, [4, 5, 6]] }), [1, 0, 0, 4, 5, 6]);
+  assert.deepEqual(first("cell.jobs", { jobs: { old: { blue: 1 } } }), [0, 0, 0, 0, 0, 1]);
+  assert.deepEqual(
+    first("cell.jobs", {
+      jobs: () => [
+        [1, 2, 3],
+        [4, 5, 6],
+      ],
+    }),
+    [1, 2, 3, 4, 5, 6],
+  );
+  const by = Array.from(tables({ jobs: [{ from: 1, to: 2 }, 0] })["cell.jobs"].data);
+  assert.ok(by.every((v, k) => (k % 6 < 3 ? v >= 1 && v <= 2 : v === 0)) && new Set(by).size > 100);
+  for (const [cell, words] of [
+    [{ jobs: { purple: 1 } }, /`cell.jobs` has no row `purple`, only young, old/],
+    [{ jobs: { old: { purple: 1 } } }, /`cell.jobs` has no place `purple`, only red, green, blue/],
+    [{ plain: [1, 2, 3, 4] }, /`cell.plain` has 2 numbers for each row, and here are 4/],
+    [{ plain: ["x", 1, 2] }, /`cell.plain` can be .*and here is "x"/],
+  ] as [Record<string, unknown>, RegExp][])
+    assert.throws(
+      () => tables(cell),
+      (e) => e instanceof Misfits && (assert.match(e.message, words), true),
+    );
+});
 for (const [what, recipe, words] of [
   ["a name that isn't in the laws", { cell: { enrgy: 1 } }, /`cell.enrgy` isn't in the laws. Did you mean `cell.energy`/],
   [
@@ -120,6 +157,8 @@ for (const [what, recipe, words] of [
   });
 test("refused: nothing about what cells live on", () => {
   assert.throws(() => start(compiled, { cells: 10 }), /How much `energy` do the first cells have/);
+  const stores = compile(lawsOf("stores"), { side: 32 }); // here that is a row
+  assert.throws(() => start(stores, { cells: 10 }), /How much `store` do the first cells have/);
 });
 for (const name of WORLDS)
   test(`${name}: its recipe fits to its laws`, async () => {

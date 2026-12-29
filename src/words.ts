@@ -47,10 +47,15 @@ export interface Word {
   f?: (v: any[], c: Call) => Num | XY;
   /** It also takes directions. */
   pairs?: boolean;
-  /** It is about things that lie at places, about soups, or about what others have taken. */
+  /** It is about things that lie at places, about soups, about what others have taken, or about how many there are around. */
   lies?: boolean;
   soup?: boolean;
   loses?: boolean;
+  counts?: boolean;
+  /** It is about what lies at places with an angle. */
+  turns?: boolean;
+  /** It came later than others, so something in the laws may have the same name, and goes first. */
+  later?: boolean;
 }
 
 export const TURN = 2 * Math.PI;
@@ -92,8 +97,8 @@ export const ELSEWHERE: Record<string, string> = {
   step: "if x > 0 then 1 else 0",
   heaviside: "if x > 0 then 1 else 0",
   distance: "length(v - w)",
-  neighbors: "`others` says how many other cells are on the square.",
-  neighbours: "`others` says how many other cells are on the square.",
+  neighbors: "`others` says how many other cells are on the square, and near(2) how many there are within 2 squares.",
+  neighbours: "`others` says how many other cells are on the square, and near(2) how many there are within 2 squares.",
 };
 /** e to the power of x, but never so large that the graphics card loses it. */
 const exp = (x: Num) => calc("exp", bounds(x)[1] <= 60 ? x : min(x, 60)),
@@ -356,11 +361,25 @@ export const functions: Record<string, Word> = {
     like: "without(word, bits)",
     says: "a word without these bits",
   },
+  heading: {
+    args: [1, 1],
+    turns: true,
+    later: true,
+    like: "heading(wind)",
+    says: "for what lies at places with an angle, wind[angle]: where all of it together points, the longer the more there is of it and the more it agrees",
+  },
   lost: {
     args: [1, 1],
     loses: true,
     like: "lost(energy)",
     says: "how much of it others have taken from the cell in this step",
+  },
+  near: {
+    args: [1, 1],
+    counts: true,
+    later: true,
+    like: "near(2)",
+    says: "how many other cells there are on one's own square and on those around it that are no farther away than 2 (8 at most)",
   },
   besides: {
     args: [2, 2],
@@ -373,7 +392,7 @@ export const functions: Record<string, Word> = {
 export const values: Record<string, string> = {
   speed: "how a cell moves: a direction, squares a step (at most 8); it is kept until something else is said",
   age: "how many steps a cell has lived",
-  others: "how many other cells are on the same square",
+  others: "how many other cells are on the same square; near(2): within 2 squares",
   time: "how many steps the world has made",
   side: "how many squares the world has along each side",
   x: "in `place`: how far right of the middle of the world, in squares",

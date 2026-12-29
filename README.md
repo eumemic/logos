@@ -47,6 +47,7 @@ npx logos check worlds/3290.logos
 npx logos try   worlds/3290.logos worlds/3290.start.json --side 256
 npx logos start worlds/3290.logos worlds/3290.start.json first.safetensors
 npx logos run   worlds/3290.logos first.safetensors 1000 later.safetensors --picture later.png
+npx logos change worlds/3290.logos --set turns=20% --out mine.logos
 ```
 
 In a page or in another program:
@@ -63,7 +64,7 @@ world.step(16);
 world.draw({ target: context.getCurrentTexture().createView(), width, height, x: 0.5, y: 0.5, zoom: 1 });
 ```
 
-`logos/node` has the same for Node: `openHere` finds the graphics card, `tryOut` lets a world live and says what becomes of it, `openSlowly` needs no graphics card at all. With `compile(laws, { memory: 500e6 })` a world takes so many bytes at most, for phones; it stays the same world.
+`logos/node` has the same for Node: `openHere` finds the graphics card, `tryOut` lets a world live and says what becomes of it, `openSlowly` needs no graphics card at all. With `compile(laws, { memory: 500e6 })` a world takes so many bytes at most, for phones; it stays the same world. `change(laws, { set: { turns: "20%" }, lines: [["OLD", "NEW"]] })` gives the same laws with something changed, and `differences(old, now)` says what is different between two texts.
 
 ## The guide
 

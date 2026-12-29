@@ -1,17 +1,18 @@
 // Arrows. All arrows of a step happen together at its end: their amounts are worked out from what there was at its beginning. Nobody gets more than there is. If several cells want something from the
 // same square, it is as if they came one after the other: each takes its part of what is left, and in the end all get the same for the same wish. What a cell has itself, and what it gets in this step, is paid out in the order in which the arrows are written.
-import { add, calc, div, each, max, min, mul, node, num, shifted, sub, sum, where, whole, XY } from "./graph.ts";
+import { add, calc, div, each, listed, max, min, mul, node, num, shifted, sub, sum, where, whole, XY } from "./graph.ts";
 import type { Num, Rule, Soup, Water } from "./graph.ts";
 import { fixed } from "./facts.ts";
 import type { At } from "./parse.ts";
-import { apart, bounds, highest, rebuilt, TANGLED, TRIED } from "./pairs.ts";
+import { apart, bounds, highest, picked, rebuilt, TRIED, WORDS } from "./pairs.ts";
 import type { Pair } from "./pairs.ts";
 
 /** An amount that has been declared: lies at places (water), is a soup, or belongs to a cell. */
 export interface Amount {
   name: string;
-  /** How many numbers it is, for a row. */
+  /** How many numbers it is, for a row, and what its places are called, if they have names. */
   n: number;
+  names?: string[];
   /** How much one of it is worth. In a soup that depends on the word. */
   worth: Num | ((word: Num) => Num);
   kept?: boolean;
@@ -32,6 +33,8 @@ export interface Side {
   off?: XY | null;
   /** Which word of a soup. */
   word?: Num | null;
+  /** If it has an angle: how much of it goes to each of the three numbers (Water, `turns`). */
+  turn?: Num | null;
 }
 export interface Arrow {
   at: At;
@@ -46,14 +49,14 @@ export interface Arrow {
   inside: "cell" | "place" | "top";
   // What settle finds out about it
   amount?: Num | null;
-  pairs?: Pair[];
   got?: Map<Side, Num>;
   outside?: number;
 }
 type Fail = (text: string, at?: At, hint?: string) => never;
 type Amounts = Map<Amount, Num>;
 
-const ZERO = num(0),
+const MOST = 48, // so many products of something of mine and something of theirs an amount can be made of
+  ZERO = num(0),
   ONE = num(1),
   HERE = [ZERO, ZERO],
   positive = (w: Num): Num => (bounds(w)[0] >= 0 ? w : max(w, 0)),
@@ -137,10 +140,10 @@ function part(wish: Num, have: Num): Num {
   };
   return of(wish) ?? div(wish, max(have, 1e-9));
 }
-/** Lets all arrows happen. rule: where takes, gifts, totals ... are written down, start: what there is. Gives back what there is afterwards, what a daughter gets, and how much really flowed for each label. */
+/** Lets all arrows happen. rule: where takes, gifts, totals ... are written down, start: what there is, charge: hears how much work it is. Gives back what there is afterwards, what a daughter gets, and how much really flowed for each label. */
 export function settle(
   arrows: Arrow[],
-  { rule, start, fail }: { rule: Rule; start: Amounts; fail: Fail },
+  { rule, start, fail, charge }: { rule: Rule; start: Amounts; fail: Fail; charge: (many: number, at: At) => void },
 ): { after: Amounts; child: Amounts; flows: Map<string, Num> } {
   const after: Amounts = new Map(start),
     child: Amounts = new Map(),
@@ -150,60 +153,83 @@ export function settle(
     arrivals: [Side, Num, Arrow][] = []; // in the law of places: what goes to other squares, and so comes from others
   for (const a of arrows) a.amount = a.much === null ? null : a.guard ? where(a.guard, a.much, 0) : a.much;
 
-  // --- 1. what cells on a square take from each other
-  const total = (v: Num, off?: XY | null) => {
-      rule.totals.push([v, off ?? null]);
-      const k = rule.totals.length - 1;
-      return (at?: XY | null) => node("total", place(at), 1, "f", k);
+  // --- 1. what cells on a square take from each other, each place of a row by itself
+  /** What the cells of a square put down together. Whoever needs the same sum once more gets that one. */
+  const sums = new Map(rule.totals.map(([v, off], k) => [`${v.id} ${off?.x.id} ${off?.y.id}`, k])),
+    total = (v: Num, off?: XY | null) => {
+      const key = `${v.id} ${off?.x.id} ${off?.y.id}`;
+      if (!sums.has(key)) sums.set(key, rule.totals.push([v, off ?? null]) - 1);
+      return (at?: XY | null) => node("total", place(at), 1, "f", sums.get(key));
     },
     hunts = arrows.filter((a) => a.from.some((f) => f.kind === "other")),
-    prey = new Map<Amount, [Arrow, Num][]>();
+    prey = new Map<Amount, { a: Arrow; pairs: Pair[]; lost: Num }[][]>(),
+    caught = new Map<Arrow, Num[]>();
   for (const a of hunts) {
     if (a.from.length > 1) fail("Only one thing can be taken from others in one arrow.", a.at, "Write an arrow for each.");
     const f = a.from[0],
       { amount } = a,
-      from = f.entry!;
+      from = f.entry!,
+      k = f.pick?.k;
     if (!amount)
       return fail(
         `How much is taken from the others?`,
         a.at,
         `For example: other.${from.name} -> ${from.name} at 10% * bites * other.${from.name}`,
       );
-    if (amount.shape > 1) fail("What is taken from others has to be a single number.", a.muchAt ?? a.at);
-    const p = apart(mul(amount, f.share!));
-    if (!p) return fail("This amount can't be worked out.", a.muchAt ?? a.at, TANGLED);
-    if (p.length > 24) fail("This amount depends on too many properties of the others at once.", a.muchAt ?? a.at, TANGLED);
+    if (amount.shape > 1 && (from.n === 1 || k))
+      fail(
+        "What is taken from others has to be a single number.",
+        a.muchAt ?? a.at,
+        `This is a row of ${amount.shape}, and only one thing is taken. sum(row) adds a row up.`,
+      );
     if (bounds(amount)[0] < 0)
       fail(
         "This amount can be below 0, and then it would flow the other way.",
         a.muchAt ?? a.at,
         "Make sure that no factor can: fit(teeth, other.skin) lies between 0 and 1, sigmoid(taste) too, max(taste, 0) is never below 0. (A maximum of something that depends on both sides can't be added up.)",
       );
-    const all = p.map(([x]) => {
-      const t = total(x, f.off);
-      return sub(t(null), myPart(x, f.off));
+    const wish = mul(k && !k.constant ? where(calc("==", each(from.n), k), amount, 0) : amount, f.share!);
+    if (!prey.has(from))
+      prey.set(
+        from,
+        Array.from({ length: from.n }, () => []),
+      );
+    prey.get(from)!.forEach((hunts, e) => {
+      if (k?.constant && Number(k.data) !== e) return;
+      const pairs = apart(picked(wish, e), (why) => fail("This amount can't be worked out.", a.muchAt ?? a.at, why));
+      if (pairs.length > MOST)
+        fail(
+          "This amount depends on too many properties of the others at once.",
+          a.muchAt ?? a.at,
+          `It takes ${pairs.length} sums over the others, and ${MOST} are the most: one for each value of a mark, and if two are compared at once, one for each pair of values. ${WORDS} (Two marks make one word: 16 * clan + tribe.)`,
+        );
+      if (from.n > 1) charge(8 * pairs.length, a.at);
+      // what all others want: everybody else's sum, without my own part
+      const all = pairs.map(([x]) => sub(total(x, f.off)(null), myPart(x, f.off)));
+      hunts.push({ a, pairs, lost: pairs.reduce<Num>((s, [, y], r) => add(s, mul(y, all[r])), ZERO) });
     });
-    a.pairs = p; // what all others want: everybody else's sum, without my own part
-    const lost = p.reduce<Num>((s, [, y], r) => add(s, mul(y, all[r])), ZERO);
-    if (!prey.has(from)) prey.set(from, []);
-    prey.get(from)!.push([a, lost]);
   }
-  for (const [entry, list] of prey) {
+  for (const [entry, places] of prey) {
     const have = start.get(entry)!,
-      lost = positive(list.reduce<Num>((s, [, l]) => add(s, l), ZERO)),
-      part = min(1, div(have, max(lost, 1e-9))); // nobody loses more than it has
-    after.set(entry, max(sub(have, mul(lost, part)), 0));
-    flows.set(`lost ${entry.name}`, mul(lost, part));
-    for (const [a] of list) {
-      const { off } = a.from[0];
-      const got = a.pairs!.reduce<Num>((s, [x, y]) => {
-        const v = mul(y, part),
-          t = total(v, null);
-        return add(s, mul(grain(x), sub(t(off), myPart(v, off))));
-      }, ZERO);
-      events.set(a, div(positive(got), a.from[0].share!));
-    }
+      gone = places.map((hunts, e) => {
+        const lost = positive(hunts.reduce<Num>((s, h) => add(s, h.lost), ZERO)),
+          part = min(1, div(picked(have, e), max(lost, 1e-9))); // nobody loses more than it has
+        for (const { a, pairs } of hunts) {
+          const { off } = a.from[0],
+            got = pairs.reduce<Num>((s, [x, y]) => {
+              const v = mul(y, part);
+              return add(s, mul(grain(x), sub(total(v, null)(off), myPart(v, off))));
+            }, ZERO);
+          if (!caught.has(a)) caught.set(a, []);
+          caught.get(a)!.push(div(positive(got), a.from[0].share!));
+        }
+        return mul(lost, part);
+      }),
+      lost = entry.n > 1 ? listed(gone) : gone[0];
+    after.set(entry, max(sub(have, lost), 0));
+    flows.set(`lost ${entry.name}`, lost);
   }
+  for (const [a, got] of caught) events.set(a, got.length === 1 ? got[0] : a.from[0].pick ? sum(listed(got)) : listed(got));
 
   // --- 2. what cells want from places: one wish for each thing, of all arrows together
   for (const a of arrows) {
@@ -324,6 +350,7 @@ export function settle(
     );
   }
   function give(t: Side, v: Num, a: Arrow): void {
+    if (t.turn) v = mul(one(v), t.turn);
     if (t.kind === "child") return change(child, t, v, 1);
     if (constant(v) === 0) return;
     if (t.kind === "own" && t.off) return void arrivals.push([t, v, a]);

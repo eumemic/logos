@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { change } from "./change.ts";
 import { compile, Mistakes } from "./compile.ts";
 import { card, openHere, startHere } from "./here.ts";
 import { png } from "./png.ts";
@@ -24,13 +25,20 @@ logos try LAWS RECIPE|STATE [--steps 20000 | --at 100,500,2000] [--side 256] [--
     lets a world live and says what becomes of it, with pictures; for those who write laws. In another size than that of the recipe there are as many cells on a square as there
 logos state STATE
     what is in a state?
+logos change LAWS [--set KNOB=VALUE] [--line "OLD => NEW"] [--out FILE]
+    the same laws with something changed, as a whole new text. OLD is a whole line (spaces and remarks don't count) or several, and so is NEW; without NEW it is taken out
 
 Laws are texts (.logos), states are files in the format safetensors. guide/ says how to write them.`;
 
 class Wrong extends Error {}
 const { values: said, positionals } = (() => {
   try {
+    const all = process.argv.slice(2),
+      args = all.flatMap((a, k) =>
+        all[k - 1] === "--line" ? [] : a === "--line" && k + 1 < all.length ? `--line=${all[k + 1]}` : a,
+      ); // a line can begin with an arrow, which looks like another option
     return parseArgs({
+      args,
       allowPositionals: true,
       options: {
         side: { type: "string" },
@@ -38,6 +46,7 @@ const { values: said, positionals } = (() => {
         steps: { type: "string" },
         at: { type: "string" },
         set: { type: "string", multiple: true },
+        line: { type: "string", multiple: true },
         programs: { type: "string" },
         picture: { type: "string" },
         out: { type: "string" },
@@ -202,6 +211,19 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
         `  ${name.padEnd(long)}  ${kind.padEnd(4)}  ${shape.join(" x ").padEnd(16)}  ${data.length ? `${+low.toPrecision(4)} to ${+high.toPrecision(4)}` : ""}`.trimEnd(),
       );
     }
+  },
+  async change() {
+    const file = given(1, "The file with the laws"),
+      lines = (said.line ?? []).map((l): [string, string] => {
+        const at = l.indexOf("=>"); // there is no such sign in laws
+        if (at < 0) throw new Wrong(`--line takes "OLD => NEW", and there is no => in ${l}`);
+        return [l.slice(0, at), l.slice(at + 2).replace(/^ /, "")];
+      });
+    if (!said.set && !lines.length) fail('What is to be changed? --set KNOB=VALUE, or --line "OLD => NEW"');
+    const laws = change(readFileSync(file, "utf8"), { set, lines });
+    for (const n of compile(laws).notes) console.error(`note: ${n}`);
+    if (said.out) writeFileSync(said.out, laws);
+    else await new Promise((done) => process.stdout.write(laws, done));
   },
 };
 const command = positionals[0];

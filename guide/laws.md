@@ -104,6 +104,7 @@ cell
   inherits teeth                                # a number; now and then it changes when it is copied, by up to 0.3 (see `mutation`)
   inherits greed within 0 to 0.1 by 0.02        # it can't leave these bounds (without them: -8 to 8), and changes by up to so much. Small numbers need a small `by`, or they jump from one end to the other
   inherits taste[food]                          # one for each food
+  inherits jobs[4][swim, bite]                  # a table: here a row for each of four kinds. jobs[kind] is a row, and jobs[kind][bite] a number in it
   inherits skin angle                           # 0 to 1, a full turn, and 1 is 0 again; it drifts slowly
   inherits kind whole within 0 to 5             # whole numbers, which change by one
   inherits door word                            # 16 bits; now and then one of them changes
@@ -122,9 +123,11 @@ cell
   dies when energy = 0
 ```
 
-**What a cell knows:** what lies on its own square (`grass`), what lies elsewhere (`grass(1, 0)`: one square to the right; `grass(2 * unit(speed))`: two ahead), what it has, inherits and remembers, its `speed` and `age`, how many `others` are on its square, sums over them (`sum(other.energy)`), and how much they have taken from it (`lost(energy)`).
+**What a cell knows:** what lies on its own square (`grass`), what lies elsewhere (`grass(1, 0)`: one square to the right; `grass(2 * unit(speed))`: two ahead), what it has, inherits and remembers, its `speed` and `age`, how many `others` are on its square and how many are `near(2)`, within two squares, sums over those on its square (`sum(other.energy)`), and how much they have taken from it (`lost(energy)`).
 
 **Rows** are calculated as a whole: `taste * food` multiplies place by place, `sum(taste * food)` adds up. `0..3` is the row 0, 1, 2, 3, and `[0.1, 0.5, 2]` one that you write out: `-> scent at 0.1 * fit(skin, (0..3) / 4)` puts down something of each of four scents. `if 0..3 = kind then 1 else 0` is 1 at the place of my kind. A place that depends on something, `food[kind]`, is made a whole number that lies in the row.
+
+The names of places belong to their row: with `has food[red, blue]` and `has store[red, blue]` there are `food[red]` and `store[red]`. Without such a row in front, as in `work[red]` with `work = share(taste)`, a name can only be used if it is the same place in all rows. `food[0..2]` is a part of a row, and an arrow between parts stands for one arrow for each place: `food[0..2] -> 90% food[1..3] + energy at 0.1 * food[0..2]`.
 
 **Moving:** `speed = 0.3 * toward(grass)`: a direction, in squares a step. It is kept until something else is said.
 
@@ -156,6 +159,7 @@ Cells never see each other one by one, only sums over all others on a square. Th
 ```
 other.energy -> energy + 40% scraps   at 10% * bites * fit(teeth, other.skin) * other.energy
 other(ahead).energy -> energy         at 10% * bites * other.energy        # with ahead = 1.5 * unit(speed)
+other.store -> store                   at 10% * other.store                 # a row: so much of each of its places
 crowd = sum(other.energy)
 ```
 
@@ -206,7 +210,56 @@ cell
     energy -> soup[door]                                   at 0.01
 ```
 
-On a square there is room for 15 different words (or `holds 7`, `holds 31`). The word 0 is none. `soup[door]` is how much there is of one word; one word at a time. Only cells can make and use up words, places can't; what comes from outside needs an amount of its own.
+On a square there is room for 15 different words (or `holds 7`, `holds 31`). The word 0 is none. `soup[door]` is how much there is of one word; one word at a time. Only cells can make and use up words, places can't; what comes from outside needs an amount of its own. What has just been put in fades, too, so with `fades 100%` there is never anything.
+
+## What has an angle
+
+```
+place
+  has nest[angle]  worth 0, fades 10%, spreads 200%       # everything that lies there has an angle of its own
+cell
+  inherits skin angle
+  each step
+    -> nest[skin] at 0.1
+    strange = sum(nest) - nest[skin]                      # sum(nest) is all of it, nest[skin] how much there is that fits to skin, each counted with `fit`
+    speed = 0.3 * toward(nest[skin])                      # to where more of my kind have been
+```
+
+`heading(nest)` says where all of it together points: with `-> trail[angle(speed)] at 0.1` cells leave behind which way they go, and with `speed = 0.3 * unit(heading(trail))` others follow. What has an angle can only be sensed, so it is always `worth 0`.
+
+## Who belongs together
+
+Nobody can ask others who they are. But those who belong together can have a word of their own, and put something down under it that nobody else finds:
+
+```
+place
+  has purse[word]  fades 0.1%, spreads 50%
+cell
+  inherits mark word changes 0.1%
+  each step
+    energy -> purse[mark]    at 10% * energy              # everybody pays in
+    purse[mark] -> energy    at 50% * purse[mark]         # and takes out, but only under the own mark
+```
+
+So a family shares what it has, and even those who can't eat live as well as the others. If there are 17 marks at most, one can also compare them: `if other.clan = clan then ...`.
+
+## Walls
+
+Nothing is solid by itself. Something becomes a wall if everybody minds it:
+
+```
+place
+  has stone
+  has food                                                # without `spreads`, which goes through everything
+  open = if stone > 0.5 then 0 else 1
+  food -> food(1, 0) at 10% * open(1, 0) * food           # and the same for (-1, 0), (0, 1) and (0, -1)
+cell
+  each step
+    aim = limit(jitter(), 0.9)                            # shorter than the wall is thick
+    speed = if stone(aim) > 0.5 then (0, 0) else aim
+  divides when energy > 1
+    away = (0, 0)                                         # or a daughter could begin behind it
+```
 
 ## Settings
 
@@ -214,7 +267,7 @@ On a square there is room for 15 different words (or `holds 7`, `holds 31`). The
 world
   room = 1.5                                    # for how many cells there is room, on a square on the average
   mutation = 5% by 0.3                          # how often a gene changes when it is copied, and by how much
-  swap = 2%                                     # in so many daughters two places of a row trade places, in all genes that have one for each (taste[food], greed[food]) together, and in nets: what they sense of them, and what they say about them
+  swap = 2%                                     # in so many daughters two places of a row trade places, in all genes that have one for each (taste[food], greed[food], jobs[4][food]) together, and in nets: what they sense of them, and what they say about them
 ```
 
 All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a world with nets), `mutation` as it stands here, and nothing trades places. Where there is no more room, luck decides who can have a daughter. A good world never gets that far.
@@ -274,14 +327,16 @@ All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a
 | `bit(k)` | the word in which only the bit at place k is set (0 to 15) |
 | `xor(word, word)` | the bits in which two words differ; xor(w, bit(k)) turns one over |
 | `without(word, bits)` | a word without these bits |
+| `heading(wind)` | for what lies at places with an angle, wind[angle]: where all of it together points, the longer the more there is of it and the more it agrees |
 | `lost(energy)` | how much of it others have taken from the cell in this step |
+| `near(2)` | how many other cells there are on one's own square and on those around it that are no farther away than 2 (8 at most) |
 | `besides(soup, words)` | how much there is of everything in a soup except these words |
 
 | Always there | |
 | --- | --- |
 | `speed` | how a cell moves: a direction, squares a step (at most 8); it is kept until something else is said |
 | `age` | how many steps a cell has lived |
-| `others` | how many other cells are on the same square |
+| `others` | how many other cells are on the same square; near(2): within 2 squares |
 | `time` | how many steps the world has made |
 | `side` | how many squares the world has along each side |
 | `x` | in `place`: how far right of the middle of the world, in squares |

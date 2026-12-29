@@ -10,7 +10,6 @@ import { mark } from "../src/state.ts";
 import { VERSION } from "../src/version.ts";
 import { CLOSED } from "./closed.ts";
 import { anything, CASES, lawsOf, recipeOf, TESTED } from "./help.ts";
-import { prove } from "./proofs.ts";
 import { RIGHT } from "./right.ts";
 import { alsoLarge, noted, STEPS as WORLD_STEPS } from "./suite.ts";
 import type { Known, Marks } from "./suite.ts";
@@ -88,7 +87,8 @@ if (import.meta.main) {
       );
       process.exit(1);
     }
-    const all: Marks = { version: VERSION, worlds: { ...old.worlds }, texts: { ...old.texts } };
+    const { prove } = await import("./proofs.ts"), // (only here: it needs this file, too)
+      all: Marks = { version: VERSION, worlds: { ...old.worlds }, texts: { ...old.texts } };
     for (const name of other) {
       const known = worlds.find((w) => w.name === name);
       if (!known?.side) await prove(name, known?.laws ?? TEXTS.get(name)!); // (of worlds in full size the small one is proven)

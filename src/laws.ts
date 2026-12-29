@@ -9,6 +9,7 @@ import {
   does,
   each,
   Gene,
+  listed,
   max,
   mul,
   Net,
@@ -19,6 +20,7 @@ import {
   shifted,
   Soup,
   sub,
+  sum,
   TURNED,
   unit,
   Water,
@@ -33,8 +35,8 @@ import type { Arrow, Side } from "./flows.ts";
 import type { Divided, WorldRule } from "./wgsl.ts";
 import type { Field, Kind } from "./state.ts";
 import type { CompileOptions, Thing } from "./compile.ts";
-import { apart, bounds, depends, rebuilt, TANGLED } from "./pairs.ts";
-import { ELSEWHERE, functions, power, values } from "./words.ts";
+import { apart, bounds, depends, picked, rebuilt } from "./pairs.ts";
+import { ELSEWHERE, functions, power, TURN, values } from "./words.ts";
 import { cellColour, placeColour } from "./look.ts";
 import { facts, fixed } from "./facts.ts";
 
@@ -86,14 +88,17 @@ interface Base {
   inside: "cell" | "place" | null;
 }
 type Here = { at: At };
+/** Where a name gets a value: with `=`, as a function, as the name of an arrow, or by a net. */
+type Valued = { name: string; at: At; by: "=" | "()" | "->" | "net" };
 type Worth = Num | ((word: Num) => Num);
 interface Plain extends Base {
   what: "knob" | "constant";
   value: number;
 }
+/** The name of a place in a row. Several rows can have the same one. */
 interface Element extends Base {
   what: "element";
-  k: number;
+  rows: { row: string; k: number }[];
 }
 interface Formula extends Partial<Base> {
   what: "formula";
@@ -110,6 +115,8 @@ interface AtPlaces extends Base {
   names?: string[];
   kept: boolean;
   worth: Num;
+  /** Everything of it has an angle of its own: nest[angle]. */
+  turns: boolean;
 }
 interface InSoup extends Base {
   what: "soup";
@@ -132,9 +139,14 @@ interface Inherited extends Base {
   gene: Gene;
   n: number;
   names?: string[];
+  /** If it is a table: how many rows it has, with `n` numbers each, and what they are called. */
+  rows?: { n: number; names?: string[] };
   of?: string;
   whole: boolean;
 }
+/** A side of an arrow, where it can also be about a part of a row: these places. */
+type PartSide = Omit<Side, "pick"> & { pick?: (Side["pick"] & { part?: number[] }) | null };
+type Table = Inherited & { rows: { n: number; names?: string[] } };
 interface Remembered extends Base {
   what: "memory";
   n: number;
@@ -195,6 +207,8 @@ interface Env {
   vars: Map<string, Var>;
   /** What a function has got. */
   params: Map<string, { value?: Num; ast?: Expr; env?: Env }> | null;
+  /** For a single name within the square brackets behind a row: which names its places have, in words. */
+  places?: string;
   /** How far away places are looked at (for slope), and whether between squares, too. */
   shift: XY | null;
   smooth?: boolean;
@@ -257,6 +271,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     ids = new WeakMap<object, number>(),
     lucky = new Map<string, number>(),
     knobs: Record<string, [number, number, number]> = {};
+  const crowds = new Map<string, Num>(); // how many others are near, for each distance and each place from which that has been asked
   let idCount = 0,
     worked = 0; // how many expressions have been worked out
   const fail: Fail = (text, at, hint = "") => {
@@ -284,12 +299,25 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     for (const s of part(t).slice(1))
       mistakes.push(new Mistake(`There is a part \`${t}\` already, in line ${part(t)[0].at.line + 1}.`, s.at));
 
-  const locals = new Map<string, At>(); // what has been worked out below `each step`, to explain why it isn't known elsewhere
+  /** A statement, and all that stand below it. */
+  const deep = (s: Statement): Statement[] => [s, ...("block" in s ? s.block.flatMap(deep) : [])],
+    /** The names that get a value in these lines, or in those below them. */
+    namesIn = (block: Statement[]) =>
+      block.flatMap(deep).flatMap((s): Valued[] => {
+        if (s.t === "set") return [{ name: s.name, at: s.nameAt, by: s.params ? "()" : "=" }];
+        if (s.t === "arrow" && s.label) return [{ ...s.label, by: "->" }];
+        return s.t === "think" ? s.says.map(({ name, at }) => ({ name, at, by: "net" })) : [];
+      }),
+    /** What is worked out below `each step`, to explain why it isn't known elsewhere. */
+    locals = new Set(of("cell").flatMap((s) => (s.t === "each step" ? namesIn(s.block).map((x) => x.name) : [])));
+  let turn: Statement[] = []; // the lines that are gone through just now, one after the other
 
   // --- names
+  /** Is there a function with this name that can't have another meaning in a world? */
+  const taken = (n: string): boolean => !!functions[n] && !functions[n].later;
   /** Gives a name to something. */
   function declare(n: string, at: At, entry: Entry): void {
-    if ((functions[n] && !UNCALLED.includes(entry.what)) || (values[n] && !(AT_PLACES.includes(n) && entry.inside === "cell")))
+    if ((taken(n) && !UNCALLED.includes(entry.what)) || (values[n] && !(AT_PLACES.includes(n) && entry.inside === "cell")))
       fail(
         `\`${n}\` is ${functions[n] ? "a function" : "a word"} of the language, take another name.`,
         at,
@@ -322,9 +350,25 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     memory: "something that a cell remembers",
   };
   const unknown: (n: string, at: At, env: Env, called?: boolean) => never = (n, at, env, called = false) => {
+    const lines = env.under.length ? [] : namesIn(turn).filter((x) => x.name === n && (x.by === "()" || !called)),
+      before = lines.findLast((x) => x.at.line <= at.line),
+      remember = env.inside === "cell" ? `If a cell is to remember it from step to step, write in \`cell\`: remembers ${n}.` : "";
+    if (before?.at.line === at.line) fail(`\`${n}\` has no value yet that could be used here.`, at, remember);
+    if (before)
+      fail(
+        `\`${n}\` only has a value in one of the cases, in line ${before.at.line + 1}.`,
+        at,
+        `Give it one before the \`if\`, or in the other cases, too.`,
+      );
+    if (lines.length)
+      fail(
+        `\`${n}\` is only worked out further down, in line ${lines[0].at.line + 1}.`,
+        at,
+        `One line is worked out after the other, so move that one up.${["=", "()"].includes(lines[0].by) && env.inside === "cell" && !env.closed ? " Or make it a formula of the cell, outside of `each step`: there the order doesn't matter." : ""}`,
+      );
     if (locals.has(n) && env.inside === "cell")
       fail(
-        `\`${n}\` is worked out in \`each step\` and isn't known here any more.`,
+        `\`${n}\` is worked out in \`each step\`, and ${env.under.length ? "a formula outside of it doesn't know it" : "isn't known here any more"}.`,
         at,
         `Let the cell remember it: remembers ${n}. Or make it a formula of the cell, outside of \`each step\`.`,
       );
@@ -347,9 +391,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       at,
       near
         ? `Did you mean \`${near}\`?`
-        : env.inside === "place"
-          ? ""
-          : `If a cell is to remember it, write in \`cell\`: remembers ${n}. If it is inherited: inherits ${n}. If it is an amount: has ${n}.`,
+        : (env.places ??
+            (env.inside === "place"
+              ? ""
+              : `If a cell is to remember it, write in \`cell\`: remembers ${n}. If it is inherited: inherits ${n}. If it is an amount: has ${n}.`)),
     );
   };
 
@@ -460,21 +505,21 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     return v;
   };
   const together = (a?: XY | null, b?: XY | null): XY | null => (a && b ? add(a, b) : (a ?? b ?? null));
-  /** Several numbers as a row. */
-  const listed = (v: Num[]): Num =>
-    v.every((x) => x.constant)
-      ? num(v.map((x) => Number(x.data)))
-      : v.slice(0, -1).reduceRight((rest, x, j) => where(calc("==", each(v.length), j), x, rest), v.at(-1)!);
 
-  /** What an expression stands for: a Num (a number, a row, true or false) or an XY (a direction). */
-  function ev(n: Expr, env: Env): Num | XY {
-    if (++worked === ENOUGH)
+  /** Counts how much has been worked out, and stops if that is too much. */
+  function charge(many: number, at: At): void {
+    if (worked >= ENOUGH) throw new Skip(); // that has been said
+    worked += many;
+    if (worked >= ENOUGH)
       fail(
         "Too much has to be worked out for these laws.",
-        n.at,
-        "Formulas that use other formulas several times double with each one. Give what lies in between a name below `each step`, or in the law of places: there it is worked out only once.",
+        at,
+        "Formulas that use other formulas several times double with each one. Give what lies in between a name below `each step`, or in the law of places: there it is worked out only once. Arrows between parts of rows count once for each place, and near(8) for all 197 squares.",
       );
-    if (worked > ENOUGH) throw new Skip(); // that has been said
+  }
+  /** What an expression stands for: a Num (a number, a row, true or false) or an XY (a direction). */
+  function ev(n: Expr, env: Env): Num | XY {
+    charge(1, n.at);
     switch (n.t) {
       case "number":
         return n.bits ? whole(n.v) : num(n.v);
@@ -658,24 +703,35 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       case "knob":
       case "constant":
         return num(e.value);
-      case "element":
-        return num(e.k);
+      case "element": {
+        const [a, b] = [e.rows[0], e.rows.find((r) => r.k !== e.rows[0].k)];
+        if (b)
+          fail(
+            `\`${n.name}\` is place ${a.k} in \`${a.row}\` and place ${b.k} in \`${b.row}\`.`,
+            n.at,
+            `Within the brackets of a row its own names count: ${a.row}[${n.name}]. If it is to be used elsewhere, too, it needs the same place in both, or write the number.`,
+          );
+        return num(a.k);
+      }
       case "soup":
         return fail(`${n.name} holds very many different words: which one?`, n.at, `${n.name}[word]`);
       case "water":
-        return look(e, null, env, n.at);
+        return e.turns ? whichAngle(n.name, n.at) : look(e, null, env, n.at);
       case "formula":
         if (e.params) fail(`\`${n.name}\` is a function: ${n.name}(${e.params.map((p) => p.name).join(", ")})`, n.at);
         if (env.under.includes(e)) fail(`\`${n.name}\` depends on itself.`, n.at);
-        return ev(e.value, { ...env, vars: new Map(), params: null, path: "", under: [...env.under, e] });
+        return ev(e.value, { ...env, vars: new Map(), params: null, places: undefined, path: "", under: [...env.under, e] });
       case "own":
         return env.state.own?.get(e) ?? fail("The amounts of a cell aren't known here.", n.at);
       case "gene":
+        if (e.rows) return fail(`\`${n.name}\` is a table with ${e.rows.n} rows: which one?`, n.at, whichRow(n.name));
         return env.state.gene?.(e, n) ?? fail("Genes aren't known here.", n.at);
       case "memory":
         return env.state.mem?.get(e.name) ?? fail("What a cell remembers isn't known here.", n.at);
     }
   }
+  const whichRow = (table: string) =>
+    `${table}[0], or ${table}[kind] with \`kind\` as a whole number, is one of its rows, and ${table}[0][1] a number in it.`;
   /** What is there without having been declared. */
   function given(n: Extract<Expr, { t: "name" }>, env: Env): Num | XY {
     const { state, inside } = env,
@@ -689,19 +745,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       case "age":
         return own("age");
       case "others":
-        if (env.show)
-          fail(
-            "`places` and `glow` show what lies at places, and cells don't.",
-            n.at,
-            "If they are to be seen on the ground, they have to put something down there: -> trace at 1, with `has trace fades 100%` in `place`.",
-          );
-        return state.sum
-          ? state.sum([[num(1), num(1)]], env.shift)
-          : fail(
-              "Others are only counted while a cell lives, below `each step`.",
-              n.at,
-              "To use it elsewhere, remember it: remembers crowd, and below `each step`: crowd = others",
-            );
+        return others(env.shift, env, n.at);
       case "time":
         return node("tick");
       case "pi":
@@ -716,11 +760,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           ? state.spot(n.name, env.shift)
           : inside === "place"
             ? fail(`\`${n.name}\` isn't known here.`, n.at)
-            : fail(
-                "A cell doesn't know where in the world it is.",
-                n.at,
-                "It only knows what lies around it. A formula in `place` may depend on x and y.",
-              );
+            : namesIn(turn).some((x) => x.name === n.name)
+              ? unknown(n.name, n.at, env)
+              : fail(
+                  "A cell doesn't know where in the world it is.",
+                  n.at,
+                  "It only knows what lies around it. A formula in `place` may depend on x and y.",
+                );
       case "other":
         return fail("`other` stands for the other cells on the square: other.energy", n.at);
       case "child":
@@ -728,6 +774,51 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }
     if (functions[n.name]) fail(`\`${n.name}\` is a function: ${functions[n.name].like}`, n.at);
     return unknown(n.name, n.at, env);
+  }
+  // --- what lies at places with an angle: nest[angle]. Of each square three numbers are known: how much of what lies there fits to no turn, to a third of one, and to two thirds.
+  // That is enough to say how much there is that fits to any angle, how much there is in all, and where it points
+  const whichAngle = (n: string, at: At): never =>
+      fail(
+        `Everything of \`${n}\` has an angle of its own: which one?`,
+        at,
+        `${n}[skin] is how much there is that fits to skin, sum(${n}) is all of it, and heading(${n}) says where it points.`,
+      ),
+    /** nest, or nest(1, 0), if it is something of this kind: the entry, and how far away. */
+    turningIn = (n: Expr): { e: AtPlaces; away: Expr[] | null } | null => {
+      const name = n.t === "name" ? n : n.t === "call" && n.f.t === "name" ? n.f : null,
+        e = name && names.get(name.name);
+      return e?.what === "water" && e.turns ? { e, away: n.t === "call" ? n.args : null } : null;
+    };
+  /** What is known of it on a square: how much there is, times 3/2, and where it points, times 3/4. */
+  function turning({ e, away }: { e: AtPlaces; away: Expr[] | null }, env: Env, at: At): { all: Num; to: XY } {
+    used.add(e.name);
+    const row = look(e, away && offset(away, env, at), env, at),
+      [a, b, c] = [0, 1, 2].map((k) => node("pick", [row], 1, "f", k));
+    return { all: add(a, add(b, c)), to: new XY(sub(a, mul(0.5, add(b, c))), mul(Math.sqrt(3) / 2, sub(b, c))) };
+  }
+  /** Each counted with how well it fits to an angle: the same as the sum of amount * fit(its angle, this one). */
+  function fitsTo({ all, to }: { all: Num; to: XY }, angle: Num): Num {
+    const a = mul(TURN, angle);
+    return max(add(div(all, 3), mul(2 / 3, add(mul(to.x, calc("cos", a)), mul(to.y, calc("sin", a))))), 0);
+  }
+  /** How much of something with this angle goes to each of the three numbers. */
+  const inThree = (angle: Num): Num => add(0.5, mul(0.5, calc("cos", mul(TURN, sub(angle, num([0, 1 / 3, 2 / 3]))))));
+
+  /** How many other cells there are on this square, or on another one. */
+  function others(off: XY | null, env: Env, at: At): Num {
+    if (env.show)
+      fail(
+        "`places` and `glow` show what lies at places, and cells don't.",
+        at,
+        "If they are to be seen on the ground, they have to put something down there: -> trace at 1, with `has trace fades 100%` in `place`.",
+      );
+    return env.state.sum
+      ? env.state.sum([[num(1), num(1)]], off)
+      : fail(
+          "Others are only counted while a cell lives, below `each step`.",
+          at,
+          "To use it elsewhere, remember it: remembers crowd, and below `each step`: crowd = others",
+        );
   }
   /** How much of something lies here, or somewhere else. */
   function look(e: AtPlaces, off: XY | null, env: Env, at: At): Num {
@@ -773,7 +864,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }
     if (e) {
       used.add(f);
-      if (e.what === "water") return look(e, offset(n.args, env, n.at), env, n.at);
+      if (e.what === "water") return e.turns ? whichAngle(f, n.at) : look(e, offset(n.args, env, n.at), env, n.at);
       if (e.what === "soup") fail(`${f} holds very many different words: which one?`, n.at, `${f}(1, 0)[word]`);
       if (e.what !== "formula")
         return fail(
@@ -843,7 +934,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }
     if (w.loses) {
       const e = n.args[0].t === "name" ? names.get(n.args[0].name) : undefined;
-      if (e?.what !== "own" || e.n > 1) return fail("Others can take single amounts that a cell has: lost(energy)", n.args[0].at);
+      if (e?.what !== "own") return fail("Others can take what a cell has: lost(energy)", n.args[0].at);
       if (!env.losses)
         fail(
           "How much others have taken is only known below `each step` and in `dies when`.",
@@ -851,7 +942,35 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           "To use it elsewhere, remember it.",
         );
       used.add(e.name);
-      return node("flow", [], 1, "f", `lost ${e.name}`);
+      return node("flow", [], e.n, "f", `lost ${e.name}`);
+    }
+    const turns = w.turns || f === "sum" ? turningIn(n.args[0]) : null;
+    if (turns) {
+      const { all, to } = turning(turns, env, n.args[0].at);
+      return f === "sum" ? mul(2 / 3, all) : mul(4 / 3, to);
+    }
+    if (w.turns)
+      return fail(
+        `${f}() is for what lies at places with an angle.`,
+        n.args[0].at,
+        "It is declared like this: has wind[angle] worth 0",
+      );
+    if (w.counts) {
+      others(env.shift, env, n.at); // (says so if they can't be counted here)
+      const far = constant(n.args[0], "How far"),
+        some = Array.from({ length: 2 * REACH + 1 }, (_, k) => k - REACH);
+      if (!(far >= 0 && far <= REACH)) fail(`Nobody looks farther than ${REACH} squares.`, n.args[0].at);
+      const squares = some.flatMap((y) => some.filter((x) => x * x + y * y <= far * far).map((x) => new XY(x, y))),
+        key = `${squares.length} ${env.shift?.x.id} ${env.shift?.y.id}`;
+      if (!crowds.has(key)) {
+        charge(squares.length, n.at);
+        const each = squares.map((off) => others(reach(together(off, env.shift)!, n.at), env, n.at));
+        crowds.set(
+          key,
+          each.reduce((all, x) => add(all, x)),
+        );
+      }
+      return crowds.get(key)!;
     }
     if (w.soup) {
       const s = n.args[0].t === "name" ? names.get(n.args[0].name) : undefined;
@@ -870,9 +989,11 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     const [v0] = v;
     if (f === "sum" && !env.other && (v0 instanceof XY ? [v0.x, v0.y] : [v0]).some((x) => depends(x) & 2)) {
       const all = (x: Num): Num => {
-        if (x.shape > 1) return listed(Array.from({ length: x.shape }, (_, k) => all(node("pick", [x], 1, "f", k))));
-        const p = apart(x);
-        if (!p) return fail("This can't be added up over all others.", n.args[0].at, TANGLED);
+        if (x.shape > 1)
+          return listed(
+            Array.from({ length: x.shape }, (_, k) => all(depends(x) === 3 ? picked(x, k) : node("pick", [x], 1, "f", k))),
+          );
+        const p = apart(x, (why) => fail("This can't be added up over all others.", n.args[0].at, why));
         return env.state.sum
           ? env.state.sum(p, awayOf(x))
           : fail(
@@ -919,6 +1040,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         off = together(n.of.t === "call" ? offset(n.of.args, env, n.of.at) : null, env.shift);
       return env.state.soup ? env.state.soup(s, w, off && reach(off, n.at)) : fail("What lies at places isn't known here.", n.at);
     }
+    const turns = turningIn(n.of);
+    if (turns) return fitsTo(turning(turns, env, n.of.at), number(ev(n.k, env), n.k.at));
+    const table = tableIn(n.of, env);
+    if (table) return rowOf(table, n, env);
     const v = ev(n.of, env);
     if (v instanceof XY || v.shape === 1)
       return fail(
@@ -926,7 +1051,47 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         n.at,
         v instanceof XY ? "The two numbers of a direction are v.x and v.y." : "",
       );
-    return chosen(v, number(ev(n.k, env), n.k.at), n);
+    return chosen(v, number(ev(n.k, inside(n, env)), n.k.at), n);
+  }
+  /** What has been declared under this name: taste, food(1, 0), other.store ... */
+  const entryIn = (n: Expr, env?: Env) => {
+      const name = n.t === "name" || n.t === "dot" ? n.name : n.t === "call" && n.f.t === "name" ? n.f.name : "",
+        e = env?.params?.has(name) ? undefined : names.get(name);
+      return e && "n" in e && e.what !== "soup" ? e : undefined;
+    },
+    tableIn = (n: Expr, env?: Env): Table | undefined => {
+      const e = entryIn(n, env);
+      return e?.what === "gene" && e.rows ? (e as Table) : undefined;
+    },
+    /** How many places there are for what stands in square brackets behind this, and what they are called. */
+    rowIn = (n: Expr, env?: Env): { n: number; names?: string[] } | undefined =>
+      n.t === "index" ? tableIn(n.of, env) : (tableIn(n, env)?.rows ?? entryIn(n, env));
+  /** Within the square brackets behind a row the names of its own places count. */
+  function inside({ of: row, k }: Extract<Expr, { t: "index" }>, env: Env): Env {
+    const own = rowIn(row, env)?.names;
+    return own
+      ? {
+          ...env,
+          params: new Map([...own.map((n, k) => [n, { value: num(k) }] as const), ...(env.params ?? [])]),
+          places: k.t === "name" ? `\`${src(row.at)}\` has ${own.join(", ")}.` : undefined,
+        }
+      : env;
+  }
+  /** One row of a table: jobs[kind]. Its numbers lie one behind the other in a single long row. */
+  function rowOf(table: Table, n: Extract<Expr, { t: "index" }>, env: Env): Num {
+    const k = single(ev(n.k, inside(n, env)), n.k.at, "the number of a row"),
+      all =
+        n.of.t !== "dot"
+          ? (env.state.gene?.(table) ?? fail("Genes aren't known here.", n.at))
+          : who_(n.of) === "other"
+            ? (theirs(n.of, env, true) as Num)
+            : (ev(n.of, env) as Num); // (that says why it can't be done)
+    used.add(table.name);
+    if (k.constant && !(Number.isInteger(k.data) && k.data >= 0 && k.data < table.rows.n))
+      fail(`\`${src(n.of.at)}\` has the rows 0 to ${table.rows.n - 1}, not ${k.data}.`, n.k.at);
+    // (Which places of the row, that depends on nobody: with `each` it would be something of mine)
+    const places = n.of.t === "dot" ? num(Array.from({ length: table.n }, (_, k) => k)) : each(table.n);
+    return node("choose", [all, add(mul(inRow(k, n), table.n), places)], table.n, all.kind);
   }
   function chosen(v: Num, k: Num, n: Extract<Expr, { t: "index" }>): Num {
     if (!k.constant) return node("choose", [v, k], k.shape, v.kind);
@@ -973,8 +1138,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           : "",
     );
   }
-  /** Something that the other cells on a square have, inherit or remember: what each of them would say about itself. */
-  function theirs(n: Extract<Expr, { t: "dot" }>, env: Env): Num | XY {
+  /** Something that the other cells on a square have, inherit or remember: what each of them would say about itself. `all`: a table, with all of its rows. */
+  function theirs(n: Extract<Expr, { t: "dot" }>, env: Env, all = false): Num | XY {
     if (!env.other)
       fail(
         `\`${src(n.at)}\` stands for many cells.`,
@@ -997,10 +1162,14 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       if (e.what === "water" || e.what === "soup") fail(`\`${n.name}\` lies at places, others don't have it.`, n.nameAt);
       used.add(n.name);
     }
-    const v = ev(
-        { t: "name", name: n.name, at: n.nameAt },
-        { ...env, vars: new Map(), params: null, other: false, shift: null, state: env.state.begin ?? env.state },
-      ),
+    const state = env.state.begin ?? env.state,
+      v =
+        all && e?.what === "gene"
+          ? state.gene!(e)
+          : ev(
+              { t: "name", name: n.name, at: n.nameAt },
+              { ...env, vars: new Map(), params: null, other: false, shift: null, state },
+            ),
       key = off ? offsets.push(off) - 1 : null,
       wrap = (x: Num) => node("theirs", [x], x.shape, x.kind, key);
     return v instanceof XY ? new XY(wrap(v.x), wrap(v.y)) : v.constant ? v : wrap(v);
@@ -1069,22 +1238,34 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       }
     });
   /** How many of something there are: food[4], taste[food] (one for each food), matter[red, green, blue]. */
-  function sized(d: Declared): { n: number; of?: string; word?: true; names?: string[] } {
+  function sized(d: Pick<Declared, "name" | "size">): {
+    n: number;
+    of?: string;
+    word?: true;
+    angle?: true;
+    names?: string[];
+  } {
     if (!d.size) return { n: 1 };
     const [a] = d.size;
     if (d.size.length > 1) {
       d.size.forEach((x, k) => {
         if (x.t !== "name") fail("Several things in square brackets are the names of its places: matter[red, green, blue]", x.at);
-        declare(x.name, x.at, { what: "element", k, inside: null, ...NAMED });
+        const old = names.get(x.name);
+        if (old?.what !== "element")
+          declare(x.name, x.at, { what: "element", rows: [{ row: d.name, k }], inside: null, ...NAMED });
+        else if (old.rows.at(-1)!.row === d.name) fail(`\`${d.name}\` has two places called \`${x.name}\`.`, x.at);
+        else old.rows.push({ row: d.name, k });
         used.add(x.name);
       });
       return { n: d.size.length, names: d.size.map((x) => (x.t === "name" ? x.name : "")) };
     }
     if (a.t === "name" && a.name === "word" && !names.has("word")) return { n: 1, word: true };
+    if (a.t === "name" && a.name === "angle" && !names.has("angle")) return { n: 3, angle: true };
     const e = a.t === "name" ? names.get(a.name) : undefined;
     if (a.t === "name" && (e?.what === "water" || e?.what === "own" || e?.what === "gene" || e?.what === "memory")) {
       used.add(a.name);
       if (!(e.n > 1)) fail(`\`${a.name}\` is a single thing, so there is nothing to have one for each of.`, a.at);
+      if ((e.what === "gene" && e.rows) || (e.what === "water" && e.turns)) fail(`\`${a.name}\` is no row.`, a.at);
       return { n: e.n, of: (e.what === "gene" && e.of) || a.name, names: e.names };
     }
     if (a.t === "name" && !e)
@@ -1097,6 +1278,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (!Number.isInteger(n) || n < 2 || n > 128) fail("A row has 2 to 128 numbers.", a.at);
     return { n };
   }
+  const noTable = (d: Declared): never =>
+    fail("Only what cells inherit can be a table.", d.at, "Everything else is a single number or a row: food[4].");
   /** What stands behind a property, for example the 5% in `fades 5%`. */
   const value = (p: Prop): Expr => p.v ?? fail("Here something is missing.", p.at);
   const worthOf = (p: Record<string, Prop>, n: number): Num => {
@@ -1115,8 +1298,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (s.t === "has")
       for (const d of s.names)
         attempt(() => {
+          if (d.rows) noTable(d);
           const { props: p } = s,
-            { n, word, names } = sized(d),
+            { n, word, angle, names } = sized(d),
             /** One share for all numbers of a row, or one for each. */
             shares = (x: Prop, most: number, what: string): number | number[] => {
               const { at } = value(x),
@@ -1129,7 +1313,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             },
             share = (x: Prop, most: number, what: string): number => {
               const v = shares(x, most, what);
-              return Array.isArray(v) ? fail(`${what} is one number for all words.`, x.at) : v;
+              return Array.isArray(v) ? fail(`${what} is one number for all ${word ? "words" : "angles"}.`, x.at) : v;
             };
           if (word) {
             if (p.kept) fail("A soup of words has no `kept`.", p.kept.at);
@@ -1157,11 +1341,20 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             });
           }
           if (p.holds) fail("Only a soup of words `holds` so many: soup[word] holds 15", p.holds.at);
+          if (angle && p.kept) fail("What has an angle can only be sensed, so it isn't `kept`.", p.kept.at);
+          const worth = worthOf(p, n),
+            part = angle ? share : shares;
+          if (angle && !(worth.constant && Number(worth.data) === 0))
+            fail(
+              "What lies at places with an angle can only be sensed, so it is worth nothing.",
+              d.at,
+              `Say so: has ${d.name}[angle] worth 0`,
+            );
           const water = new Water({
             name: d.name,
-            n,
-            fade: p.fades ? shares(p.fades, 1, "What fades") : 0,
-            spread: p.spreads ? shares(p.spreads, 4, "What spreads") : 0,
+            ...{ n, turns: angle },
+            fade: p.fades ? part(p.fades, 1, "What fades") : 0,
+            spread: p.spreads ? part(p.spreads, 4, "What spreads") : 0,
             kept: p.kept ? Array.from({ length: n }, (_, k) => k) : [],
           });
           if (p.kept && water.fade.some(Boolean)) fail(`\`${d.name}\` is kept, so it can't fade.`, p.fades.at);
@@ -1173,7 +1366,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             n,
             names,
             kept: !!p.kept,
-            worth: worthOf(p, n),
+            worth,
+            turns: !!angle,
             ...NAMED,
           });
         }, [d.name]);
@@ -1181,8 +1375,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (s.t === "has")
       for (const d of s.names)
         attempt(() => {
-          const { n, word, names } = sized(d);
+          if (d.rows) noTable(d);
+          const { n, word, angle, names } = sized(d);
           if (word) fail("Cells can't hold a soup, only single amounts and rows of them.", d.at);
+          if (angle) fail("Only what lies at places can have very many angles.", d.at, `Here is one: remembers ${d.name} angle`);
           const first = !slot && n === 1,
             carried = first ? null : new Carried({ name: safe(d.name), n });
           if (carried) {
@@ -1206,8 +1402,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       for (const d of s.names)
         attempt(() => {
           const { props: p } = s,
-            { n, word, names, of: each_ } = sized(d);
-          if (word) fail("A gene that is a word: inherits door word", d.at);
+            rows = d.rows && sized({ name: d.name, size: d.rows }),
+            { n, word, angle, names, of: each_ } = sized(d);
+          if (word || rows?.word) fail("A gene that is a word: inherits door word", d.at);
+          if (angle || rows?.angle) fail("A gene that is an angle: inherits skin angle", d.at);
           const kinds = ["angle", "word", "whole"].filter((k) => p[k]);
           if (kinds.length > 1) fail(`A gene is one of these: ${kinds.join(" or ")}.`, p[kinds[1]].at);
           const pair = (x: Prop): [number, number] => {
@@ -1231,24 +1429,28 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           const [low, high] = within ?? (p.angle ? [0, 1] : [-8, 8]);
           const gene = new Gene({
             name: safe(d.name),
-            n,
+            n: n * (rows?.n ?? 1),
+            row: n,
             kind: kind_,
             low,
             high,
             of: !!each_,
+            rowsOf: !!rows?.of,
             size: p.by ? constant(value(p.by)) : null,
             rate: p.changes ? constant(value(p.changes)) : null,
           });
           parts.push(gene);
-          declare(d.name, d.at, { what: "gene", inside: "cell", gene, n, names, of: each_, whole: !!p.whole, ...NAMED });
+          declare(d.name, d.at, { what: "gene", inside: "cell", gene, n, names, rows, of: each_, whole: !!p.whole, ...NAMED });
         }, [d.name]);
   for (const s of of("cell"))
     if (s.t === "remembers")
       for (const d of s.names)
         attempt(() => {
-          const { n, word, names } = sized(d),
+          if (d.rows) noTable(d);
+          const { n, word, angle, names } = sized(d),
             { props: p } = s;
           if (word) fail("To remember a word: remembers guest word", d.at);
+          if (angle) fail("To remember an angle: remembers coat angle", d.at);
           const kinds = ["word", "angle", "flag", "direction"].filter((k) => p[k]);
           if (kinds.length > 1) fail(`What a cell remembers is one of these: ${kinds.join(" or ")}.`, p[kinds[1]].at);
           const type = p.word ? "word" : p.direction ? "pair" : p.flag ? "truth" : "number",
@@ -1304,7 +1506,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     cell = (what: string): Num =>
       what === "age" ? node("real", [node("cell", [], null, "i", "age")]) : node("cell", [], null, "f", what);
   const gene = (e: Inherited): Num => {
-    const g = node("gene", [], e.n, e.gene.kind === "bits" ? "i" : "f", e.gene);
+    const g = node("gene", [], e.gene.n, e.gene.kind === "bits" ? "i" : "f", e.gene);
     return e.whole ? calc("floor", g) : g; // it is whole already; this way pairs.ts can see it, too
   };
   const asStored = (more: Partial<State>): State & Whole => ({
@@ -1320,7 +1522,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
 
   // --- arrows
   /** One side of an arrow: which amount it is, and how much of it. */
-  function side(s: SideText, env: Env, right: boolean): Side {
+  function side(s: SideText, env: Env, right: boolean): PartSide {
     const share = s.share ? number(ev(s.share, env), s.share.at) : right ? null : num(1);
     if (!right && !(share?.constant && Number(share.data) > 0))
       fail(
@@ -1328,9 +1530,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         s.share?.at,
       );
     let n = s.what,
-      pick: (NonNullable<Side["pick"]> & { at: At }) | null = null,
+      pick: (NonNullable<PartSide["pick"]> & { at: At }) | null = null,
       off: XY | null = null,
-      word: Num | null = null;
+      word: Num | null = null,
+      turn: Num | null = null;
     if (n.t === "nothing") {
       if (!right) fail("Something that comes from nothing has nothing on its left: -> grass at 0.01", n.at);
       return { kind: "nothing", share, at: n.at };
@@ -1345,10 +1548,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       n = n.of;
     }
     if (n.t === "index") {
-      const k = number(ev(n.k, env), n.k.at);
+      const k = number(ev(n.k, inside(n, env)), n.k.at);
       if (names.get(who_(n) ?? "")?.what === "soup") word = whole(k);
-      else if (k.shape > 1) fail("One place at a time.", n.k.at);
-      else pick = { k: inRow(k, n), at: n.k.at };
+      else if (turningIn(n.of)) turn = inThree(single(k, n.k.at, "one angle"));
+      else {
+        if (pick) fail("`.next` and `.before` belong to whole rows.", n.at, "Say which place it is: food[1], or food[1..3].");
+        pick = k.shape > 1 ? { part: partOf(k, n), at: n.k.at } : { k: inRow(k, n), at: n.k.at };
+      }
       n = n.of;
     }
     const who = n.t === "dot" ? who_(n) : null;
@@ -1363,6 +1569,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           `Amounts of a cell are declared with \`has\`.`,
         );
       used.add(n.name);
+      if (pick) placed(pick, e);
       if (who === "other") {
         if (right)
           fail(
@@ -1370,10 +1577,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             n.at,
             "It can put something down where it is: energy -> food at 0.1. Or the others take it: other.energy -> energy at ...",
           );
-        if (e.n > 1) fail("Only single amounts can be taken from others, not rows.", n.at);
         if (!env.state.sum) fail("Others can only be bitten while a cell lives, below `each step`.", n.at);
         if (n.of.t === "call") off = reach(offset(n.of.args, env, n.of.at), n.of.at);
-        return { kind: "other", entry: e, share, off, at: n.at };
+        return { kind: "other", entry: e, pick, share, off, at: n.at };
       }
       if (!env.child) fail("There is a daughter only below `divides when`.", n.at);
       if (!right) fail("The daughter has nothing yet that she could give.", n.at);
@@ -1428,9 +1634,14 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         "What cells take from it and give to it stands below `each step`.",
       );
     if (e.what === "soup" && !word) fail(`${n.name} holds very many different words: which one?`, n.at, `${n.name}[word]`);
-    if (pick && !(e.n > 1)) fail(`\`${n.name}\` is no row.`, n.at);
-    if (pick?.k?.constant && !(Number(pick.k.data) >= 0 && Number(pick.k.data) < e.n && Number.isInteger(Number(pick.k.data))))
-      fail(`\`${n.name}\` has the places 0 to ${e.n - 1}.`, pick.at);
+    if (e.what === "water" && e.turns && !right)
+      fail(
+        `\`${n.name}\` can only be sensed, not taken: everything of it has an angle of its own.`,
+        n.at,
+        `It fades and spreads by itself: has ${n.name}[angle] worth 0, fades 10%, spreads 40%`,
+      );
+    if (e.what === "water" && e.turns && !turn) whichAngle(n.name, n.at);
+    if (pick) placed(pick, e);
     if (word && word.shape > 1)
       fail(
         "One word at a time: this is a row of them.",
@@ -1444,14 +1655,33 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       pick,
       off,
       word,
+      turn,
       share,
-      at: n.at,
+      at: pick?.part ? s.what.at : n.at,
     };
+  }
+  /** Are there such places in this row? */
+  function placed({ k, part, at }: NonNullable<PartSide["pick"]> & { at: At }, { name, n }: { name: string; n: number }): void {
+    if (!(n > 1)) fail(`\`${name}\` is no row.`, at);
+    if ((part ?? (k?.constant ? [Number(k.data)] : [])).some((x) => !(x >= 0 && x < n && Number.isInteger(x))))
+      fail(`\`${name}\` has the places 0 to ${n - 1}.`, at);
+  }
+  /** Which places of a row these are, if there are several: food[0..2]. */
+  function partOf(k: Num, n: Extract<Expr, { t: "index" }>): number[] {
+    const all: number[] | null = fixed(k);
+    if (!all)
+      return fail(
+        "Which part of a row it is has to be known before the world runs: food[0..2].",
+        n.k.at,
+        "A single place can depend on anything: food[kind].",
+      );
+    if (new Set(all).size < all.length) fail("Each place can be there only once.", n.k.at);
+    return all.map(Number);
   }
   /** A place in a row, as a whole number that surely lies in it. Reading does the same (`choose`): otherwise what goes to a place that there isn't would be lost. */
   function inRow(k: Num, { of: row }: Extract<Expr, { t: "index" }>): Num {
-    const e = names.get(who_({ of: row }) ?? "");
-    if (k.constant || !e || !("n" in e)) return k;
+    const e = rowIn(row);
+    if (k.constant || !e) return k;
     let v = k.kind === "i" || ["floor", "real", "index"].includes(k.op) ? k : calc("floor", k);
     if (!(bounds(v)[0] >= 0)) v = max(v, 0);
     if (!(bounds(v)[1] <= e.n - 1)) v = calc("min", v, e.n - 1);
@@ -1462,16 +1692,72 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     const from = s.from.map((x) => side(x, env, false)),
       hunts = from.some((f) => f.kind === "other"),
       to = s.to.map((x) => side(x, env, true)),
-      muchAt = s.much?.at,
       much = s.much && ev(s.much, { ...env, other: hunts ? "arrow" : false }),
-      each_of = !from.length && to.length === 1 && !to[0].pick?.k ? (to[0].entry?.n ?? 1) : 1, // `-> food at 0.01`: so much of each
+      label = s.label?.name ?? null,
+      part = [...from, ...to].find((x) => x.pick?.part);
+    if (much instanceof XY) fail("How much an arrow moves is a number, and this is a direction.", s.much?.at);
+    if (label && (names.has(label) || taken(label) || values[label]))
+      fail(`There is already something called \`${label}\`.`, s.label!.at);
+    let flow: Num;
+    if (!part) flow = moves(s, { from, to, much, label }, env);
+    else {
+      // Between parts of rows it is as if it stood there once for each of their places
+      const { length } = part.pick!.part!,
+        same = (many: number, at: At, what = "") =>
+          many === length ||
+          fail(
+            `\`${src(part.at)}\` has ${length} places, and \`${src(at)}\` has ${many}${what}.`,
+            at,
+            "An arrow between parts of rows stands for one arrow for each of their places, so they have to be of the same length.",
+          ),
+        one = (x: PartSide, k: number): Side => {
+          const row = x.entry && x.entry.n > 1 && !x.pick && !x.turn;
+          if (x.pick?.by) fail("`.next` and `.before` belong to whole rows.", x.at, "Say which part it is: food[1..3]");
+          if (row || x.pick?.part) same(x.pick?.part?.length ?? x.entry!.n, x.at);
+          return {
+            ...x,
+            share: x.share && picked(x.share, k),
+            pick: x.pick?.part ? { k: num(x.pick.part[k]) } : row ? { k: num(k) } : x.pick,
+          };
+        };
+      if (much && much.shape > 1) same(much.shape, s.much!.at, " numbers");
+      charge(length * (env.arrows.length + length), s.at); // what is taken from a row by many arrows depends on all of them
+      flow = listed(
+        Array.from({ length }, (_, k) =>
+          moves(
+            s,
+            {
+              from: from.map((x) => one(x, k)),
+              to: to.map((x) => one(x, k)),
+              much: much && picked(much, k),
+              label: label && `${label} ${k}`,
+            },
+            env,
+          ),
+        ),
+      );
+    }
+    if (label) {
+      env.vars.set(label, { value: flow, ast: null });
+      env.labels.add(label);
+    }
+  }
+  /** The name of an arrow as the laws have it: if it is about parts of rows, there are several of them, and each has a number behind its name. */
+  const nameOf = (label: string): string => label.split(" ")[0];
+  /** One arrow, whose sides and amount are worked out. Gives back how much it really moves. */
+  function moves(
+    s: Of<"arrow"> & Here,
+    { from, to, much, label }: { from: Side[]; to: Side[]; much: Num | null; label: string | null },
+    env: Env,
+  ): Num {
+    const muchAt = s.much?.at,
+      each_of = !from.length && to.length === 1 && !to[0].pick?.k && !to[0].turn ? (to[0].entry?.n ?? 1) : 1, // `-> food at 0.01`: so much of each
       row = from.find((f) => f.entry && f.entry.n > 1 && !f.pick)?.entry; // what moves as a whole row
-    if (much instanceof XY) fail("How much an arrow moves is a number, and this is a direction.", muchAt);
     const v = much && each_of > 1 && much.shape === 1 ? add(number(much, muchAt), num(Array(each_of).fill(0))) : much;
     if (row && v && v.shape > 1 && v.shape !== row.n)
       fail(`\`${row.name}\` has ${row.n} numbers, and this amount has ${v.shape}.`, muchAt);
     for (const t of to)
-      if (t.entry && t.entry.n > 1 && !t.pick?.k) {
+      if (t.entry && t.entry.n > 1 && !t.pick?.k && !t.turn) {
         const wide = v && v.shape > 1 ? v.shape : (row?.n ?? 1);
         if (wide !== t.entry.n)
           fail(
@@ -1482,6 +1768,14 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             wide === 1
               ? `For example ${t.entry.name}[0], or an amount that is a row itself: at 0.1 * share(${t.entry.name})`
               : "",
+          );
+        const [a, b] = [row?.names, t.entry.names],
+          odd = b && !t.pick && a?.find((n, k) => b.includes(n) && b[k] !== n);
+        if (odd)
+          fail(
+            `\`${odd}\` has another place in \`${t.entry.name}\` than in \`${row!.name}\`.`,
+            t.at,
+            "Whole rows go over place by place, whatever their places are called. Declare the names in the same order.",
           );
       }
     for (const f of from)
@@ -1521,23 +1815,17 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }
     if (env.closed && from.some((f) => f.kind === "water" || f.kind === "soup" || f.kind === "other"))
       fail(`Below \`${env.closed}\` a cell can only give away what it has.`, s.at, "What it takes stands below `each step`.");
-    if (s.label && (names.has(s.label.name) || functions[s.label.name] || values[s.label.name]))
-      fail(`There is already something called \`${s.label.name}\`.`, s.label.at);
-    if (s.label) {
-      const n = v && v.shape > 1 ? v.shape : (row?.n ?? 1);
-      env.vars.set(s.label.name, { value: node("flow", [], n, "f", s.label.name), ast: null });
-      env.labels.add(s.label.name);
-    }
     env.arrows.push({
       at: s.at,
       muchAt,
-      label: s.label?.name ?? null,
+      label,
       from,
       to,
       much: v ? number(v, muchAt) : null,
       guard: env.guard ?? null,
       inside: env.inside,
     });
+    return node("flow", [], v && v.shape > 1 ? v.shape : (row?.n ?? 1), "f", label);
   }
 
   // --- what a cell does, line by line
@@ -1665,6 +1953,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           `${n.name} -> child.${n.name} at 0.3 * ${n.name}`,
         );
       if (e.what !== "gene" && e.what !== "memory") fail(`\`${n.name}\` is ${ARTICLE[e.what]}, a daughter has no own one.`, n.at);
+      if (e.what === "gene" && e.rows) fail("A table is always copied, with mistakes. It can't be set.", n.at);
       env.child.set(n.name, fitting(e, v, s.value.at));
       return;
     }
@@ -1759,7 +2048,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             : "Take another name.",
       );
     }
-    if ((s.params && functions[s.name]) || (values[s.name] && !AT_PLACES.includes(s.name)))
+    if ((s.params && taken(s.name)) || (values[s.name] && !AT_PLACES.includes(s.name)))
       fail(
         `\`${s.name}\` is a word of the language, take another name.`,
         s.nameAt,
@@ -1775,7 +2064,6 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           ? { many, ast: s.value, env: snap }
           : { value: v, ast: s.value, env: snap },
     );
-    locals.set(s.name, s.nameAt);
   }
   const nets: Net[] = [];
   /** think with 8 units about ... says ...: a small net. Its weights are genes, its units remember. */
@@ -1812,7 +2100,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           g.t === "compare" && g.op === ">=" && g.a.t === "name" && g.b.t === "number" && g.b.v === 0
             ? names.get(g.a.name)
             : undefined;
-      if (e?.what !== "gene")
+      if (e?.what !== "gene" || e.rows)
         fail("Which senses reach the net can depend on a gene with a number for each: through holds >= 0", g.at);
       if (e.n !== n) fail(`\`${e.name}\` has ${e.n} numbers, and there are ${n} senses.`, g.at);
       used.add(e.name);
@@ -1821,7 +2109,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     const says: Record<string, number> = {};
     for (const o of s.says) {
       const e = o.many?.t === "name" ? names.get(o.many.name) : undefined,
-        row = e && "n" in e && e.n > 1 ? e : null,
+        row = e && "n" in e && e.n > 1 && !(e.what === "gene" && e.rows) ? e : null,
         many = !o.many ? 1 : (row?.n ?? constant(o.many));
       if (row) used.add(row.name);
       if (!Number.isInteger(many) || many < 1 || many > 32) fail("An output has 1 to 32 numbers.", o.at);
@@ -1861,7 +2149,6 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         env.extra?.set(o.name, v);
       }
       env.vars.set(o.name, { value: v, ast: null, always: !!env.guard });
-      locals.set(o.name, o.at);
     }
   }
 
@@ -1885,14 +2172,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           },
           { dark },
         );
-      run(
-        of("place").filter((s) => ["arrow", "if", "else", "every"].includes(s.t)),
-        env,
-      );
+      turn = of("place").filter((s) => ["arrow", "if", "else", "every"].includes(s.t));
+      run(turn, env);
       const rule = new Rule(),
-        { after, flows } = settle(env.arrows, { rule, start: own_, fail }),
+        { after, flows } = settle(env.arrows, { rule, start: own_, fail, charge }),
         finish = resolved(flows, (label) =>
-          fail(`\`${label}\` depends on itself.`, env.arrows.find((a) => a.label === label)?.at),
+          fail(`\`${nameOf(label)}\` depends on itself.`, env.arrows.find((a) => a.label === label)?.at),
         );
       outside = env.arrows.reduce((s, a) => s + (a.outside ?? 0), 0);
       return [...after]
@@ -1907,7 +2192,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       const k = Number(c.args[1].data);
       return where(
         c,
-        rebuilt(x.args[1], (y) => (y.op === "pick" && y.args[0].op === "here" && y.data === k ? y.args[0] : null)),
+        rebuilt(x.args[1], (y) =>
+          y.shape > 1 ? y : y.op === "pick" && y.args[0].op === "here" && y.data === k ? y.args[0] : null,
+        ), // (other rows stay as they are: they may have another length)
         each_alone(x.args[2], done),
       );
     };
@@ -1948,14 +2235,17 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }, num(0));
   begin.begin = begin;
   const env = base("cell", { ...begin, mem: new Map(begin.mem) }, { nets: true, losses: true, rule, extra: new Map() });
-  if (eachStep[0]) run(eachStep[0].block, env);
+  if (eachStep[0]) run((turn = eachStep[0].block), env);
   const sets = new Map<string, Num | XY>();
   attempt(() => {
-    const flown = settle(env.arrows, { rule, start: begin.own, fail }),
-      all = new Map<string, Num>([...own.map((e) => [`lost ${e.name}`, num(0)] as const), ...flown.flows]),
+    const flown = settle(env.arrows, { rule, start: begin.own, fail, charge }),
+      all = new Map<string, Num>([
+        ...own.map((e) => [`lost ${e.name}`, num(e.n > 1 ? Array<number>(e.n).fill(0) : 0)] as const),
+        ...flown.flows,
+      ]),
       finish = resolved(all, (label) =>
         fail(
-          `How much is taken can't depend on \`${label}\`, on what a cell really gets in the same step.`,
+          `How much is taken can't depend on \`${nameOf(label)}\`, on what a cell really gets in the same step.`,
           env.arrows.find((a) => a.label === label)?.muchAt ?? env.arrows.find((a) => a.label === label)?.at,
           "That is only known when all have taken. Let the cell remember it for the next step.",
         ),
@@ -1984,11 +2274,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           "What it really gets is only known when all have taken. Let the cell remember it for the next step.",
         );
     }
+    turn = dies[0]?.block ?? [];
     const cond = dies[0] ? truth(ev(dies[0].when, env2), dies[0].when.at) : num(false);
     if (dies[0]?.block.length) {
       const inner: Env = { ...env2, guard: cond, vars: new Map(), closed: "dies when" };
       run(dies[0].block, inner);
-      for (const [label, v] of settle(env2.arrows, { rule, start: flown.after, fail }).flows) all.set(label, v);
+      for (const [label, v] of settle(env2.arrows, { rule, start: flown.after, fail, charge }).flows) all.set(label, v);
     }
     for (const e of own)
       if (e.kept && !env2.arrows.some((a) => a.from.some((f) => f.entry === e)))
@@ -2033,6 +2324,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   }
   /** When a cell divides, and what the daughter gets. */
   function split(when_: Of<"divides" | "dies">): Divided {
+    turn = when_.block;
     const state = asStored({ water: near, soup }),
       env = base(
         "cell",
@@ -2041,12 +2333,14 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       ),
       when = truth(ev(when_.when, env), when_.when.at),
       kids = env.child!;
-    run(when_.block, env);
+    run(turn, env);
     const rule = new Rule(),
-      { after, child, flows } = settle(env.arrows, { rule, start: state.own, fail }),
+      { after, child, flows } = settle(env.arrows, { rule, start: state.own, fail, charge }),
       mine = new Map<string, Num>(),
       kid = new Map<string, Num>(),
-      finish = resolved(flows, (label) => fail(`\`${label}\` depends on itself.`, env.arrows.find((a) => a.label === label)?.at));
+      finish = resolved(flows, (label) =>
+        fail(`\`${nameOf(label)}\` depends on itself.`, env.arrows.find((a) => a.label === label)?.at),
+      );
     for (const e of own) {
       const name = e.carried?.name ?? "energy",
         gets = child.get(e),
@@ -2075,6 +2369,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   }
   const parted = divides[0] ? attempt(() => split(divides[0])) : null,
     byText = byAst as Expr | null;
+  turn = [];
   if (byText)
     attempt(() => {
       by = number(ev(byText, base("cell", { gene })), byText.at);
@@ -2106,7 +2401,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       };
     view.cells = cellColour(
       cells ? cells.by.map(seen) : [{ value: node("gene", [], 1, "f", kin), angle: true, word: false }],
-      own[0] && { now: state.own.get(own[0])!, usual: 1 },
+      own[0] && { now: div(own[0].n > 1 ? sum(state.own.get(own[0])!) : state.own.get(own[0])!, own[0].n), usual: 1 },
     );
     const there = base("place", { water: near, soup, spot: null }, { show: true }),
       shown = places
@@ -2177,7 +2472,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       case "own":
         return thing("amount", [e.carried?.name ?? "energy"], e.n);
       case "gene":
-        return thing("gene", [e.gene.name], e.n, e.gene.kind === "bits");
+        return thing("gene", [e.gene.name], e.gene.n, e.gene.kind === "bits");
       case "memory":
         return thing("memory", [e.carried.name, ...(e.second ? [e.second.name] : [])], e.n, e.type === "word");
     }
@@ -2236,11 +2531,17 @@ function formOf(waters: (Water | Soup)[], parts: (Gene | Carried | Net)[], names
       });
     if (e.what === "gene") {
       const { kind, low, high } = e.gene;
-      put(`cell.${e.name}`, kind === "bits" ? "U16" : kind === "count" ? "I16" : "F16", ["cells", ...row(e.n)], {
-        ...called(e.name),
-        ...(kind === "bits" ? {} : { low, high }),
-        lies: { gene: e.gene },
-      });
+      put(
+        `cell.${e.name}`,
+        kind === "bits" ? "U16" : kind === "count" ? "I16" : "F16",
+        ["cells", ...row(e.rows?.n ?? 1), ...row(e.n)],
+        {
+          ...called(e.name),
+          ...(e.rows?.names ? { rows: e.rows.names } : {}),
+          ...(kind === "bits" ? {} : { low, high }),
+          lies: { gene: e.gene },
+        },
+      );
     }
     if (e.what === "memory")
       put(

@@ -41,8 +41,9 @@ export interface Field {
   name: string;
   kind: Kind;
   shape: ("side" | "cells" | "first" | "births" | number)[];
-  /** What the places of a row are called, if they have names. */
+  /** What the places of a row are called, if they have names, and the rows of a table. */
   names?: string[];
+  rows?: string[];
   low?: number;
   high?: number;
   /** Has to be smaller than this. */
@@ -86,7 +87,7 @@ export const shaped = (
 export const bytesOf = (form: Field[], of: { side: number; cells: number }): number =>
   form.reduce((sum, f) => sum + BYTES[f.kind] * size(shaped(f.shape, of)), 0);
 
-/** All that is wrong with a state. */
+/** All that is wrong with a state, or with a change of laws. */
 export class Misfits extends Error {
   list: string[];
   constructor(list: string[]) {
