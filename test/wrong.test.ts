@@ -266,13 +266,19 @@ for (const [what, parts, words, at] of [
   ["an arrow that moves a cell", { step: "    met -> energy at 1" }, "met.energy -> energy at 10% * met.energy", "met ->"],
   ["something inherited, taken from one", { step: "    met.teeth -> energy at 1" }, "`teeth` is inherited", "met.teeth"],
   [
+    "how much is taken from one depends on what one gets",
+    { step: "    meal: grass -> energy at 0.1 * grass\n    met.energy -> energy at 0.1 * max(meal, 0) * met.energy" },
+    "How much a cell wants to take can't depend on what it gets",
+    "max(meal",
+  ],
+  [
     "something taken when dividing",
     { divides: "    met.energy -> energy at 1" },
     "a cell can only give away what it has",
     "met.energy",
   ],
   ["what one takes can be below 0", { step: "    met.energy -> energy at met.fear" }, "can be below 0", "met.fear"],
-  ["what lies at places, of a cell", { step: "    fear = met.grass" }, "lies at places, cells don't have it", "met.grass"],
+  ["what lies at places, of a cell", { step: "    fear = met.grass" }, "lies at places, others don't have it", "met.grass"],
   [
     "what another one is just working out",
     { step: "    meal = 1\n    fear = met.meal" },
@@ -701,6 +707,39 @@ for (const [what, parts, words] of [
       step: "    fear = met.a40",
     },
     /Too much has to be worked out/,
+  ],
+  [
+    "long rows from one",
+    {
+      cell: "  has store[64]",
+      step: Array.from({ length: 3000 }, (_, k) => `    met.store -> store at 0.0001 * ${k} * met.store`).join("\n"),
+    },
+    /Too much has to be worked out/,
+  ],
+  [
+    "what a row from one, or from all others, takes long to work out",
+    {
+      cell: "  has store[64]\n  has hoard[64]",
+      step: [
+        "    a0 = store",
+        ...Array.from({ length: 400 }, (_, k) => `    a${k + 1} = a${k} * 0.999 + 0.0001`),
+        ...Array.from(
+          { length: 300 },
+          (_, k) => `    met.store -> store at 0.0001 * ${k} * a400\n    other.hoard -> hoard at 0.0001 * a400`,
+        ),
+      ].join("\n"),
+    },
+    /Too much has to be worked out/,
+  ],
+  [
+    "many numbers for the one that is met",
+    {
+      cell: "  has store[60]",
+      step: Array.from({ length: 5 }, (_, k) => `    met.store -> store at 0.001 * (energy + ${k}) * sigmoid(store + ${k})`).join(
+        "\n",
+      ),
+    },
+    /Each cell would have to put down/,
   ],
   [
     "many bites at one",

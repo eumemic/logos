@@ -1,6 +1,25 @@
 // Arrows. All arrows of a step happen together at its end: their amounts are worked out from what there was at its beginning. Nobody gets more than there is. If several cells want something from the
 // same square, it is as if they came one after the other: each takes its part of what is left, and in the end all get the same for the same wish. What a cell has itself, and what it gets in this step, is paid out in the order in which the arrows are written.
-import { add, calc, div, each, listed, max, min, mul, node, num, seen, shifted, sub, sum, where, whole, XY } from "./graph.ts";
+import {
+  add,
+  calc,
+  div,
+  each,
+  isThere,
+  listed,
+  max,
+  min,
+  mul,
+  node,
+  num,
+  seen,
+  shifted,
+  sub,
+  sum,
+  where,
+  whole,
+  XY,
+} from "./graph.ts";
 import type { Num, Rule, Soup, Water } from "./graph.ts";
 import { fixed } from "./facts.ts";
 import type { At } from "./parse.ts";
@@ -93,6 +112,20 @@ export const myPart = (v: Num, off?: XY | null): Num => {
   return s === false ? ZERO : s ? where(s, grain(v), 0) : grain(v);
 };
 
+/** What the cell that I meet works out with the same formula: what is mine in it is its own there, and what it knows of me is mine. Two who meet each other know the same of each other, so nobody has to ask what the other one wants. */
+function inTurn(v: Num, met: Num): Num {
+  const known = new Map<Num, boolean>(),
+    isOfBoth = (n: Num): boolean => {
+      if (!known.has(n)) known.set(n, n === met || n.args.some(isOfBoth));
+      return known.get(n)!;
+    },
+    same = ["const", "table", "index", "tick", "rate"]; // for all cells
+  return where(
+    isThere(met),
+    rebuilt(v, (n) => (n.op === "seen" && n.args[0] === met ? n.data : isOfBoth(n) || same.includes(n.op) ? null : seen(met, n))),
+    0,
+  );
+}
 /** Something that a place works out, as the place so far away works it out for itself. */
 const seenFrom = (v: Num, off: Num[], fail: (text: string) => never): Num =>
   rebuilt(v, (n) => {
@@ -167,7 +200,16 @@ export function settle(
     hunts = arrows.filter((a) => a.from.some((f) => f.kind === "other" || f.kind === "known")),
     /** Who takes something: with `pairs` from all others, and `lost` is what they all take from me; or `wish` from a single cell. */
     prey = new Map<Amount, { a: Arrow; pairs?: Pair[]; lost?: Num; wish?: Num }[][]>(),
-    caught = new Map<Arrow, Num[]>();
+    caught = new Map<Arrow, Num[]>(),
+    alone: Map<Num, Num>[] = [],
+    /** One place of a row by itself. What has been worked out for one arrow is there for the next one, and everything new counts as work. */
+    placed = (row: Num, e: number, at: At): Num => {
+      const done = (alone[e] ??= new Map()),
+        before = done.size,
+        out = picked(row, e, done);
+      charge(done.size - before, at);
+      return out;
+    };
   for (const a of hunts) {
     if (a.from.length > 1) fail("Only one thing can be taken from others in one arrow.", a.at, "Write an arrow for each.");
     const f = a.from[0],
@@ -203,11 +245,12 @@ export function settle(
       if (k?.constant && Number(k.data) !== e) return;
       if (f.who) {
         // Whoever wants everything gets it to the last crumb: otherwise something would be left when the amount is rounded
-        const all = seen(f.who, picked(start.get(from)!, e)),
-          some = picked(wish, e);
+        if (from.n > 1) charge(8, a.at);
+        const all = seen(f.who, placed(start.get(from)!, e, a.at)),
+          some = placed(wish, e, a.at);
         return void hunts.push({ a, wish: where(calc(">=", some, all), upwards(all), grain(some)) });
       }
-      const pairs = apart(picked(wish, e), (why) => fail("This amount can't be worked out.", a.muchAt ?? a.at, why));
+      const pairs = apart(placed(wish, e, a.at), (why) => fail("This amount can't be worked out.", a.muchAt ?? a.at, why));
       if (pairs.length > MOST)
         fail(
           "This amount depends on too many properties of the others at once.",
@@ -223,14 +266,18 @@ export function settle(
   for (const [entry, places] of prey) {
     const have = start.get(entry)!,
       gone = places.map((hunts, e) => {
-        const single = hunts.flatMap(({ a, wish }) => (wish ? [{ a, wish, who: a.from[0].who! }] : [])),
-          bitten = positive(hunts.reduce<Num>((s, h) => (h.lost ? add(s, h.lost) : s), ZERO)),
-          wanted = single.length ? node("wanted", [], 1, "f", rule.singles++) : null, // what those want of me who know me
+        const bitten = positive(hunts.reduce<Num>((s, h) => (h.lost ? add(s, h.lost) : s), ZERO)),
           its = picked(have, e),
-          both = (a: Num, b: Num) => (constant(bitten) === 0 ? b : add(a, b)),
+          // Whoever takes something from a single cell: from the one that it meets, or from one that it remembers
+          single = hunts.flatMap(({ a, wish }) => (wish ? [{ a, wish, who: a.from[0].who! }] : [])),
+          [mutual, others] = [true, false].map((is) => single.filter(({ who }) => (who.op === "met") === is)),
+          wish = mutual.reduce<Num>((s, x) => add(s, x.wish), ZERO),
+          asMuch = mutual.length ? inTurn(wish, mutual[0].who) : ZERO, // what the one that I meet wants of me
+          wanted = others.length ? node("wanted", [], 1, "f", rule.singles++) : ZERO, // and what those want who remember me
+          all = add(add(bitten, asMuch), wanted),
           /** Nobody loses more than it has. Whoever takes something from a single cell works that out for it, from the same numbers. */
-          partOf = (of: (v: Num) => Num) => min(1, div(of(its), max(wanted ? both(of(bitten), of(wanted)) : of(bitten), 1e-9))),
-          part = partOf((v) => v);
+          partOf = (has: Num, wanted: Num) => min(1, div(has, max(wanted, 1e-9))),
+          part = partOf(its, all);
         for (const { a, pairs } of hunts) {
           if (!pairs) continue;
           const { off } = a.from[0],
@@ -241,20 +288,14 @@ export function settle(
           if (!caught.has(a)) caught.set(a, []);
           caught.get(a)!.push(div(positive(got), a.from[0].share!));
         }
-        for (const { a, wish, who } of single) {
-          rule.wants.push([wanted!.data, who, wish]);
+        for (const { a, wish: mine, who } of single) {
+          const of = (v: Num) => (constant(v) === 0 ? ZERO : seen(who, v)),
+            ofIt = add(add(of(bitten), who.op === "met" ? wish : of(asMuch)), of(wanted));
+          if (who.op !== "met") rule.wants.push([wanted.data, who, mine]);
           if (!caught.has(a)) caught.set(a, []);
-          caught.get(a)!.push(
-            div(
-              mul(
-                wish,
-                partOf((v) => seen(who, v)),
-              ),
-              a.from[0].share!,
-            ),
-          );
+          caught.get(a)!.push(div(mul(mine, partOf(of(its), ofIt)), a.from[0].share!));
         }
-        return wanted ? min(both(bitten, wanted), its) : mul(bitten, part);
+        return single.length ? min(all, its) : mul(bitten, part);
       }),
       lost = entry.n > 1 ? listed(gone) : gone[0];
     after.set(entry, max(sub(have, lost), 0));

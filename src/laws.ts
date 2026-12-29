@@ -838,6 +838,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   const aCell = (n: Expr, env: Env, under: Entry[] = []): boolean => {
     charge(1, n.at);
     if (n.t === "if") return aCell(n.yes, env, under) || aCell(n.no, env, under);
+    if (n.t === "call" && n.f.t === "name") {
+      const f = env.vars.get(n.f.name)?.fn ?? names.get(n.f.name);
+      if (f?.what !== "formula" || f.params?.length !== n.args.length || under.includes(f)) return false;
+      const params = new Map(f.params.map((p, k) => [p.name, { ast: n.args[k], env }]));
+      return aCell(f.value, { ...env, vars: new Map(), params }, [...under, f]);
+    }
     if (n.t !== "name") return false;
     const p = env.params?.get(n.name),
       v = env.vars.get(n.name),
@@ -849,12 +855,30 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       return !e.params && !under.includes(e) && aCell(e.value, { ...env, vars: new Map(), params: null }, [...under, e]);
     return !e && ["met", "me", "child", "nobody"].includes(n.name);
   };
-  let atFirst: State = {}; // what every cell has at the beginning of a step
+  /** What stands behind the point in other.x and front.x: something that another cell has, too, or nothing for its speed and age. */
+  function another(n: Extract<Expr, { t: "dot" }>, env: Env): Entry | undefined {
+    if (n.name === "speed" || n.name === "age") return undefined;
+    const e = names.get(n.name);
+    if (!e) {
+      if (env.vars.has(n.name))
+        fail(
+          `\`${n.name}\` is worked out in this step, and the others are just doing the same.`,
+          n.nameAt,
+          "Make it a formula of the cell (outside of `each step`), or let cells remember it.",
+        );
+      return unknown(n.name, n.nameAt, env);
+    }
+    if (e.what === "broken") throw new Skip();
+    if (e.what === "water" || e.what === "soup") fail(`\`${n.name}\` lies at places, others don't have it.`, n.nameAt);
+    used.add(n.name);
+    return e;
+  }
+  let atFirst: State = {}, // what every cell has at the beginning of a step
+    atFirstKnown: At | undefined; // and where laws speak of what single others are like
   const numbers = new Set<Num>(); // what is known of single others
   /** Something that a single other cell has, inherits or remembers: what it says about itself. */
   function known(who: Num, n: Extract<Expr, { t: "dot" }>, env: Env, all = false): Num | XY {
-    const e = names.get(n.name),
-      whose = src(n.of.at);
+    const whose = src(n.of.at);
     if (!env.knows) unknownHere(n.at);
     if (has(who, "born"))
       fail(
@@ -863,20 +887,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         `What she gets can be said: child.${n.name} = ...`,
       );
     if (has(who, "me")) fail(`\`${whose}\` is the cell itself.`, n.at, `Its own is just \`${n.name}\`.`);
-    if (n.name !== "speed" && n.name !== "age") {
-      if (!e) {
-        if (env.vars.has(n.name))
-          fail(
-            `\`${n.name}\` is worked out in this step, and the others are just doing the same.`,
-            n.nameAt,
-            "Make it a formula of the cell (outside of `each step`), or let cells remember it.",
-          );
-        return unknown(n.name, n.nameAt, env);
-      }
-      if (e.what === "broken") throw new Skip();
-      if (e.what === "water" || e.what === "soup") fail(`\`${n.name}\` lies at places, cells don't have it.`, n.nameAt);
-      used.add(n.name);
-    }
+    const e = another(n, env);
+    atFirstKnown ??= n.at;
     const v =
       all && e?.what === "gene"
         ? atFirst.gene!(e)
@@ -1300,22 +1312,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         n.at,
         `Say what is to be done with all of them: sum(${src(n.at)}), or take something from them with an arrow: other.energy -> energy at 10% * other.energy`,
       );
-    const e = names.get(n.name),
+    const e = another(n, env),
       off = n.of.t === "call" ? reach(offset(n.of.args, env, n.of.at), n.of.at) : null;
-    if (n.name !== "speed" && n.name !== "age") {
-      if (!e) {
-        if (env.vars.has(n.name))
-          fail(
-            `\`${n.name}\` is worked out in this step, and the others are just doing the same.`,
-            n.nameAt,
-            `Make it a formula of the cell (outside of \`each step\`), or let cells remember it.`,
-          );
-        return unknown(n.name, n.nameAt, env);
-      }
-      if (e.what === "broken") throw new Skip();
-      if (e.what === "water" || e.what === "soup") fail(`\`${n.name}\` lies at places, others don't have it.`, n.nameAt);
-      used.add(n.name);
-    }
     const state = env.state.begin ?? env.state,
       v =
         all && e?.what === "gene"
@@ -1324,8 +1322,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
               { t: "name", name: n.name, at: n.nameAt },
               { ...env, vars: new Map(), params: null, other: false, shift: null, state },
             ),
-      key = (asCell(v) && foreign(n.at)) || (off ? offsets.push(off) - 1 : null),
+      key = off ? offsets.push(off) - 1 : null,
       wrap = (x: Num) => node("theirs", [x], x.shape, x.kind, key);
+    if (asCell(v)) return foreign(n.at);
     return v instanceof XY ? new XY(wrap(v.x), wrap(v.y)) : v.constant ? v : wrap(v);
   }
 
@@ -2495,19 +2494,18 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         begin: null,
       },
       env2 = base("cell", state, { labels: env.labels, losses: true, knows: true });
-    for (const t of rule.takes) {
-      const w = finish(t.args[0]);
-      let deep = false;
-      rebuilt(w, (x) => {
-        if (["scoop", "caught"].includes(x.op)) deep = true;
-        return null;
-      });
-      if (deep)
+    const gets = (v: Num) => has(v, "scoop") || has(v, "caught"),
+      wants = (at?: At) =>
         fail(
           "How much a cell wants to take can't depend on what it gets in the same step.",
-          env.arrows.find((a) => a.from.some((f) => f.entry?.water === t.data[0]))?.at,
+          at,
           "What it really gets is only known when all have taken. Let the cell remember it for the next step.",
         );
+    for (const t of rule.takes)
+      if (gets(finish(t.args[0]))) wants(env.arrows.find((a) => a.from.some((f) => f.entry?.water === t.data[0]))?.at);
+    for (const a of env.arrows) {
+      const f = a.from.find((f) => f.kind === "other" || f.kind === "known");
+      if (f && [a.amount, f.who].some((v) => v && gets(finish(v)))) wants(a.muchAt ?? a.at);
     }
     turn = dies[0]?.block ?? [];
     const cond = dies[0] ? truth(ev(dies[0].when, env2), dies[0].when.at) : num(false);
@@ -2723,6 +2721,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   // Where the lines stand to which what the writer can't do belongs
   const all = (s: Statement): Statement[] => [s, ...("block" in s ? s.block.flatMap(all) : [])],
     spots = {
+      known: atFirstKnown,
       net: eachStep.flatMap(all).find((s) => s.t === "think")?.at,
       soup: [...names.values()].find((e) => e.what === "soup")?.at,
       room: of("world").find((s) => s.t === "setting" && s.name === "room")?.at ?? part("cell")[0].at,

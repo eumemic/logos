@@ -103,6 +103,8 @@ const UNITS = 32,
   // From so many words of genes on cells stay where they are. That takes a third of the memory, and their states don't have to hold all genes (births.ts). Cells with fewer genes are sorted by place now and then, so that neighbours lie side by side in memory, which is
   // quicker for them
   LONG = 64,
+  // So many numbers a cell can put down for those who know it
+  TOLD = 256,
   // So many births the card can note down until somebody has to read them
   LOGS = 65_536;
 // The buffer `list` begins with a few counts. From ROW on it says who divides in this step.
@@ -359,11 +361,11 @@ class Layout implements Places {
   }
 
   /** If cells know single others: what each has to put down for them. */
-  placeSingles(world: WorldRule, { born }: Later) {
+  placeSingles(world: WorldRule, later: Later) {
     const ties = world.parts.filter((p): p is Carried => p instanceof Carried && p.cell),
       { wants, singles } = world.lives.rule,
       { from } = world.splits,
-      meets = meetsSomebody(world.lives.rule, lookedAtLater(world));
+      meets = allOf(world.lives.rule, later).some((n) => n.op === "met");
     if (!meets && !ties.length) return;
     const told = new Map<Num, number>();
     let each = 0;
@@ -374,9 +376,13 @@ class Layout implements Places {
       }
     // (one after the other, as far as they are needed)
     const next = (needed: boolean, many = 1) => (needed ? (each += many) - many : -1);
-    const met = next(dependsOn(born, ["met"])),
+    const met = next(dependsOn(later.born, ["met"])),
       gone = next(!!from),
       other = next(!!from && !!this.still, 2);
+    if (each > TOLD)
+      throw new Error(
+        `Each cell would have to put down ${each} numbers in every step for those who know it, and ${TOLD} are the most.`,
+      );
     this.singles = { meets, ties, wanted: wants.length ? singles : 0, each, told, met, gone, other };
   }
   /** Where in `given` it stands who meets whom, four numbers for each square; and what is wanted of each cell, behind everything else. */
@@ -445,7 +451,6 @@ const allOf = ({ takes, scoops, totals, wants }: Rule, { living, born }: Later):
     ...living,
     ...born,
   ]);
-const meetsSomebody = (rule: Rule, later: Later): boolean => allOf(rule, later).some((n) => n.op === "met");
 /** What cells ask for, in rounds. Something can depend on what others put down in the same step: then it has to wait until all have done that, and comes in the
  *  round after them. `later`: what is needed after all of them, `still`: whether cells stay where they are. Gives back [{ takes, scoops, totals, wants, tells }, ...], with the numbers of totals and wants in the rule. */
 function askingRounds(rule: Rule, later: Later, still: boolean): Round[] {
