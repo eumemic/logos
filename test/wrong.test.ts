@@ -998,6 +998,20 @@ for (const [what, parts, words] of [
     null,
   ],
   [
+    "what is left of time, thousands of times over",
+    {
+      step: `    t0 = time\n${Array.from({ length: 900 }, (_, k) => `    t${k + 1} = t${k} + ${k} * age`).join("\n")}\n${Array.from({ length: 3000 }, (_, k) => `    m${k} = mod(t900, ${k + 2})`).join("\n")}`,
+    },
+    /Too much has to be worked out/,
+  ],
+  [
+    "comparisons that are always true, of much that builds on one another",
+    {
+      step: `    a0 = energy\n${Array.from({ length: 900 }, (_, k) => `    a${k + 1} = a${k} + 1`).join("\n")}\n${Array.from({ length: 3000 }, (_, k) => `    b${k} = if a900 > ${-k - 1} then 1 else 0`).join("\n")}`,
+    },
+    null,
+  ],
+  [
     "thousands of arrows",
     { step: Array.from({ length: 1500 }, (_, k) => `    grass -> energy at 0.0001 * grass * ${k}`).join("\n") },
     /Too much builds on one another here/,

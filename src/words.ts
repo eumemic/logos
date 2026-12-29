@@ -7,6 +7,7 @@ import {
   clamp,
   div,
   dot,
+  fromBelow,
   length,
   min,
   max,
@@ -39,6 +40,8 @@ export interface Call {
   known(k: number): number | null;
   /** Says something about the line that isn't wrong, but hardly meant. */
   note(text: string): void;
+  /** Counts so much work, and stops if that is too much. */
+  charge(many: number): void;
 }
 /** A function of the language. */
 export interface Word {
@@ -104,13 +107,16 @@ export const ELSEWHERE: Record<string, string> = {
   neighbors: "`others` says how many other cells are on the square, and near(2) how many there are within 2 squares.",
   neighbours: "`others` says how many other cells are on the square, and near(2) how many there are within 2 squares.",
 };
-/** What is left of x when it is divided by n. Time is divided as a whole number: as any other one it has 24 bits, and from step 16,777,216 on nobody could tell one step from the next. */
-export function left(x: Num, n: Num): Num {
+const hasTime: (n: Num) => boolean = fromBelow((n) => (n.op === "tick" && !n.data) || n.args.some(hasTime));
+/** What is left of x when it is divided by n. Time is divided as a whole number: as any other one it has 24 bits, and from step 16,777,216 on nobody could tell one step from the next. `charge` hears of each calculation that is made anew for that. */
+export function left(x: Num, n: Num, charge: (many: number) => void): Num {
   const by = n.constant ? Number(n.data) : 0,
     done = new Map<Num, Num>();
   /** The same up to whole times n: with what is left of time in the place of time. */
   const less = (x: Num): Num => {
+    if (!hasTime(x)) return x;
     if (!done.has(x)) {
+      charge(1);
       const [a, b] = x.args,
         adds = ["+", "-"].includes(x.op) || (x.op === "*" && [a, b].some((v) => v.constant && Number.isInteger(v.data))), // 2 * time + shift
         [p, q] = adds ? [less(a), less(b)] : x.args;
@@ -202,7 +208,7 @@ export const functions: Record<string, Word> = {
   round: { args: [1, 1], f: ([x]) => calc("floor", add(x, 0.5)), like: "round(x)", says: "the nearest whole number" },
   mod: {
     args: [2, 2],
-    f: ([a, b]) => left(a, b),
+    f: ([a, b], c) => left(a, b, c.charge),
     like: "mod(a, b)",
     says: "what is left when a is divided by b",
   },

@@ -396,6 +396,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   const crowds = new Map<string, Num>(); // how many others are near, for each distance and each place from which that has been asked
   let idCount = 0,
     worked = 0, // how many expressions have been worked out
+    looking = ENOUGH, // so much may still be looked at only to find what is hardly meant. Whoever writes more than that isn't told everything, but isn't refused either
     within = 0, // so many are just being worked out, each a part of the one before
     here: At | undefined, // the last one of these
     lineNow: Line | null = null, // the line of `each step` that is gone through
@@ -863,6 +864,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   /** Whether a knob has a say in this, or something of which nobody can tell. */
   function byKnob(n: any, env: Env, seen = new Set<unknown>()): boolean {
     if (!n || typeof n !== "object" || seen.has(n)) return false;
+    if (looking-- <= 0) return true;
     seen.add(n);
     if (Array.isArray(n)) return n.some((x) => byKnob(x, env, seen));
     if (n.t === "name") {
@@ -1529,6 +1531,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         return x instanceof Num && x.constant && !env.params && !byKnob(n.args[k], env) ? Number(x.data) : null; // (what a function gets may be anything)
       },
       note: (text) => note(n.at, text),
+      charge: (many) => charge(many, n.at),
     });
   }
   /** Whether this is something for each of the others. */
@@ -1610,10 +1613,11 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   }
   /** Refuses a sum over squares in which something is divided by 0 on one of them, as on one's own in grass(there) / length(there). What an `if` leaves out doesn't count, nor what goes through something that keeps it small. */
   function dividesByNothing(n: Num, squares: Squares, at: At): void {
-    const over = need([n]).filter(
-      (x) => x.op === "/" && !x.args[1].constant && bySquare(x.args[1])?.some((v) => Number(v) === 0),
-    );
-    for (let k = 0; over.length && k < squares.x.length; k++) {
+    const all = need([n]),
+      isZero = (x: Num, k: number) => Number(bySquare(x)?.[k] ?? 1) === 0,
+      over = all.filter((x) => x.op === "/" && !x.args[1].constant && bySquare(x.args[1]));
+    for (let k = 0; k < squares.x.length; k++) {
+      if (!over.some((x) => isZero(x.args[1], k)) || (looking -= all.length) <= 0) continue;
       type Known = number | boolean | undefined;
       const values_ = new Map<Num, Known>(),
         known = (x: Num): Known => {
@@ -1637,7 +1641,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         },
         find = (x: Num): boolean => {
           const [a, b, c] = x.args;
-          if (x.op === "/") return (over.includes(x) && Number(known(b)) === 0 && Number(known(a) ?? 1) !== 0) || counts(a);
+          if (x.op === "/") return (!b.constant && isZero(b, k) && Number(known(a) ?? 1) !== 0) || counts(a);
           if (x.op === "where") {
             const is = known(a);
             return is === undefined ? counts(b) || counts(c) : counts(is ? b : c);
@@ -2767,7 +2771,14 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (s.t === "every") {
       const n = constant(s.n);
       if (!Number.isInteger(n) || n < 2 || n > 1e4) fail("every 2 steps, every 100 steps: a whole number from 2 on.", s.n.at);
-      const cond = env.inside === "place" ? calc("==", left(node("tick"), num(n)), 0) : node("every", [], null, "b", n),
+      const cond =
+          env.inside === "place"
+            ? calc(
+                "==",
+                left(node("tick"), num(n), (many) => charge(many, s.at)),
+                0,
+              )
+            : node("every", [], null, "b", n),
         inner = branch(env, both(env.guard, cond));
       run(s.block, inner);
       return joined(env, [{ cond, inner }], s.at);
