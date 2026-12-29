@@ -19,6 +19,7 @@ import {
   shifted,
   Soup,
   sub,
+  sum,
   TURNED,
   unit,
   Water,
@@ -33,7 +34,7 @@ import type { Arrow, Side } from "./flows.ts";
 import type { Divided, WorldRule } from "./wgsl.ts";
 import type { Field, Kind } from "./state.ts";
 import type { CompileOptions, Thing } from "./compile.ts";
-import { apart, bounds, depends, rebuilt, TANGLED } from "./pairs.ts";
+import { apart, bounds, depends, rebuilt } from "./pairs.ts";
 import { ELSEWHERE, functions, power, values } from "./words.ts";
 import { cellColour, placeColour } from "./look.ts";
 import { facts, fixed } from "./facts.ts";
@@ -86,14 +87,17 @@ interface Base {
   inside: "cell" | "place" | null;
 }
 type Here = { at: At };
+/** Where a name gets a value: with `=`, as a function, as the name of an arrow, or by a net. */
+type Valued = { name: string; at: At; by: "=" | "()" | "->" | "net" };
 type Worth = Num | ((word: Num) => Num);
 interface Plain extends Base {
   what: "knob" | "constant";
   value: number;
 }
+/** The name of a place in a row. Several rows can have the same one. */
 interface Element extends Base {
   what: "element";
-  k: number;
+  rows: { row: string; k: number }[];
 }
 interface Formula extends Partial<Base> {
   what: "formula";
@@ -284,7 +288,18 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     for (const s of part(t).slice(1))
       mistakes.push(new Mistake(`There is a part \`${t}\` already, in line ${part(t)[0].at.line + 1}.`, s.at));
 
-  const locals = new Map<string, At>(); // what has been worked out below `each step`, to explain why it isn't known elsewhere
+  /** A statement, and all that stand below it. */
+  const deep = (s: Statement): Statement[] => [s, ...("block" in s ? s.block.flatMap(deep) : [])],
+    /** The names that get a value in these lines, or in those below them. */
+    namesIn = (block: Statement[]) =>
+      block.flatMap(deep).flatMap((s): Valued[] => {
+        if (s.t === "set") return [{ name: s.name, at: s.nameAt, by: s.params ? "()" : "=" }];
+        if (s.t === "arrow" && s.label) return [{ ...s.label, by: "->" }];
+        return s.t === "think" ? s.says.map(({ name, at }) => ({ name, at, by: "net" })) : [];
+      }),
+    /** What is worked out below `each step`, to explain why it isn't known elsewhere. */
+    locals = new Set(of("cell").flatMap((s) => (s.t === "each step" ? namesIn(s.block).map((x) => x.name) : [])));
+  let turn: Statement[] = []; // the lines that are gone through just now, one after the other
 
   // --- names
   /** Gives a name to something. */
@@ -322,9 +337,25 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     memory: "something that a cell remembers",
   };
   const unknown: (n: string, at: At, env: Env, called?: boolean) => never = (n, at, env, called = false) => {
+    const lines = env.under.length ? [] : namesIn(turn).filter((x) => x.name === n && (x.by === "()" || !called)),
+      before = lines.findLast((x) => x.at.line <= at.line),
+      remember = env.inside === "cell" ? `If a cell is to remember it from step to step, write in \`cell\`: remembers ${n}.` : "";
+    if (before?.at.line === at.line) fail(`\`${n}\` has no value yet that could be used here.`, at, remember);
+    if (before)
+      fail(
+        `\`${n}\` only has a value in one of the cases, in line ${before.at.line + 1}.`,
+        at,
+        `Give it one before the \`if\`, or in the other cases, too.`,
+      );
+    if (lines.length)
+      fail(
+        `\`${n}\` is only worked out further down, in line ${lines[0].at.line + 1}.`,
+        at,
+        `One line is worked out after the other, so move that one up.${["=", "()"].includes(lines[0].by) && env.inside === "cell" && !env.closed ? " Or make it a formula of the cell, outside of `each step`: there the order doesn't matter." : ""}`,
+      );
     if (locals.has(n) && env.inside === "cell")
       fail(
-        `\`${n}\` is worked out in \`each step\` and isn't known here any more.`,
+        `\`${n}\` is worked out in \`each step\`, and ${env.under.length ? "a formula outside of it doesn't know it" : "isn't known here any more"}.`,
         at,
         `Let the cell remember it: remembers ${n}. Or make it a formula of the cell, outside of \`each step\`.`,
       );
@@ -658,8 +689,16 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       case "knob":
       case "constant":
         return num(e.value);
-      case "element":
-        return num(e.k);
+      case "element": {
+        const [a, b] = [e.rows[0], e.rows.find((r) => r.k !== e.rows[0].k)];
+        if (b)
+          fail(
+            `\`${n.name}\` is place ${a.k} in \`${a.row}\` and place ${b.k} in \`${b.row}\`.`,
+            n.at,
+            `Within the brackets of a row its own names count: ${a.row}[${n.name}]. If it is to be used elsewhere, too, it needs the same place in both, or write the number.`,
+          );
+        return num(a.k);
+      }
       case "soup":
         return fail(`${n.name} holds very many different words: which one?`, n.at, `${n.name}[word]`);
       case "water":
@@ -716,11 +755,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           ? state.spot(n.name, env.shift)
           : inside === "place"
             ? fail(`\`${n.name}\` isn't known here.`, n.at)
-            : fail(
-                "A cell doesn't know where in the world it is.",
-                n.at,
-                "It only knows what lies around it. A formula in `place` may depend on x and y.",
-              );
+            : namesIn(turn).some((x) => x.name === n.name)
+              ? unknown(n.name, n.at, env)
+              : fail(
+                  "A cell doesn't know where in the world it is.",
+                  n.at,
+                  "It only knows what lies around it. A formula in `place` may depend on x and y.",
+                );
       case "other":
         return fail("`other` stands for the other cells on the square: other.energy", n.at);
       case "child":
@@ -871,8 +912,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (f === "sum" && !env.other && (v0 instanceof XY ? [v0.x, v0.y] : [v0]).some((x) => depends(x) & 2)) {
       const all = (x: Num): Num => {
         if (x.shape > 1) return listed(Array.from({ length: x.shape }, (_, k) => all(node("pick", [x], 1, "f", k))));
-        const p = apart(x);
-        if (!p) return fail("This can't be added up over all others.", n.args[0].at, TANGLED);
+        const p = apart(x, (why) => fail("This can't be added up over all others.", n.args[0].at, why));
         return env.state.sum
           ? env.state.sum(p, awayOf(x))
           : fail(
@@ -926,7 +966,17 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         n.at,
         v instanceof XY ? "The two numbers of a direction are v.x and v.y." : "",
       );
-    return chosen(v, number(ev(n.k, env), n.k.at), n);
+    return chosen(v, number(ev(n.k, inside(n.of, env)), n.k.at), n);
+  }
+  /** Within the square brackets behind a row the names of its own places count. */
+  function inside(row: Expr, env: Env): Env {
+    const name =
+        row.t === "name" ? row.name : row.t === "dot" ? row.name : row.t === "call" && row.f.t === "name" ? row.f.name : "",
+      e = env.params?.has(name) ? undefined : names.get(name),
+      own = e && "names" in e ? e.names : undefined;
+    return own
+      ? { ...env, params: new Map([...own.map((n, k) => [n, { value: num(k) }] as const), ...(env.params ?? [])]) }
+      : env;
   }
   function chosen(v: Num, k: Num, n: Extract<Expr, { t: "index" }>): Num {
     if (!k.constant) return node("choose", [v, k], k.shape, v.kind);
@@ -1075,7 +1125,11 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (d.size.length > 1) {
       d.size.forEach((x, k) => {
         if (x.t !== "name") fail("Several things in square brackets are the names of its places: matter[red, green, blue]", x.at);
-        declare(x.name, x.at, { what: "element", k, inside: null, ...NAMED });
+        const old = names.get(x.name);
+        if (old?.what !== "element")
+          declare(x.name, x.at, { what: "element", rows: [{ row: d.name, k }], inside: null, ...NAMED });
+        else if (old.rows.at(-1)!.row === d.name) fail(`\`${d.name}\` has two places called \`${x.name}\`.`, x.at);
+        else old.rows.push({ row: d.name, k });
         used.add(x.name);
       });
       return { n: d.size.length, names: d.size.map((x) => (x.t === "name" ? x.name : "")) };
@@ -1345,7 +1399,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       n = n.of;
     }
     if (n.t === "index") {
-      const k = number(ev(n.k, env), n.k.at);
+      const k = number(ev(n.k, inside(n.of, env)), n.k.at);
       if (names.get(who_(n) ?? "")?.what === "soup") word = whole(k);
       else if (k.shape > 1) fail("One place at a time.", n.k.at);
       else pick = { k: inRow(k, n), at: n.k.at };
@@ -1482,6 +1536,14 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             wide === 1
               ? `For example ${t.entry.name}[0], or an amount that is a row itself: at 0.1 * share(${t.entry.name})`
               : "",
+          );
+        const [a, b] = [row?.names, t.entry.names],
+          odd = b && !t.pick && a?.find((n, k) => b.includes(n) && b[k] !== n);
+        if (odd)
+          fail(
+            `\`${odd}\` has another place in \`${t.entry.name}\` than in \`${row!.name}\`.`,
+            t.at,
+            "Whole rows go over place by place, whatever their places are called. Declare the names in the same order.",
           );
       }
     for (const f of from)
@@ -1775,7 +1837,6 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           ? { many, ast: s.value, env: snap }
           : { value: v, ast: s.value, env: snap },
     );
-    locals.set(s.name, s.nameAt);
   }
   const nets: Net[] = [];
   /** think with 8 units about ... says ...: a small net. Its weights are genes, its units remember. */
@@ -1861,7 +1922,6 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         env.extra?.set(o.name, v);
       }
       env.vars.set(o.name, { value: v, ast: null, always: !!env.guard });
-      locals.set(o.name, o.at);
     }
   }
 
@@ -1885,10 +1945,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           },
           { dark },
         );
-      run(
-        of("place").filter((s) => ["arrow", "if", "else", "every"].includes(s.t)),
-        env,
-      );
+      turn = of("place").filter((s) => ["arrow", "if", "else", "every"].includes(s.t));
+      run(turn, env);
       const rule = new Rule(),
         { after, flows } = settle(env.arrows, { rule, start: own_, fail }),
         finish = resolved(flows, (label) =>
@@ -1948,7 +2006,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }, num(0));
   begin.begin = begin;
   const env = base("cell", { ...begin, mem: new Map(begin.mem) }, { nets: true, losses: true, rule, extra: new Map() });
-  if (eachStep[0]) run(eachStep[0].block, env);
+  if (eachStep[0]) run((turn = eachStep[0].block), env);
   const sets = new Map<string, Num | XY>();
   attempt(() => {
     const flown = settle(env.arrows, { rule, start: begin.own, fail }),
@@ -1984,6 +2042,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           "What it really gets is only known when all have taken. Let the cell remember it for the next step.",
         );
     }
+    turn = dies[0]?.block ?? [];
     const cond = dies[0] ? truth(ev(dies[0].when, env2), dies[0].when.at) : num(false);
     if (dies[0]?.block.length) {
       const inner: Env = { ...env2, guard: cond, vars: new Map(), closed: "dies when" };
@@ -2033,6 +2092,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   }
   /** When a cell divides, and what the daughter gets. */
   function split(when_: Of<"divides" | "dies">): Divided {
+    turn = when_.block;
     const state = asStored({ water: near, soup }),
       env = base(
         "cell",
@@ -2041,7 +2101,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       ),
       when = truth(ev(when_.when, env), when_.when.at),
       kids = env.child!;
-    run(when_.block, env);
+    run(turn, env);
     const rule = new Rule(),
       { after, child, flows } = settle(env.arrows, { rule, start: state.own, fail }),
       mine = new Map<string, Num>(),
@@ -2075,6 +2135,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   }
   const parted = divides[0] ? attempt(() => split(divides[0])) : null,
     byText = byAst as Expr | null;
+  turn = [];
   if (byText)
     attempt(() => {
       by = number(ev(byText, base("cell", { gene })), byText.at);
@@ -2106,7 +2167,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       };
     view.cells = cellColour(
       cells ? cells.by.map(seen) : [{ value: node("gene", [], 1, "f", kin), angle: true, word: false }],
-      own[0] && { now: state.own.get(own[0])!, usual: 1 },
+      own[0] && { now: div(own[0].n > 1 ? sum(state.own.get(own[0])!) : state.own.get(own[0])!, own[0].n), usual: 1 },
     );
     const there = base("place", { water: near, soup, spot: null }, { show: true }),
       shown = places

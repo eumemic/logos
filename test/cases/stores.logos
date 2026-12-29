@@ -1,0 +1,16 @@
+# Cells that live on a row of amounts, without a single one: they have to have enough of both
+place
+  has food[2]  spreads 20%
+  -> food  at 0.02 * (1 - food)
+cell
+  has store[food]
+  inherits taste[food]
+  each step
+    eats = share(sigmoid(taste))
+    food -> 90% store  at 0.4 * eats * food
+    store -> nothing   at 0.01
+    store -> food.next at 0.01 * [1, 0]
+    speed = 0.3 * jitter() * max(1 - min(store), 0)
+  divides when min(store) > 0.7
+    store -> child.store at 0.4 * store
+  dies when min(store) = 0

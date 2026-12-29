@@ -155,7 +155,9 @@ export function start(
   };
   for (const name of Object.keys(says))
     if (!form.some((f) => f.name === name)) wrong.push(`\`${name}\` isn't in the laws.${hint(name)}`);
-  const first = form.find((f) => "cell" in f.lies && f.lies.cell === "energy");
+  const first = form.find(
+    (f) => ("cell" in f.lies && f.lies.cell === "energy") || ("carried" in f.lies && f.lies.carried.amount),
+  );
   if (cells > 0 && first && says[first.name] === undefined)
     wrong.push(
       `How much \`${first.name.slice(5)}\` do the first cells have? For example "cell": { "${first.name.slice(5)}": 0.6 }`,

@@ -125,6 +125,7 @@ const FOREIGN: Record<string, string> = {
   "?": "Write if a then b else c.",
   "=>": "A function is written as f(x) = ...",
 };
+const MOD = "What is left when a is divided by b is mod(a, b).";
 const TOKEN =
   /(\s+)|(#.*)|(0x[0-9a-fA-F_]+|0b[01_]+)|(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?%?|\.\d+(?:[eE][+-]?\d+)?%?)|([A-Za-z_]\w*)|(->|\.\.|<<|>>|<=|>=|==|!=|\*\*|&&|\|\||\+=|-=|\*=|\/=|=>|[-+*\/^&|~()[\],.:=<>;{}?!])|(.)/y;
 
@@ -145,7 +146,9 @@ function tokens(text: string, line: number): Token[] {
           ? "There are no texts in this language; remarks begin with #."
           : m[7] === "@"
             ? "Remarks begin with #."
-            : "",
+            : m[7] === "%"
+              ? `${MOD} As a sign for shares it stands right behind a number: 5%.`
+              : "",
       );
     if (m[6] in FOREIGN || m[6] === "!") throw new Mistake(`This language has no ${m[6]}`, at, FOREIGN[m[6]] ?? "Write `not`.");
     const text_ = m[0];
@@ -407,6 +410,7 @@ function power(r: Reader): Expr {
 function after(r: Reader): Expr {
   let a = primary(r);
   for (;;) {
+    if (r.is("mod")) r.fail("`mod` stands in front of its two numbers.", MOD); // (no amount can have that name)
     if (r.is("(") && a.t === "index" && r.now.at.from === r.t[r.k - 1].at.to) {
       const [args, end] = list(r, "(", ")"),
         at = span(a.at, end);
@@ -569,6 +573,13 @@ function declaration(r: Reader, verb: "has" | "inherits" | "remembers", properti
     if (w.kind !== "name" || !(w.text in properties)) {
       const near = nearest(w.text, Object.keys(properties));
       if (w.text in BEGINNING) r.fail(`Laws don't say \`${w.text}\`.`, BEGINNING[w.text]);
+      if (verb === "has" && w.text in MANY)
+        r.fail(
+          `\`${names[0].name}\` is an amount, not ${MANY[w.text]}.`,
+          properties === AMOUNT
+            ? `At places very many amounts can lie, each with ${MANY[w.text]} of its own: has ${names[0].name}[${w.text === "word" ? "word]" : "angle] worth 0"}`
+            : `If a cell is to have ${MANY[w.text]}, it inherits or remembers it: remembers ${names[0].name} ${w.text}`,
+        );
       r.fail(
         `I don't understand \`${w.text}\` here.${near ? ` Did you mean \`${near}\`?` : ""}`,
         !near && properties === MEMORY && w.text in GENE
@@ -627,6 +638,9 @@ const BEGINNING: Record<string, string> = {
     "How much of something there is at the beginning, and what the first cells are like, stands in the state from which a world goes on, not in its laws.",
   from: "Between which numbers a gene lies in the first cells stands in the state from which a world goes on, not in its laws. Which bounds it can never leave is said with `within 0 to 8`.",
 };
+
+/** What no amount is. */
+const MANY: Record<string, string> = { word: "a word", angle: "an angle", direction: "a direction" };
 
 const HELP = {
   top: "Laws consist of remarks (#), knobs (knob bright = 0.01 from 0.001 to 0.1), formulas (x = ...), and the parts `world`, `place`, `cell` and `show`.",

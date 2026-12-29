@@ -4,14 +4,15 @@ import { add, calc, div, each, max, min, mul, node, num, shifted, sub, sum, wher
 import type { Num, Rule, Soup, Water } from "./graph.ts";
 import { fixed } from "./facts.ts";
 import type { At } from "./parse.ts";
-import { apart, bounds, highest, rebuilt, TANGLED, TRIED } from "./pairs.ts";
+import { apart, bounds, highest, rebuilt, TRIED, WORDS } from "./pairs.ts";
 import type { Pair } from "./pairs.ts";
 
 /** An amount that has been declared: lies at places (water), is a soup, or belongs to a cell. */
 export interface Amount {
   name: string;
-  /** How many numbers it is, for a row. */
+  /** How many numbers it is, for a row, and what its places are called, if they have names. */
   n: number;
+  names?: string[];
   /** How much one of it is worth. In a soup that depends on the word. */
   worth: Num | ((word: Num) => Num);
   kept?: boolean;
@@ -53,7 +54,8 @@ export interface Arrow {
 type Fail = (text: string, at?: At, hint?: string) => never;
 type Amounts = Map<Amount, Num>;
 
-const ZERO = num(0),
+const MOST = 24, // so many products of something of mine and something of theirs an amount can be made of
+  ZERO = num(0),
   ONE = num(1),
   HERE = [ZERO, ZERO],
   positive = (w: Num): Num => (bounds(w)[0] >= 0 ? w : max(w, 0)),
@@ -170,9 +172,13 @@ export function settle(
         `For example: other.${from.name} -> ${from.name} at 10% * bites * other.${from.name}`,
       );
     if (amount.shape > 1) fail("What is taken from others has to be a single number.", a.muchAt ?? a.at);
-    const p = apart(mul(amount, f.share!));
-    if (!p) return fail("This amount can't be worked out.", a.muchAt ?? a.at, TANGLED);
-    if (p.length > 24) fail("This amount depends on too many properties of the others at once.", a.muchAt ?? a.at, TANGLED);
+    const p = apart(mul(amount, f.share!), (why) => fail("This amount can't be worked out.", a.muchAt ?? a.at, why));
+    if (p.length > MOST)
+      fail(
+        "This amount depends on too many properties of the others at once.",
+        a.muchAt ?? a.at,
+        `It takes ${p.length} sums over the others, and ${MOST} are the most: one for each value of a mark, and if two are compared at once, one for each pair of values. ${WORDS} (Two marks make one word: 16 * clan + tribe.)`,
+      );
     if (bounds(amount)[0] < 0)
       fail(
         "This amount can be below 0, and then it would flow the other way.",

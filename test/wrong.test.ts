@@ -143,6 +143,25 @@ wrong(
   "can't be worked out",
   "sigmoid(",
 );
+const TWO = "  clan = floor(clamp(fear, 0, 15))\n  tribe = floor(clamp(teeth, 0, 15))";
+wrong(
+  "marks of which there are too many",
+  { step: "    other.energy -> energy at if other.door = door then 0.1 else 0" },
+  "energy -> purse[mark]",
+  "other.door",
+);
+wrong(
+  "marks of which there are too many, in a sum",
+  { cell: "  many = floor(clamp(fear, 0, 99))", step: "    fear = sum(if other.many = many then 1 else 0)" },
+  "17 of them at most",
+  "other.many",
+);
+wrong(
+  "two marks at once",
+  { cell: TWO, step: "    other.energy -> energy at if other.clan = clan and other.tribe = tribe then 0.1 else 0" },
+  "It takes 144 sums",
+  "other.clan",
+);
 wrong("a bite below zero", { step: "    other.energy -> energy at teeth * other.energy" }, "can be below 0", "at teeth");
 wrong(
   "giving to others",
@@ -214,6 +233,37 @@ wrong("a slope of nothing", { step: "    speed = toward(energy)" }, "the same ev
 wrong("two directions multiplied", { step: "    speed = speed * speed" }, "dot(v, w)", "speed *");
 wrong("a direction and a number", { step: "    speed = speed + 1" }, "can't be added", "+ 1");
 wrong("a circle", { cell: "  a = b\n  b = a", step: "    fear = a" }, "depends on itself");
+wrong(
+  "a number that is worked out further down",
+  { step: "    fear = 2 * cost\n    cost = 0.1" },
+  "`cost` is only worked out further down, in line 17",
+  "2 * cost",
+);
+wrong(
+  "how much an arrow has moved, before it is there",
+  { step: "    fear = meal\n    meal: food[0] -> energy at 0.1" },
+  "`meal` is only worked out further down",
+  "fear = meal",
+);
+wrong("a number that begins with itself", { step: "    n = n + 1\n    fear = n" }, "remembers n", "n = n + 1");
+wrong(
+  "a number of the other case",
+  { step: "    if energy > 1\n      x = 1\n    else\n      fear = x" },
+  "only has a value in one of the cases, in line",
+  "fear = x",
+);
+wrong(
+  "a formula that uses what is worked out in a step",
+  { cell: "  total = 2 * cost", step: "    fear = total\n    cost = 0.1" },
+  "a formula outside of it doesn't know it",
+  "total = 2",
+);
+wrong(
+  "a number of a step, later",
+  { step: "    cost = 0.1", divides: "    child.fear = cost" },
+  "isn't known here any more",
+  "child.fear",
+);
 wrong("unknown", { step: "    fear = hungr" }, "There is no `hungr`", "hungr");
 wrong("a taken name", { cell: "  sum = 3", step: "    fear = 1" }, "function of the language", "sum = 3");
 wrong("a name twice", { cell: "  remembers teeth" }, "already something called `teeth`", "remembers teeth");
@@ -250,6 +300,9 @@ wrong("a wind with luck", { place: "  grass -> grass(1, 0) at 0.1 * random() * g
 wrong("a place that knows cells", { place: "  -> food[0] at 0.01 * energy" }, "knows nothing about the cells", "energy");
 wrong("a cell that knows where it is", { step: "    fear = x" }, "doesn't know where", "fear = x");
 wrong("a misspelt property", { place: "  has honey spread 4%" }, "Did you mean `spreads`?", "honey");
+wrong("an amount with an angle", { place: "  has honey angle" }, "has honey[angle]", "honey angle");
+wrong("an amount with a direction", { place: "  has honey direction" }, "has honey[angle]", "honey direction");
+wrong("an amount that is a word", { cell: "  has guest word" }, "remembers guest word", "guest word");
 wrong("fading too much", { place: "  has honey fades 200%" }, "between 0% and 100%", "honey");
 
 // --- genes, memory, division, nets
@@ -304,6 +357,9 @@ for (const [line, words] of [
   ["fear = energy > 1 ? 1 : 0", "if a then b else c"],
   ["fear = max(1, 2", "Brackets have to be closed"],
   ["let x = 3", "no `let`"],
+  ["fear = age mod 2", "mod(a, b)"],
+  ["fear = (3 mod 2)", "mod(a, b)"],
+  ["fear = age % 2", "mod(a, b)"],
 ])
   wrong(`the habit ${line}`, { step: `    ${line}` }, words, line);
 

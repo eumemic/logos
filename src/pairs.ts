@@ -281,7 +281,12 @@ const linear: (n: Num) => Pair | null = remembering((n) => {
   if (n.op === "real" || n.op === "whole") return linear(n.args[0]);
   return null;
 });
-class Tangled extends Error {}
+/** Why something can't be taken apart. */
+class Tangled extends Error {
+  constructor(why = TANGLED) {
+    super(why);
+  }
+}
 const MOST = 4096; // products: an amount that needs more of them is refused
 const few = (p: Pair[]): Pair[] => {
     if (p.length > MOST) throw new Tangled();
@@ -389,11 +394,12 @@ function truthOf(n: Num): Pair[] {
     if (t) return t.map((v): Pair => [yes(calc(n.op, mine, v)), yes(calc("==", theirs, v))]);
     const m = all(mine);
     if (m) return m.map((v): Pair => [yes(calc("==", mine, v)), yes(calc(n.op, v, theirs))]);
+    if (isWhole(mine) && isWhole(theirs)) throw new Tangled(MARKS);
   }
   throw new Tangled();
 }
-/** Takes an amount apart that depends on me and on the others: [[mine, theirs], ...], as few as possible. Says null if that can't be done. */
-export function apart(n: Num): Pair[] | null {
+/** Takes an amount apart that depends on me and on the others: [[mine, theirs], ...], as few as possible. `fail` hears why, if that can't be done. */
+export function apart(n: Num, fail: (why: string) => never): Pair[] {
   try {
     let p = parts(n);
     for (const k of [1, 0] as const) {
@@ -408,9 +414,13 @@ export function apart(n: Num): Pair[] | null {
     }
     return p.filter(([a, b]) => !((a.constant && Number(a.data) === 0) || (b.constant && Number(b.data) === 0)));
   } catch (e) {
-    if (e instanceof Tangled) return null;
+    if (e instanceof Tangled) return fail(e.message);
     throw e;
   }
 }
-export const TANGLED =
+const TANGLED =
   "Cells never see each other one by one. So an amount that depends on others can only be made of what can be added up over all of them: sums and products of mine and theirs, angles (fit(teeth, other.skin), cos of a difference), and comparisons of whole numbers of which there are few (other.class < class, with class = floor(clamp(..., 0, 7))).";
+/** How those who belong together find each other. */
+export const WORDS =
+  "Those with the same mark find each other by a word: with `has purse[word]` in `place`, energy -> purse[mark] puts something down that only purse[mark] -> energy finds again.";
+const MARKS = `Whole numbers can only be compared with those of others if there are 17 of them at most, for example floor(clamp(mark, 0, 15)). ${WORDS}`;
