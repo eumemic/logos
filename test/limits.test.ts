@@ -26,9 +26,20 @@ const tried = (laws: string[]): Promise<Said[]> =>
       workerData: { compile: new URL("../src/compile.ts", import.meta.url).href, laws },
       resourceLimits: { stackSizeMb: 0.7, maxOldGenerationSizeMb: 64 }, // (0.2 of these 0.7 are kept back)
     });
-    thread.on("message", done).on("error", fail);
+    const late = setTimeout(() => {
+      fail(new Error("It doesn't come to an end."));
+      void thread.terminate();
+    }, 20_000);
+    thread
+      .on("message", done)
+      .on("error", fail)
+      .on("exit", () => clearTimeout(late));
   });
 const lines = (many: number, line: (k: number) => string): string => Array.from({ length: many }, (_, k) => line(k)).join("\n");
+
+/** Names of which each has two ways to the one before. */
+const ways = (many: number, none = "nobody"): string =>
+  lines(many, (k) => `    a${k + 1} = if energy > ${k + 1} then a${k} else (if energy > ${k}.5 then a${k} else ${none})`);
 
 /** Something that builds on itself again and again: laws for so many times, how often that may be at least, and what is said if it is too much, at which line of them. */
 const AGAIN: [what: string, laws: (many: number) => Parts, enough: number, said: RegExp, at: RegExp][] = [
@@ -116,6 +127,75 @@ const AGAIN: [what: string, laws: (many: number) => Parts, enough: number, said:
     /fear = /,
   ],
   [
+    "formulas that are only other names for a cell",
+    (n) => ({ cell: `  a0 = met\n${lines(n, (k) => `  a${k + 1} = a${k}`)}`, step: `    speed = toward(a${n})` }),
+    100,
+    /^Too much lies within one another/,
+    /a\d+ = a\d+/,
+  ],
+  [
+    "functions that hand on a cell",
+    (n) => ({ cell: `  a0(x) = x\n${lines(n, (k) => `  a${k + 1}(x) = a${k}(x)`)}`, step: `    speed = toward(a${n}(met))` }),
+    100,
+    /^Too much lies within one another/,
+    /a\d+\(x\) = a\d+/,
+  ],
+  [
+    "formulas that name a cell in one case",
+    (n) => ({
+      cell: `  a0 = met\n${lines(n, (k) => `  a${k + 1} = if energy > ${k} then a${k} else nobody`)}`,
+      step: `    a${n}.energy -> energy at 0.1`,
+    }),
+    100,
+    /^Too much lies within one another/,
+    /a\d+ = if/,
+  ],
+  // With each of these there are twice as many ways through a text or a graph, so nobody may follow them all
+  [
+    "a number between two others, again and again",
+    (n) => ({ step: `    fear = if ${"(0 < ".repeat(n)}energy${" < 2)".repeat(n)} then sum(other.energy) else 0` }),
+    90,
+    /^Too much lies within one another/,
+    /fear = /,
+  ],
+  [
+    "one of two cells, for a mother",
+    (n) => ({
+      cell: "  remembers front cell",
+      divides: `    a0 = if energy > 0.1 then met else front\n${ways(n)}\n    front = a${n}`,
+    }),
+    200,
+    /^Too much builds on one another/,
+    /a\d+ = if/,
+  ],
+  [
+    "her daughter or somebody else",
+    (n) => ({
+      cell: "  remembers front cell",
+      divides: `    a0 = if energy > 0.1 then child else front\n${ways(n)}\n    front = a${n}`,
+    }),
+    200,
+    /^Too much builds on one another/,
+    /a\d+ = if/,
+  ],
+  [
+    "one of two numbers, for a daughter",
+    (n) => ({ divides: `    a0 = 1\n${ways(n, "0")}\n    child.fear = a${n}` }),
+    200,
+    /^Too much builds on one another/,
+    /a\d+ = if/,
+  ],
+  [
+    "one of two cells, from which something is taken",
+    (n) => ({
+      cell: "  remembers front cell",
+      step: `    a0 = if energy > 0.1 then met else front\n${ways(n)}\n    a${n}.energy -> energy at 0.1 * a${n}.energy`,
+    }),
+    200,
+    /^Too much builds on one another/,
+    /a\d+ = if/,
+  ],
+  [
     "blocks",
     (n) => ({ step: `${lines(n, (k) => `${"  ".repeat(k + 2)}if energy > ${k}`)}\n${"  ".repeat(n + 2)}fear = 1` }),
     90,
@@ -142,4 +222,10 @@ test("thousands of names need little memory", async () => {
     "fine",
     "fine",
   ]);
+});
+test("nobody looks for long for a name like one that is far too long", async () => {
+  const from = performance.now(),
+    [said] = await tried([world({ cell: `  remembers ${"b".repeat(30_000)}`, step: `    fear = ${"a".repeat(30_000)}` })]);
+  assert.match((said as { text: string }).text, /^There is no `aaaa/);
+  assert.ok(performance.now() - from < 3000);
 });

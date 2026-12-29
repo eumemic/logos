@@ -68,6 +68,24 @@ export function node(op: string, args: Num[] = [], shape: number | null = null, 
   return n;
 }
 
+/** Everything that these numbers depend on, and they themselves: each once, and only after what it needs. What is `known` already is left out, with all that only it needs. `needs`: what one of them needs, if not all that goes into it. */
+export function need(
+  ends: Num[],
+  known: { has(n: Num): boolean } = new Set<Num>(),
+  needs = (n: Num): readonly Num[] => n.args,
+): Num[] {
+  const seen = new Set<Num>(),
+    out: Num[] = [];
+  const visit = (n: Num) => {
+    if (seen.has(n) || known.has(n)) return;
+    seen.add(n);
+    for (const a of needs(n)) visit(a);
+    out.push(n);
+  };
+  for (const n of ends) visit(n);
+  return out;
+}
+
 /** Whatever it is as a Num: numbers, true and false, arrays of numbers. */
 export function num(v: Value): Num {
   if (v instanceof Num) return v;

@@ -10,10 +10,10 @@
 //   square, and that is in a file of its own, law.wgsl.
 // - A pass writes down everything that it needs, line by line, and gives each number a name: v1, v2 and so on.
 // - How things look has no effect on anything, so it is in a file of its own, view.wgsl.
-import { Carried, Gene, isStored, Net, Soup, XY, mul, node, num, Water } from "./graph.ts";
+import { Carried, Gene, isStored, need, Net, Soup, XY, mul, node, num, Water } from "./graph.ts";
 import type { Num, NumKind, Rule } from "./graph.ts";
 import { strict } from "./exact.ts";
-import { bounds } from "./pairs.ts";
+import { bounds, fromBelow } from "./pairs.ts";
 import { ENTRY } from "./births.ts";
 import { FRESH, placesInNet, roundUp } from "./places.ts";
 import { isSide } from "./state.ts";
@@ -142,21 +142,6 @@ function constant(n: Num): string {
 
 // ---------- what can be said about a calculation
 
-/** Everything that these numbers depend on, and they themselves: each once, and only after what it needs.
- *  What is `known` already is left out, with all that only it needs. */
-function need(ends: Num[], known: { has(n: Num): boolean } = new Map()): Num[] {
-  const seen = new Set<Num>(),
-    out: Num[] = [];
-  const visit = (n: Num) => {
-    if (seen.has(n) || known.has(n)) return;
-    seen.add(n);
-    for (const a of n.args) visit(a);
-    out.push(n);
-  };
-  for (const n of ends) visit(n);
-  return out;
-}
-
 /** What a cell gets when it takes something. That is only known once all have said what they want. */
 const GETS = ["caught", "scoop"],
   dependsOn = (ends: Num[], ops: string[]) => need(ends).some((n) => ops.includes(n.op));
@@ -166,12 +151,8 @@ const WHERE: Record<string, number> = { square: 0, here: 0, much: 1, caught: 1 }
 
 /** Never less than nothing, whatever they depend on. */
 const NEVER_LESS = ["abs", "luck", "index", "tick", "real", "rate", "much", "strange", "scoop", "caught", "wanted"];
-const lows = new WeakMap<Num, number | null>();
 /** What a number can't be below: 1 if it is surely more than nothing, 0 if it is surely not less than nothing, null if nobody knows. */
-function low(n: Num): number | null {
-  if (!lows.has(n)) lows.set(n, findLow(n));
-  return lows.get(n)!;
-}
+const low: (n: Num) => number | null = fromBelow(findLow);
 function findLow(n: Num): number | null {
   const of = n.args.map(low),
     known = of.filter((x) => x !== null),
@@ -476,7 +457,10 @@ function askingRounds(rule: Rule, later: Later, still: boolean): Round[] {
     }
   };
   /** The same with everything that it depends on. */
-  const ofOne = (n: Num): number => once(n, () => Math.max(from(n), ...n.args.map(ofOne))),
+  const ofOne = (n: Num): number => {
+      for (const x of need([n], found)) found.set(x, Math.max(from(x), ...x.args.map((a) => found.get(a)!)));
+      return found.get(n)!;
+    },
     roundOf = (ends: Num[]): number => Math.max(0, ...ends.map(ofOne)),
     ofTotal = (k: number): number => once(`total ${k}`, () => roundOf([totals[k][0], ...pair(totals[k][1])])),
     ofWanted = (k: number): number =>
@@ -670,8 +654,9 @@ function lyingNow(pass: Pass, water: Water, square: string): string {
   return `max(water[${place}] * ${left} + ${texts.given(place)}, 0.0)`;
 }
 /** Whether it depends on where in memory the daughter comes to lie: that is only known when all else has been worked out. */
-const isUnborn = (n: Num): boolean =>
-  n.kind !== "b" && (n.op === "born" || (["where", "real"].includes(n.op) && n.args.some(isUnborn)));
+const isUnborn: (n: Num) => boolean = fromBelow(
+  (n) => n.kind !== "b" && (n.op === "born" || (["where", "real"].includes(n.op) && n.args.some(isUnborn))),
+);
 const isOwnNow = (n: Num) => n.op === "here" && !n.args.length,
   nowName = (layout: Layout, water: Water) => `now_${layout.waters.get(water)!.index}`;
 const TYPES: Record<NumKind, string> = { f: "f32", i: "u32", b: "bool", c: "u32" };
@@ -897,7 +882,19 @@ function oftenLooked(ends: Num[]): Set<Num> {
 /** Shorter rows are worked out anew: a list in memory isn't worth it. */
 const KEPT = 8;
 /** What is needed for something that can't be worked out before the daughter has her place. */
-const early = (n: Num): Num[] => (isUnborn(n) ? n.args.flatMap(early) : [n]);
+function early(ends: Num[]): Num[] {
+  const out = new Set<Num>(),
+    late = new Set<Num>(),
+    visit = (n: Num) => {
+      if (!isUnborn(n)) out.add(n);
+      else if (!late.has(n)) {
+        late.add(n);
+        n.args.forEach(visit);
+      }
+    };
+  ends.forEach(visit);
+  return [...out];
+}
 
 /** The place k in a row, as far as there is one. `v`: what is written for k. */
 const chosen = (k: Num, v: string, row: Num) => `min(${k.kind === "i" ? v : `u32(${v})`}, ${row.shape - 1}u)`;
@@ -937,7 +934,7 @@ class Alone extends Pass {
   /** Works out all single numbers that these need. */
   run(ends: Num[]) {
     this.wanted = oftenLooked(ends);
-    for (const n of need(ends.flatMap(early), this.names)) {
+    for (const n of need(early(ends), this.names)) {
       this.prepare(n);
       if (n.shape === 1) this.define(n);
     }
@@ -1533,6 +1530,8 @@ function birth(pass: Alone, layout: Layout, { rule, away, mine, child }: Divided
   rule.pours.forEach(([, word, much], k) =>
     pass.say(`pour(own, ${pass.value(word)}, ${pass.value(much)}, chance(${8000 + k}u));`),
   );
+  // Now she has her place. (Cases may lead to the same one in many ways, so each gets a name)
+  for (const n of need(all, pass.names)) if (n.op === "where" && isUnborn(n)) pass.define(n);
   return [...gifts.end(), ...storeAll(pass, layout, mine, child)];
 }
 /** What the world says about births. */

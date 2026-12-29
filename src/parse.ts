@@ -28,6 +28,7 @@ export type Expr = { at: At; inside?: boolean } & (
   | { t: "pair"; x: Expr; y: Expr }
   | { t: "minus" | "not"; a: Expr }
   | { t: "calc" | "compare" | "logic"; op: string; a: Expr; b: Expr }
+  | { t: "between"; parts: Expr[]; ops: string[] }
   | { t: "power" | "range"; a: Expr; b: Expr }
   | { t: "if"; c: Expr; yes: Expr; no: Expr }
   | { t: "row"; items: Expr[] }
@@ -201,6 +202,8 @@ const OPEN_END = new Set([
 ]);
 /** The one of these words that is nearly the same, if there is one. */
 export function nearest(word: string, words: string[]): string | null {
+  const most = Math.min(Math.max(1, Math.floor(word.length / 3)), word.length - 1); // so many letters can be different
+  if (word.length > 60) return null; // nobody writes that, and comparing takes long
   const far = (a: string, b: string) => {
     let row = Array.from({ length: b.length + 1 }, (_, j) => j);
     for (let i = 1; i <= a.length; i++) {
@@ -211,8 +214,11 @@ export function nearest(word: string, words: string[]): string | null {
     }
     return row[b.length];
   };
-  const all = words.map((w): [number, string] => [far(word.toLowerCase(), w.toLowerCase()), w]).sort((a, b) => a[0] - b[0])[0];
-  return all && all[0] <= Math.max(1, Math.floor(word.length / 3)) && all[0] < word.length ? all[1] : null;
+  const [best] = words
+    .filter((w) => Math.abs(w.length - word.length) <= most)
+    .map((w): [number, string] => [far(word.toLowerCase(), w.toLowerCase()), w])
+    .sort((a, b) => a[0] - b[0]);
+  return best && best[0] <= most ? best[1] : null;
 }
 /** Does this line begin a block? */
 function opens(t: Token[]): boolean {
@@ -393,16 +399,18 @@ function logic(r: Reader, k: number): Expr {
   return a;
 }
 function comparison(r: Reader): Expr {
-  let a = range(r),
-    all: Expr | null = null;
+  const parts = [range(r)],
+    ops: string[] = [];
   while (r.is(...COMPARE)) {
-    const op = r.take(...COMPARE)!.text,
-      b = range(r),
-      one: Expr = { t: "compare", op: op === "=" ? "==" : op, a, b, at: span(a.at, b.at) };
-    all = all ? { t: "logic", op: "and", a: all, b: one, at: span(all.at, b.at) } : one;
-    a = b;
+    const op = r.take(...COMPARE)!.text;
+    ops.push(op === "=" ? "==" : op);
+    parts.push(range(r));
   }
-  return all ?? a; // 0 < x < 1 is fine, too
+  const [a, b] = parts,
+    at = span(a.at, parts.at(-1)!.at);
+  if (!ops.length) return a;
+  if (ops.length === 1) return { t: "compare", op: ops[0], a, b, at };
+  return { t: "between", parts, ops, at }; // 0 < x < 1. (No part may be in the tree twice, or there would be twice as many ways through it with each of these that lies in another one)
 }
 function range(r: Reader): Expr {
   const a = binary(r, 0);

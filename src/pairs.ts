@@ -1,6 +1,6 @@
 // What cells on the same square do to each other. A cell never sees another one, only sums over all of them. So an amount that depends on both ("a quarter of their energy, if my teeth fit their skin") has to be taken apart into products of
 // something that only I know and something that only they know: these can be added up over all cells of a square, and nobody has to look at anybody.
-import { calc, node, num, sub, TURNED, where } from "./graph.ts";
+import { calc, need, node, num, sub, TURNED, where } from "./graph.ts";
 import type { Num } from "./graph.ts";
 import * as math from "./math.ts";
 
@@ -22,10 +22,25 @@ export function remembering<T>(f: (n: Num) => T): (n: Num) => T {
     return v;
   };
 }
+/** The same for something that depends on the same thing about everything that a number is made of. That is found out from below, so it needs little room, however deep a graph is. */
+export function fromBelow<T>(f: (n: Num) => T): (n: Num) => T {
+  const known = new WeakMap<Num, { v: T }>();
+  return (n) => {
+    const old = known.get(n);
+    if (old) return old.v;
+    for (const x of n.args.every((a) => known.has(a)) ? [n] : need([n], known)) known.set(x, { v: f(x) });
+    return known.get(n)!.v;
+  };
+}
 /** Between which numbers this surely lies: [lowest, highest]. `seen`: what is known about some of them; if nobody says, only what holds always. */
 export function bounds(n: Num, seen: { get(n: Num): Bounds | undefined; set(n: Num, b: Bounds): unknown } = plainly): Bounds {
   const old = seen.get(n);
   if (old) return old;
+  for (const x of n.args.every((a) => seen.get(a)) ? [n] : need([n], { has: (x) => !!seen.get(x) }))
+    seen.set(x, boundsOf(x, seen));
+  return seen.get(n)!;
+}
+function boundsOf(n: Num, seen: NonNullable<Parameters<typeof bounds>[1]>): Bounds {
   const all: Bounds = [-Infinity, Infinity],
     some: Bounds = [0, Infinity],
     g = (k: number) => bounds(n.args[k], seen),
@@ -159,9 +174,7 @@ export function bounds(n: Num, seen: { get(n: Num): Bounds | undefined; set(n: N
         return n.kind === "b" ? [0, 1] : n.kind === "i" ? some : all;
     }
   };
-  const b = of();
-  seen.set(n, b);
-  return b;
+  return of();
 }
 /** So many things that lie at places can be tried out together: more would take too long. */
 export const TRIED = 6;
@@ -196,7 +209,7 @@ export function highest(n: Num): number | null {
   return most < 1e29 && most <= 1.5 * near + 1e-9 ? most : Infinity; // if it goes on growing with what lies there, nothing limits it
 }
 /** Is this surely a whole number? */
-const isWhole: (n: Num) => boolean = remembering((n) => {
+const isWhole: (n: Num) => boolean = fromBelow((n) => {
   if (
     n.kind === "i" ||
     n.op === "floor" ||
@@ -215,7 +228,7 @@ const isWhole: (n: Num) => boolean = remembering((n) => {
 });
 
 /** What this depends on: 1 on me, 2 on the others, 3 on both, 0 on neither. */
-export const depends: (n: Num) => number = remembering((n) => {
+export const depends: (n: Num) => number = fromBelow((n) => {
   if (n.op === "theirs") return 2;
   if (n.constant || n.op === "table") return 0;
   if (!n.args.length) return 1;
@@ -291,21 +304,20 @@ export const ALIKE = [
 ];
 /** One number of a row, worked out by itself as far as that goes. */
 export function picked(row: Num, k: number, done = new Map<Num, Num>()): Num {
-  if (row.shape === 1) return row;
-  const old = done.get(row);
-  if (old) return old;
-  const all = () => row.args.map((a) => picked(a, k, done)),
-    of = (): Num => {
+  const of = (x: Num) => (x.shape === 1 ? x : done.get(x)!),
+    one = (row: Num): Num => {
       if (row.op === "table") return num(row.data[k]);
       if (row.op === "index") return num(k);
-      if (ALIKE.includes(row.op)) return again(row, all());
+      if (ALIKE.includes(row.op)) return again(row, row.args.map(of));
       if (row.op !== "choose") return node("pick", [row], 1, row.kind, k);
-      const [from, at] = [row.args[0], picked(row.args[1], k, done)];
+      const [from, at] = [row.args[0], of(row.args[1])];
       return at.constant ? picked(from, Number(at.data)) : node("choose", [from, at], 1, row.kind);
-    },
-    out = of();
-  done.set(row, out);
-  return out;
+    };
+  const rows = need([row], { has: (x) => x.shape === 1 || done.has(x) }, (x) =>
+    ALIKE.includes(x.op) ? x.args : x.op === "choose" ? [x.args[1]] : [],
+  );
+  for (const x of rows) done.set(x, one(x));
+  return of(row);
 }
 const ONE = num(1),
   ZERO = num(0);

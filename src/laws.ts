@@ -42,7 +42,7 @@ import type { Arrow, Side } from "./flows.ts";
 import type { Divided, WorldRule } from "./wgsl.ts";
 import type { Field, Kind } from "./state.ts";
 import type { CompileOptions, Thing } from "./compile.ts";
-import { apart, bounds, depends, picked, rebuilt, remembering } from "./pairs.ts";
+import { apart, bounds, depends, picked, rebuilt, fromBelow, remembering } from "./pairs.ts";
 import { ELSEWHERE, functions, LATER, power, TURN, values } from "./words.ts";
 import { cellColour, placeColour } from "./look.ts";
 import { facts, fixed } from "./facts.ts";
@@ -66,7 +66,7 @@ const MANY = 40;
 const KNOWN = 64;
 /** Can this cell be the daughter, or the cell itself? (Whatever else stands in a condition for it doesn't matter.) */
 const [isDaughter, isItself] = ["born", "me"].map((op) => {
-  const can: (who: Num) => boolean = remembering((who) => who.op === op || (who.op === "where" && who.args.slice(1).some(can)));
+  const can: (who: Num) => boolean = fromBelow((who) => who.op === op || (who.op === "where" && who.args.slice(1).some(can)));
   return can;
 });
 /** Is there somebody? A daughter and her mother always are. (Nobody has to look for that where she comes to lie: it is only known when everything else has been worked out.) */
@@ -78,7 +78,7 @@ const isSomebody: (who: Num) => Num = remembering((who) =>
       : num(true),
 );
 /** Does this depend on what a cell really gets? */
-const isGot: (v: Num) => boolean = remembering((v) => ["scoop", "caught"].includes(v.op) || v.args.some(isGot));
+const isGot: (v: Num) => boolean = fromBelow((v) => ["scoop", "caught"].includes(v.op) || v.args.some(isGot));
 class Skip extends Error {} // something that depends on a mistake that has been reported already
 /** What is said if too many calculations build on one another. */
 export const tooDeep = (at?: At): Mistake =>
@@ -627,17 +627,21 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         "Formulas that use other formulas several times double with each one. Give what lies in between a name below `each step`, or in the law of places: there it is worked out only once. Arrows between parts of rows count once for each place, and near(8) for all 197 squares.",
       );
   }
-  /** What an expression stands for: a Num (a number, a row, true or false) or an XY (a direction). */
-  function ev(n: Expr, env: Env): Num | XY {
-    charge(1, n.at);
-    const before = here;
-    here = n.at;
+  /** Counts how much has been worked out, and how deep a part of something else it is. (Whoever calls this takes one off `within` afterwards.) */
+  function deeper(at: At): void {
+    charge(1, at);
     if (++within > WITHIN)
       fail(
         "Too much lies within one another here.",
-        n.at,
+        at,
         "Formulas that use other formulas are worked out anew each time. Give what lies in between a name below `each step`, or in the law of places.",
       );
+  }
+  /** What an expression stands for: a Num (a number, a row, true or false) or an XY (a direction). */
+  function ev(n: Expr, env: Env): Num | XY {
+    deeper(n.at);
+    const before = here;
+    here = n.at;
     const v = worth(n, env),
       depth = v instanceof XY ? Math.max(v.x.depth, v.y.depth) : v.depth;
     if (depth > deepest.depth) deepest = { depth, at: here };
@@ -670,32 +674,21 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         alike(x, y, n.a, n.b);
         return power(number(x, n.a.at), number(y, n.b.at));
       }
-      case "compare": {
-        const [a, b] = [ev(n.a, env), ev(n.b, env)];
-        for (const [v, m] of [
-          [a, n.a],
-          [b, n.b],
-        ] as const)
-          if (asCell(v))
-            fail(
-              "Cells can't be compared, and this is one.",
-              m.at,
-              "`if front` is true if there is one, and `if not front` if there is none. To recognize each other they need something that can be compared: remembers mark word, and then met.mark = mark",
-            );
-          else if (v instanceof XY)
-            fail(
-              `Directions can't be compared, and this is one.`,
-              m.at,
-              "Compare their lengths, length(v), or how well they agree, dot(v, w).",
-            );
-        alike(a, b, n.a, n.b);
-        if (a instanceof Num && b instanceof Num && a.kind === "b" && b.kind === "b") {
-          const x = calc("&", a, b),
-            y = calc("&", calc("!", a), calc("!", b)),
-            s = calc("|", x, y);
-          return n.op === "==" ? s : n.op === "!=" ? calc("!", s) : fail("True and false have no order.", n.at);
-        }
-        return calc(n.op, number(a, n.a.at), number(b, n.b.at));
+      case "compare":
+        return compared(n.op, [ev(n.a, env), n.a], [ev(n.b, env), n.b]);
+      case "between": {
+        // 0 < x < 1 is the same as 0 < x and x < 1
+        let a = ev(n.parts[0], env),
+          all: Num | null = null;
+        n.ops.forEach((op, k) => {
+          const [x, y] = n.parts.slice(k),
+            b = ev(y, env),
+            one = compared(op, [a, x], [b, y]);
+          if (all) alike(all, one, { at: { ...n.parts[0].at, to: x.at.to } }, { at: { ...x.at, to: y.at.to } });
+          all = all ? calc("&", all, one) : one;
+          a = b;
+        });
+        return all!;
       }
       case "logic": {
         const a = truth(ev(n.a, env), n.a.at),
@@ -732,6 +725,36 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         return called(n, env);
     }
     throw new Error((n as Expr).t);
+  }
+  function compared(op: string, [a, na]: [Num | XY, Expr], [b, nb]: [Num | XY, Expr]): Num {
+    for (const [v, m] of [
+      [a, na],
+      [b, nb],
+    ] as const)
+      if (asCell(v))
+        fail(
+          "Cells can't be compared, and this is one.",
+          m.at,
+          "`if front` is true if there is one, and `if not front` if there is none. To recognize each other they need something that can be compared: remembers mark word, and then met.mark = mark",
+        );
+      else if (v instanceof XY)
+        fail(
+          `Directions can't be compared, and this is one.`,
+          m.at,
+          "Compare their lengths, length(v), or how well they agree, dot(v, w).",
+        );
+    alike(a, b, na, nb);
+    if (a instanceof Num && b instanceof Num && a.kind === "b" && b.kind === "b") {
+      const x = calc("&", a, b),
+        y = calc("&", calc("!", a), calc("!", b)),
+        s = calc("|", x, y);
+      return op === "=="
+        ? s
+        : op === "!="
+          ? calc("!", s)
+          : fail("True and false have no order.", { ...na.at, to: nb.at.line === na.at.line ? nb.at.to : na.at.to });
+    }
+    return calc(op, number(a, na.at), number(b, nb.at));
   }
   const either = (c: Num, a: Num | XY, b: Num | XY, na: Here, nb: Here): Num | XY => {
     if (a instanceof XY !== b instanceof XY) {
@@ -936,7 +959,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     );
   /** Does this stand for a cell? That is asked where something else would be done with places or amounts; it isn't worked out. */
   const aCell = (n: Expr, env: Env, under: Entry[] = []): boolean => {
-    charge(1, n.at);
+    deeper(n.at);
+    const is = standsForCell(n, env, under);
+    within--;
+    return is;
+  };
+  const standsForCell = (n: Expr, env: Env, under: Entry[]): boolean => {
     if (n.t === "if") return aCell(n.yes, env, under) || aCell(n.no, env, under);
     if (n.t === "call" && n.f.t === "name") {
       const f = env.vars.get(n.f.name)?.fn ?? names.get(n.f.name);
