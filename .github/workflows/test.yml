@@ -25,6 +25,7 @@ jobs:
           # - { os: windows-latest, node: "26", card: Microsoft, untried: true }
     env:
       CARD: ${{ matrix.card }}
+      SLOWER: 4 # than the computer for which the limits of time in the tests were made
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

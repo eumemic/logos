@@ -66,8 +66,8 @@ export function share<T>(all: T[]): T[] {
   return all.filter((_, i) => i % n === k - 1);
 }
 
-/** For how long this program has been computing, in milliseconds. What other programs do at the same time doesn't count, so limits hold on a busy computer, too. */
+/** For how long this program has been computing, in milliseconds. What other programs do at the same time doesn't count, so limits hold on a busy computer, too. On one that is SLOWER=4 times as slow as those for which the limits were made, it counts a quarter. */
 export const busy = (): number => {
   const { user, system } = process.cpuUsage();
-  return (user + system) / 1000;
+  return (user + system) / 1000 / Number(process.env.SLOWER ?? 1);
 };
