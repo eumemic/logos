@@ -23,7 +23,8 @@ const WANTED = [
 
 /** This computer's graphics card. */
 export async function card(): Promise<{ adapter: GPUAdapter; name: string }> {
-  gpu ??= create([]);
+  // On NVIDIA cards under Linux, checking every indirect call takes ten times as long as the steps themselves. (Whoever changes programs there should let it check: CHECKED=1)
+  gpu ??= create(process.platform === "linux" && !process.env.CHECKED ? ["enable-dawn-features=skip_validation"] : []);
   // The object `gpu` has to be kept: without it the card goes away
   adapter = await gpu.requestAdapter({ powerPreference: "high-performance" });
   if (!adapter) throw new Error("There is no graphics card here that WebGPU can use.");
