@@ -153,7 +153,7 @@ export function tokens(text: string, line: number): Token[] {
           ? "There are no texts in this language; remarks begin with #."
           : m[6] === "@"
             ? "Remarks begin with #."
-            : m[7] === "%"
+            : m[6] === "%"
               ? `${MOD} As a sign for shares it stands right behind a number: 5%.`
               : "",
       );
