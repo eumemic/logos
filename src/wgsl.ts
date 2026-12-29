@@ -16,7 +16,6 @@ import { strict } from "./exact.ts";
 import { bounds } from "./pairs.ts";
 import { ENTRY } from "./births.ts";
 import { FRESH, placesInNet, roundUp } from "./places.ts";
-import { isSide } from "./state.ts";
 import { inDishes } from "./dishes.ts";
 import * as texts from "./texts.ts";
 import type { About, Places } from "./compile.ts";
@@ -229,8 +228,6 @@ class Layout implements Places {
   constructor(world: WorldRule, rule: Rule) {
     this.side = world.side;
     this.squares = this.side ** 2;
-    if (!isSide(this.side))
-      throw new Error(`The side of a world has to be a power of 2 from 32 to 4096, and this is ${this.side}.`);
     this.parts = new Map(world.parts.map((p) => [p.name, p]));
     this.countCells(world);
     this.placeWaters(world.waters);

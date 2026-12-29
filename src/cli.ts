@@ -2,65 +2,74 @@
 // The program `logos`: checks laws, makes first states, lets worlds live, and tries them out.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { change } from "./change.ts";
+import { change, differences } from "./change.ts";
 import { compile, Mistakes } from "./compile.ts";
-import { card, openHere, startHere } from "./here.ts";
+import { card, NoCard, openHere, startHere } from "./here.ts";
+import { nearest } from "./parse.ts";
 import { png } from "./png.ts";
 import { resized } from "./start.ts";
 import type { Recipe } from "./start.ts";
-import { mark, Misfits, read, write } from "./state.ts";
+import { isSide, mark, Misfits, read, SIDES, write } from "./state.ts";
 import type { State } from "./state.ts";
 import { tryOut } from "./try.ts";
+import { VERSION } from "./version.ts";
 
-const USAGE = `logos check LAWS [--side 512] [--set KNOB=VALUE] [--programs FOLDER]
-    are the laws right? What can be said about them, and what does a state of this world need?
-logos start LAWS RECIPE STATE [--side 512] [--seed 1]
-    makes a first state from a recipe (.json, or .js for one with functions)
-logos run LAWS STATE STEPS [STATE] [--seed 1] [--set KNOB=VALUE] [--picture FILE.png] [--genes]
-    lets a world live for so many steps, and writes down the state that it is in then. If cells have many genes, it holds births instead (guide/states.md); --genes: all genes in any case
-logos try LAWS RECIPE|STATE [--steps 20000 | --at 100,500,2000] [--side 256] [--seed 1] [--set KNOB=VALUE] [--out FOLDER] [--no-dark] [--json]
-    lets a world live and says what becomes of it, with pictures; for those who write laws. In another size than that of the recipe there are as many cells on a square as there
-logos state STATE
-    what is in a state?
-logos change LAWS [--set KNOB=VALUE] [--line "OLD => NEW"] [--out FILE]
-    the same laws with something changed, as a whole new text. OLD is a whole line (spaces and remarks don't count) or several, and so is NEW; without NEW it is taken out
+/** How each command is used, and what it does. */
+const USAGE: Record<string, string> = {
+    check: `logos check LAWS [--side 512] [--set KNOB=VALUE] [--programs FOLDER]
+    are the laws right? What can be said about them, and what does a state of this world need?`,
+    start: `logos start LAWS RECIPE STATE [--side 512] [--seed 1]
+    makes a first state from a recipe (.json, or .js for one with functions)`,
+    run: `logos run LAWS RECIPE|STATE STEPS [STATE] [--side 256] [--seed 1] [--set KNOB=VALUE] [--picture FILE.png] [--genes]
+    lets a world live for so many steps, and writes down the state that it is in then. If cells have many genes, it holds births instead (guide/states.md); --genes: all genes in any case`,
+    try: `logos try LAWS RECIPE|STATE [--steps 20000 | --at 100,500,2000] [--side 256] [--seed 1] [--set KNOB=VALUE] [--out FOLDER] [--no-dark] [--json]
+    lets a world live and says what becomes of it, with pictures; for those who write laws. In another size than that of the recipe there are as many cells on a square as there`,
+    state: `logos state STATE
+    what is in a state?`,
+    change: `logos change LAWS [--set KNOB=VALUE] [--line "OLD => NEW"] [--out FILE]
+    the same laws with something changed, as a whole new text. OLD is a whole line (spaces and remarks don't count) or several, and so is NEW; without NEW it is taken out`,
+  },
+  ALL = `${Object.values(USAGE).join("\n")}
+logos --version
 
-Laws are texts (.logos), states are files in the format safetensors. guide/ says how to write them.`;
+Laws are texts (.logos), states are files in the format safetensors. guide/ says how to write them.`,
+  usage = (command = "") => (Object.hasOwn(USAGE, command) ? USAGE[command] : ALL),
+  OPTIONS = {
+    side: { type: "string" },
+    seed: { type: "string" },
+    steps: { type: "string" },
+    at: { type: "string" },
+    set: { type: "string", multiple: true },
+    line: { type: "string", multiple: true },
+    programs: { type: "string" },
+    picture: { type: "string" },
+    out: { type: "string" },
+    "no-dark": { type: "boolean" },
+    genes: { type: "boolean" },
+    json: { type: "boolean" },
+    help: { type: "boolean", short: "h" },
+    version: { type: "boolean", short: "v" },
+  } as const;
 
 class Wrong extends Error {}
 const { values: said, positionals } = (() => {
-  try {
-    const all = process.argv.slice(2),
-      args = all.flatMap((a, k) =>
-        all[k - 1] === "--line" ? [] : a === "--line" && k + 1 < all.length ? `--line=${all[k + 1]}` : a,
-      ); // a line can begin with an arrow, which looks like another option
-    return parseArgs({
-      args,
-      allowPositionals: true,
-      options: {
-        side: { type: "string" },
-        seed: { type: "string" },
-        steps: { type: "string" },
-        at: { type: "string" },
-        set: { type: "string", multiple: true },
-        line: { type: "string", multiple: true },
-        programs: { type: "string" },
-        picture: { type: "string" },
-        out: { type: "string" },
-        "no-dark": { type: "boolean" },
-        genes: { type: "boolean" },
-        json: { type: "boolean" },
-        help: { type: "boolean", short: "h" },
-      },
-    });
-  } catch (e) {
-    console.error(`${(e as Error).message}\n\n${USAGE}`);
-    process.exit(2);
-  }
-})();
+    try {
+      const all = process.argv.slice(2),
+        args = all.flatMap((a, k) =>
+          all[k - 1] === "--line" ? [] : a === "--line" && k + 1 < all.length ? `--line=${all[k + 1]}` : a,
+        ); // a line can begin with an arrow, which looks like another option
+      return parseArgs({ args, allowPositionals: true, options: OPTIONS });
+    } catch (e) {
+      const [why] = (e as Error).message.split(". "),
+        near = nearest(why.match(/Unknown option '--([^']+)'/)?.[1] ?? "", Object.keys(OPTIONS));
+      console.error(`${why}${near ? `. Did you mean --${near}?` : ""}\n\n${usage(process.argv[2])}`);
+      process.exit(2);
+    }
+  })(),
+  command = positionals[0];
 
 /** A whole number that somebody has given, or the usual one. */
 function whole<T>(name: string, text: string | undefined, usual: T): number | T {
@@ -74,24 +83,38 @@ function given(k: number, what: string): string {
   return positionals[k] ?? fail(`${what} is missing.`);
 }
 function fail(why: string): never {
-  throw new Wrong(`${why}\n\n${USAGE}`);
+  throw new Wrong(`${why}\n\n${usage(command)}`);
+}
+/** How large the world is to be, if that has been said. */
+function sideSaid(): number | null {
+  const side = whole("--side", said.side, null);
+  if (side !== null && !isSide(side)) throw new Wrong(`A world can have ${SIDES} squares along each side, and not ${side}.`);
+  return side;
+}
+/** Writes a file, and makes the folder for it if there is none. */
+function put(file: string, data: string | Uint8Array): void {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, data);
 }
 const nameOf = (file: string) => basename(file, extname(file)),
   many = (n: number) => n.toLocaleString("en"),
   set = Object.fromEntries((said.set ?? []).map((s) => [s.slice(0, Math.max(s.indexOf("="), 0)), s.slice(s.indexOf("=") + 1)]));
 
-const isState = (file: string) => extname(file) === ".safetensors";
+const isRecipe = (file: string) => [".json", ".js", ".mjs", ".ts"].includes(extname(file));
 async function recipeIn(file: string): Promise<Recipe & { rest?: number }> {
-  if (extname(file) !== ".json") return (await import(pathToFileURL(resolve(file)).href)).default;
+  if (extname(file) !== ".json") {
+    const { default: recipe } = await import(pathToFileURL(resolve(file)).href);
+    return recipe ?? fail(`${file} should say what the first state is like: export default { side: 512, cells: 5000, ... }`);
+  }
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
-    throw new Wrong(`${file} isn't JSON: ${(e as Error).message}`);
+    throw (e as NodeJS.ErrnoException).code ? e : new Wrong(`${file} isn't JSON: ${(e as Error).message}`);
   }
 }
 /** The state in a file, or the one that a recipe makes. */
 async function stateFrom(laws: string, file: string, side: number | null, seed: number | null): Promise<State> {
-  if (isState(file)) {
+  if (!isRecipe(file)) {
     if (side) throw new Wrong("How large a world is stands in its state. Only a recipe can be made for another size.");
     return read(readFileSync(file));
   }
@@ -102,7 +125,7 @@ async function stateFrom(laws: string, file: string, side: number | null, seed: 
 const COMMANDS: Record<string, () => Promise<boolean | void>> = {
   async check() {
     const file = given(1, "The file with the laws"),
-      compiled = compile(readFileSync(file, "utf8"), { side: whole("--side", said.side, 512), set }),
+      compiled = compile(readFileSync(file, "utf8"), { side: sideSaid() ?? 512, set }),
       { about, form, notes, files } = compiled;
     for (const n of notes) console.log(`note: ${n}`);
     // How many numbers of each kind a cell has, without what every cell has
@@ -138,30 +161,31 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
       );
     }
     if (!said.programs) return;
-    mkdirSync(said.programs, { recursive: true });
-    for (const [name, code] of Object.entries(files)) writeFileSync(join(said.programs, `${name}.wgsl`), code);
+    for (const [name, code] of Object.entries(files)) put(join(said.programs, `${name}.wgsl`), code);
   },
   async start() {
     const laws = readFileSync(given(1, "The file with the laws"), "utf8"),
       recipe = given(2, "The recipe"),
       to = given(3, "The file for the state"),
-      state = await stateFrom(laws, recipe, whole("--side", said.side, null), whole("--seed", said.seed, null));
-    writeFileSync(to, write(state));
+      state = await stateFrom(laws, recipe, sideSaid(), whole("--seed", said.seed, null));
+    put(to, write(state));
     console.log(`${to}: ${many(state.cells)} cells on ${state.side} x ${state.side} squares, ${await mark(state)}`);
   },
   async run() {
-    const file = given(1, "The file with the laws"),
-      state = read(readFileSync(given(2, "The state"))),
-      steps = whole("STEPS", given(3, "How many steps"), 0),
+    const laws = readFileSync(given(1, "The file with the laws"), "utf8"),
+      from = given(2, "The recipe or the state"),
+      steps = whole("STEPS", given(3, "The number of steps"), 0),
       to = positionals[4],
-      compiled = compile(readFileSync(file, "utf8"), { side: state.side, set });
+      seed = whole("--seed", said.seed, null);
     if (!to && !said.picture) fail("Where should the state go? Or --picture FILE.png");
-    const world = await openHere({ compiled, state, seed: whole("--seed", said.seed, null), pictures: !!said.picture });
+    const state = await stateFrom(laws, from, sideSaid(), seed),
+      compiled = compile(laws, { side: state.side, set }),
+      world = await openHere({ compiled, state, seed, pictures: !!said.picture });
     await world.go(steps);
     const now = await world.state({ genes: said.genes });
-    if (said.picture) writeFileSync(said.picture, png(await world.picture(1024), 1024, 1024));
+    if (said.picture) put(said.picture, png(await world.picture(1024), 1024, 1024));
     if (world.errors.length) throw new Error(`The graphics card reports an error: ${world.errors[0]}`);
-    if (to) writeFileSync(to, write(now));
+    if (to) put(to, write(now));
     console.log(`step ${now.time}: ${many(now.cells)} cells, ${await mark(now)}`);
     world.close();
   },
@@ -173,7 +197,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
       at =
         said.at?.split(",").map((t) => whole("--at", t, 0)) ??
         [0.005, 0.03, 0.1, 0.25, 0.4, 0.6, 0.8, 1].map((x) => Math.ceil(x * steps)),
-      side = whole("--side", said.side, null),
+      side = sideSaid(),
       seed = whole("--seed", said.seed, null),
       say = said.json ? () => {} : (line: string) => console.log(line),
       compiled = compile(laws, { side: side ?? undefined, set }), // for mistakes and notes, before anything else is done
@@ -182,12 +206,11 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
     if (!at.every((s, k) => s > (at[k - 1] ?? 0))) throw new Wrong("--at takes growing numbers of steps: 100,500,2000");
     compiled.notes.forEach((n) => say(`note: ${n}`));
     const state = await stateFrom(laws, from, side, seed);
-    mkdirSync(out, { recursive: true });
     say(`${(await card()).name}; ${state.side} x ${state.side} squares, ${many(state.cells)} cells at the beginning`);
     for (const [knob, v] of Object.entries(set)) say(`${knob} is set to ${v}`);
     const trial = await tryOut({
       ...{ laws, state, at, seed, set, say, dark: !said["no-dark"] },
-      picture: (file) => writeFileSync(picture, file),
+      picture: (file) => put(picture, file),
     });
     if (said.json) console.log(JSON.stringify({ ...trial, notes: compiled.notes, picture }));
     else {
@@ -225,23 +248,40 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
         return [l.slice(0, at), l.slice(at + 2).replace(/^ /, "")];
       });
     if (!said.set && !lines.length) fail('What is to be changed? --set KNOB=VALUE, or --line "OLD => NEW"');
-    const laws = change(readFileSync(file, "utf8"), { set, lines });
+    const old = readFileSync(file, "utf8"),
+      laws = change(old, { set, lines });
     for (const n of compile(laws).notes) console.error(`note: ${n}`);
-    if (said.out) writeFileSync(said.out, laws);
-    else await new Promise((done) => process.stdout.write(laws, done));
+    if (!said.out) return void (await new Promise((done) => process.stdout.write(laws, done)));
+    put(said.out, laws);
+    const { knobs, lines: others } = differences(old, laws);
+    console.log(`${said.out}:`);
+    for (const k of knobs) console.log(`  ${k.name} = ${k.now}, instead of ${k.old}`);
+    for (const l of others) {
+      for (const line of l.old) console.log(`  - ${line.trim()}`);
+      for (const line of l.now) console.log(`  + ${line.trim()}`);
+    }
   },
 };
-const command = positionals[0];
-if (said.help || !command || !(command in COMMANDS)) {
-  console.log(USAGE);
+if (said.version) {
+  const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  console.log(`logos ${version}, version ${VERSION} of the laws`);
+  process.exit(0);
+}
+if (said.help || !command) {
+  console.log(usage(command));
   process.exit(said.help ? 0 : 2);
 }
 try {
+  if (!Object.hasOwn(COMMANDS, command)) {
+    const near = nearest(command, Object.keys(COMMANDS));
+    throw new Wrong(
+      `There is no command \`${command}\`.${near ? ` Did you mean \`${near}\`?` : ""} The commands are ${Object.keys(COMMANDS).join(", ")}; logos --help says what they do.`,
+    );
+  }
   process.exit((await COMMANDS[command]()) === false ? 1 : 0);
 } catch (e) {
-  // What is wrong with laws or states is no fault of this program, so nobody has to see where in it that was found
-  const theirs =
-    e instanceof Mistakes || e instanceof Misfits || e instanceof Wrong || (e as NodeJS.ErrnoException).code === "ENOENT";
+  // What is wrong with laws or states is no fault of this program, and neither is a computer without a card, so nobody has to see where in it that was found
+  const theirs = [Mistakes, Misfits, Wrong, NoCard].some((c) => e instanceof c) || (e as NodeJS.ErrnoException).code === "ENOENT";
   console.error(theirs ? (e as Error).message : e);
   process.exit(e instanceof Wrong ? 2 : 1);
 }

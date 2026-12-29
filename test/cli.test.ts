@@ -6,19 +6,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { read } from "../src/state.ts";
+import { VERSION } from "../src/version.ts";
 
 const ROOT = join(import.meta.dirname, ".."),
   folder = mkdtempSync(join(tmpdir(), "logos-test-")),
   at = (name: string) => join(folder, name),
   LAWS = join(ROOT, "worlds/3290.logos"),
   RECIPE = join(ROOT, "worlds/3290.start.json");
+writeFileSync(at("odd.json"), JSON.stringify({ side: 300, cells: 10, cell: { energy: 1 } }));
+writeFileSync(at("empty.mjs"), "export const side = 64;\n");
 /** Runs it. Gives back what it says, and with which number it ends. */
-const logos = (...args: string[]) =>
-  new Promise<{ code: number; out: string; err: string }>((done) => {
-    execFile(process.execPath, [join(ROOT, "src/cli.ts"), ...args], { maxBuffer: 1e8 }, (e, out, err) =>
-      done({ code: e ? Number(e.code) : 0, out, err }),
-    );
-  });
+const node = (...args: string[]) =>
+    new Promise<{ code: number; out: string; err: string }>((done) => {
+      execFile(process.execPath, args, { maxBuffer: 1e8 }, (e, out, err) => done({ code: e ? Number(e.code) : 0, out, err }));
+    }),
+  logos = (...args: string[]) => node(join(ROOT, "src/cli.ts"), ...args);
 
 test("check: what a state needs, and the programs", async () => {
   const { code, out } = await logos("check", LAWS, "--programs", at("programs"));
@@ -33,12 +35,20 @@ test("check: mistakes are told, and end with 1", async () => {
   assert.match(err, /line \d+: There is no `enrgy`/);
   assert.ok(!/ {4}at /.test(err), "nobody has to see where in the program that was found");
 });
+test("--version, and how one command is used", async () => {
+  const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  assert.deepEqual(await logos("--version"), { code: 0, out: `logos ${version}, version ${VERSION} of the laws\n`, err: "" });
+  const { code, out } = await logos("run", "--help");
+  assert.equal(code, 0);
+  assert.ok(out.startsWith("logos run LAWS") && !out.includes("logos check"), out);
+});
 test("change: writes the new laws, if they are right", async () => {
   const laws = readFileSync(LAWS, "utf8").replace("= 10%    from", "= 20%    from"),
     died = ["--line", "dies when energy < 0.03 => dies when energy < 0.02"],
     a = await logos("change", LAWS, "--set", "turns=20%", ...died);
   assert.deepEqual(a, { code: 0, out: laws.replace("energy < 0.03", "energy < 0.02"), err: "" });
-  assert.equal((await logos("change", LAWS, "--set", "turns=20%", "--out", at("turned.logos"))).code, 0);
+  const told = await logos("change", LAWS, "--set", "turns=20%", "--out", at("turned.logos"));
+  assert.deepEqual(told, { code: 0, out: `${at("turned.logos")}:\n  turns = 20%, instead of 10%\n`, err: "" });
   assert.equal(readFileSync(at("turned.logos"), "utf8"), laws);
   const { code, err } = await logos("change", LAWS, "--line", "has water spreads 20% =>", "--out", at("dry.logos"));
   assert.equal(code, 1);
@@ -61,6 +71,28 @@ test("a world that is run in two parts is the same as in one", async () => {
   assert.equal(read(readFileSync(at("a.safetensors"))).time, 300);
   assert.deepEqual([...readFileSync(at("a.png")).subarray(1, 4)], [80, 78, 71]);
   assert.match((await logos("state", at("a.safetensors"))).out, new RegExp(`64 x 64 squares, step 300, seed 1, ${marks[0]}`));
+});
+test("run: takes a recipe, too, and the world is the same as from the state that `start` makes of it", async () => {
+  await logos("start", LAWS, RECIPE, at("begun.safetensors"), "--side", "64", "--seed", "3");
+  const a = await logos("run", LAWS, at("begun.safetensors"), "50", at("one.safetensors")),
+    b = await logos("run", LAWS, RECIPE, "50", at("new/folder/two.safetensors"), "--side", "64", "--seed", "3");
+  assert.deepEqual([a.code, b.code], [0, 0], a.err + b.err);
+  assert.deepEqual(readFileSync(at("one.safetensors")), readFileSync(at("new/folder/two.safetensors")));
+});
+test("without the package webgpu laws are checked and first states made, and worlds say what they need", async () => {
+  // It is here, so it has to be hidden
+  const hidden = `import { registerHooks } from "node:module";
+      registerHooks({ resolve(name, context, next) {
+        if (name === "webgpu") throw Object.assign(new Error("Cannot find package 'webgpu'"), { code: "ERR_MODULE_NOT_FOUND" });
+        return next(name, context);
+      } });`,
+    bare = (...args: string[]) =>
+      node("--import", `data:text/javascript,${encodeURIComponent(hidden)}`, join(ROOT, "src/cli.ts"), ...args);
+  assert.equal((await bare("check", LAWS)).code, 0);
+  assert.equal((await bare("start", LAWS, RECIPE, at("bare.safetensors"), "--side", "64")).code, 0);
+  const { code, err } = await bare("run", LAWS, at("bare.safetensors"), "10", at("no.safetensors"));
+  assert.equal(code, 1);
+  assert.match(err, /^To run worlds here, Logos needs the package webgpu, and that isn't installed: npm install webgpu\n$/);
 });
 test("a state of another world is refused", async () => {
   await logos("start", LAWS, RECIPE, at("other.safetensors"), "--side", "64");
@@ -91,9 +123,24 @@ test("try: a world in which nobody can live fails", async () => {
 });
 for (const [what, args, words] of [
   ["no command", [], /logos check LAWS/],
-  ["a command that there isn't", ["fly"], /logos check LAWS/],
-  ["an option that there isn't", ["check", LAWS, "--fast"], /Unknown option '--fast'/],
-  ["nothing about where the state goes", ["run", LAWS, RECIPE], /How many steps is missing|too short|no state/],
+  ["a command that there isn't", ["fly"], /^There is no command `fly`\. The commands are check, start, run, try, state, change/],
+  ["a command with a slip", ["chekc", LAWS], /There is no command `chekc`\. Did you mean `check`\?/],
+  ["an option that there isn't", ["check", LAWS, "--fast"], /^Unknown option '--fast'\n\nlogos check LAWS/],
+  ["an option with a slip", ["check", LAWS, "--sides", "64"], /Unknown option '--sides'\. Did you mean --side\?/],
+  ["nothing about how long", ["run", LAWS, RECIPE], /The number of steps is missing\.\n\nlogos run LAWS/],
+  ["nothing about where the state goes", ["run", LAWS, RECIPE, "10"], /Where should the state go\?/],
+  ["a state that is none", ["run", LAWS, LAWS, "10", at("none.safetensors")], /This is no state/],
+  ["a size that no world has", ["check", LAWS, "--side", "300"], /^A world can have 32, 64, .* and not 300\.$/m],
+  [
+    "a recipe for a size that no world has",
+    ["start", LAWS, at("odd.json"), at("none.safetensors")],
+    /^A world can have 32, 64, .* and not 300\.$/m,
+  ],
+  [
+    "a recipe that says nothing",
+    ["start", LAWS, at("empty.mjs"), at("none.safetensors")],
+    /empty\.mjs should say what the first state is like/,
+  ],
   ["a file that there isn't", ["check", "nowhere.logos"], /no such file/],
   ["a side that is no number", ["check", LAWS, "--side", "big"], /--side should be a whole number, and is big/],
   ["a knob that there isn't", ["change", LAWS, "--set", "turn=1"], /There is no knob `turn`. Did you mean `turns`/],

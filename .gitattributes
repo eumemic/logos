@@ -1,0 +1,2 @@
+# The same bytes everywhere, under Windows, too: tests compare texts letter by letter
+* text=auto eol=lf

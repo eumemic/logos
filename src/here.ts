@@ -10,11 +10,15 @@ import type { State } from "./state.ts";
 
 let gpu: Promise<GPU> | null = null,
   adapter: GPUAdapter | null = null;
-/** The package webgpu. It is large, and only what runs on a card here needs it: laws, states, pictures and pages do without. So it is an optional part, and nobody asks for it before a card is wanted. */
+/** No world can run here: there is no card, or nothing that gets at it. */
+export class NoCard extends Error {}
+/** Loads the package webgpu. It is large, and only worlds that run on a card here need it: laws, first states, pictures and pages do without. So it can be left out, and nobody asks for it before a card is wanted. */
 async function wake(): Promise<GPU> {
-  const { create, globals } = await import("webgpu").catch((e: Error) => {
-    throw new Error(
-      `To run worlds here, Logos needs the package webgpu, and that can't be loaded. Is it installed (npm install webgpu), and is there one for ${process.platform} on ${process.arch}? It says: ${e.message.split("\n")[0]}`,
+  const { create, globals } = await import("webgpu").catch((e: NodeJS.ErrnoException) => {
+    throw new NoCard(
+      e.code === "ERR_MODULE_NOT_FOUND"
+        ? "To run worlds here, Logos needs the package webgpu, and that isn't installed: npm install webgpu"
+        : `The package webgpu can't be loaded on this computer (${process.platform}, ${process.arch}): ${e.message.split("\n")[0]}`,
     );
   });
   Object.assign(globalThis, globals);
@@ -36,8 +40,8 @@ export async function card(): Promise<{ adapter: GPUAdapter; name: string }> {
   gpu ??= wake();
   adapter = await (await gpu).requestAdapter({ powerPreference: "high-performance" });
   if (!adapter)
-    throw new Error(
-      "There is no graphics card here that WebGPU can use. (Under Linux it needs a driver for Vulkan. Without any card, `openSlowly` lets small worlds live on the processor.)",
+    throw new NoCard(
+      "There is no graphics card here that WebGPU can use. Under Linux it needs a driver for Vulkan. Without a card, small worlds can live on the processor: openSlowly in @eumemic/logos/node.",
     );
   const { vendor, architecture, description } = adapter.info;
   return { adapter, name: [vendor, architecture, description].filter(Boolean).join(", ") };
@@ -46,7 +50,7 @@ export async function device(needs: Record<string, number> = {}): Promise<GPUDev
   const { adapter } = await card();
   for (const [k, v] of Object.entries(needs)) {
     const has = adapter.limits[k as (typeof WANTED)[number]];
-    if (has < v) throw new Error(`This card offers ${k} of ${has}, and the world needs ${v}.`);
+    if (has < v) throw new NoCard(`This card offers ${k} of ${has}, and the world needs ${v}.`);
   }
   return adapter.requestDevice({
     requiredLimits: Object.fromEntries(WANTED.map((k) => [k, adapter.limits[k]])),

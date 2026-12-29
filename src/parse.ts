@@ -207,12 +207,15 @@ export function nearest(word: string, words: string[]): string | null {
   const most = Math.min(Math.max(1, Math.floor(word.length / 3)), word.length - 1); // so many letters can be different
   if (word.length > 60) return null; // nobody writes that, and comparing takes long
   const far = (a: string, b: string) => {
-    let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+    let row = Array.from({ length: b.length + 1 }, (_, j) => j),
+      before = row;
     for (let i = 1; i <= a.length; i++) {
       const next = [i];
-      for (let j = 1; j <= b.length; j++)
+      for (let j = 1; j <= b.length; j++) {
         next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + Number(a[i - 1] !== b[j - 1]));
-      row = next;
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) next[j] = Math.min(next[j], before[j - 2] + 1); // two letters that have changed places
+      }
+      [before, row] = [row, next];
     }
     return row[b.length];
   };

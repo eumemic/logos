@@ -66,6 +66,7 @@ for (const much of ["-0.01", "-0.1 * grass", "min(teeth, 0) - 1"])
 wrong("a gene", { step: "    teeth -> energy at 0.1" }, "`teeth` is inherited", "teeth ->");
 wrong("a memory", { step: "    fear -> energy at 0.1" }, "remembers", "fear ->");
 wrong("a number", { step: "    x = 3\n    x -> energy at 0.1" }, "is a number", "x ->");
+wrong("two letters that have changed places", { step: "    garss -> energy at 0.1" }, "Did you mean `grass`?", "garss ->");
 wrong("a misspelt amount", { step: "    gras -> energy at 0.1" }, "Did you mean `grass`?", "gras ->");
 wrong("no amount", { step: "    -> food[1]" }, "How much", "-> food[1]");
 wrong("a direction", { step: "    grass -> energy at speed" }, "this is a direction", "at speed");

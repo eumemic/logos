@@ -471,7 +471,8 @@ function outside(l: List, f: Field, side: number): [first: number, many: number]
   }
   return [first, many];
 }
-/** Whether a world can have so many squares along each side. */
+/** How many squares a world can have along each side. */
+export const SIDES = "32, 64, 128, 256, 512, 1024, 2048 or 4096";
 export const isSide = (side: number): boolean => side >= 32 && side <= 4096 && Number.isInteger(Math.log2(side));
 /** Everything in which a state doesn't fit to laws that have been compiled for its size, 40 things at most; an empty list if it fits. */
 export function misfits(compiled: Compiled, state: State): string[] {
@@ -486,7 +487,7 @@ function allMisfits(compiled: Compiled, state: State): string[] {
     known = form.map((f) => f.name);
   if (state.side !== about.side)
     wrong.push(
-      `This state has ${state.side || "no"} squares along each side, and ${isSide(state.side) ? `the laws were compiled for ${about.side}` : "a world can have 32, 64, 128, 256, 512, 1024, 2048 or 4096"}.`,
+      `This state has ${state.side || "no"} squares along each side, and ${isSide(state.side) ? `the laws were compiled for ${about.side}` : `a world can have ${SIDES}`}.`,
     );
   if (!lists["cell.place"])
     wrong.push("`cell.place` is missing: it says where each cell is, and how many there are (F32, cells x 2).");

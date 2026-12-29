@@ -6,6 +6,7 @@ import { write } from "./wgsl.ts";
 import type { WorldRule } from "./wgsl.ts";
 import { TooDeep } from "./graph.ts";
 import type { Carried, Gene, Net, Water } from "./graph.ts";
+import { isSide, Misfits, SIDES } from "./state.ts";
 import type { Field } from "./state.ts";
 import type { Still } from "./texts.ts";
 export { Mistakes };
@@ -117,11 +118,12 @@ export interface CompileOptions {
   dish?: number;
 }
 
-/** Compiles laws for a world of this size, or throws Mistakes. */
+/** Compiles laws for a world of this size, or throws Mistakes; Misfits if there are no worlds of this size. */
 export function compile(
   text: string,
   { name = "world", side = 512, dark = false, set = {}, memory, still, dish = side }: CompileOptions = {},
 ): Compiled {
+  if (!isSide(side)) throw new Misfits([`A world can have ${SIDES} squares along each side, and not ${side}.`]);
   if (!isDish(dish, side)) throw new Error(`A dish has 16, 32, 64 ... squares along each side, up to ${side}, and not ${dish}.`);
   const { world, form, notes, remarks, things, spots, facts } = read(text, { side, dark, set, dish });
   let written: Pick<Compiled, "files" | "about" | "places">;
