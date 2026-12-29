@@ -1,4 +1,4 @@
-// Many small worlds side by side: is each of them the same as if it were alone, to the last bit? And does nothing get from one to another?
+// Many small worlds side by side: is each of them as if it were alone? The first one to the last bit; in the others the places of cells are rounded a little otherwise, because they are larger numbers. And does nothing get from one to another?
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compile } from "../src/compile.ts";
@@ -127,4 +127,40 @@ test("nothing gets from one dish to another", async () => {
   for (let k = 0; k < 16; k++) if (k !== 5) assert.equal(await mark(dishOf(all, D, k % 4, Math.floor(k / 4))), left, `dish ${k}`);
   w.close();
   v.close();
+});
+test("a cell that goes over the edge by a hair stays in its dish", async () => {
+  const laws = `
+world
+  room = 4
+place
+  has grass
+cell
+  has energy
+  each step
+    grass -> energy at 1% * grass
+    speed = 0.0000019073486328125 * direction(0.5)
+  divides when energy > 2
+  dies when energy < 0
+show
+  cells by energy
+  places by grass
+`,
+    w = await openHere({
+      compiled: compile(laws, { side: 4 * D, dish: D }),
+      state: {
+        ...{ side: 4 * D, cells: 3, time: 0, seed: 1 },
+        // Exactly on the left edges of the second, third and first dish. A step to the left ends just below the right edges of the same dishes
+        lists: {
+          "place.grass": { kind: "F32", shape: [4 * D, 4 * D], data: new Float32Array(16 * D * D).fill(1) },
+          "cell.place": { kind: "F32", shape: [3, 2], data: Float32Array.of(D, 5, 2 * D, 5, 0, 5) },
+          "cell.energy": { kind: "F32", shape: [3], data: new Float32Array(3).fill(1) },
+        },
+      } as State,
+      seed: 1,
+    });
+  await w.go(1);
+  const { data } = (await w.state()).lists["cell.place"];
+  assert.deepEqual(w.errors, []);
+  assert.deepEqual([0, 1, 2].map((i) => Math.floor(data[2 * i] / D)).sort(), [0, 1, 2], `cells are at ${[...data]}`);
+  w.close();
 });

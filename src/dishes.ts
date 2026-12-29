@@ -12,7 +12,8 @@ const LINES: [was: string, now: string][] = [
   ["let q = vec2i(floor(v)) & vec2i(i32(R) - 1);", "let q = (vec2i(floor(v)) & vec2i(i32(D) - 1)) + home;"],
   [
     "let q = v - floor(v / f32(R)) * f32(R); return select(q, vec2f(0.0), q >= vec2f(f32(R)));",
-    "let q = v - floor(v / f32(D)) * f32(D); return select(q, vec2f(0.0), q >= vec2f(f32(D))) + vec2f(home);",
+    // (whether it lies on the edge is asked last: a place just below it can be rounded up to it when `home` is added)
+    "let q = v - floor(v / f32(D)) * f32(D) + vec2f(home); return select(q, vec2f(home), q >= vec2f(home) + f32(D));",
   ],
   [
     "let a = vec2u(c & vec2i(i32(R) - 1)); let b = vec2u((c + 1) & vec2i(i32(R) - 1));",
