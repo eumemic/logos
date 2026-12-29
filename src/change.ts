@@ -1,6 +1,6 @@
 // Laws in which something is different: other values for knobs, and other lines. What comes out is a whole text again, which knows nothing of the one before. And the other way round: what is different between two texts.
 // Both look at texts line by line. They may come from strangers, so nothing here takes much longer if they are odd.
-import { nearest, tokens } from "./parse.ts";
+import { nearest, split, tokens } from "./parse.ts";
 import { Misfits } from "./state.ts";
 
 export interface Change {
@@ -18,11 +18,7 @@ export interface Differences {
 
 // ---------- lines
 
-const split = (line: string): [code: string, remark: string] => {
-    const at = line.indexOf("#");
-    return at < 0 ? [line.trimEnd(), ""] : [line.slice(0, at).trimEnd(), line.slice(at).trim()];
-  },
-  isCode = (line: string): boolean => split(line)[0] !== "",
+const isCode = (line: string): boolean => split(line)[0].trim() !== "",
   indent = (line: string): number => line.length - line.trimStart().length,
   indented = (line: string, by: number): string => (line.trim() ? " ".repeat(Math.max(by, 0)) + line.trimStart() : ""),
   /** A text as lines, without empty ones around it. */
@@ -103,12 +99,27 @@ const MANY = 20;
 
 /** Which lines have to be found if somebody looks for these: remarks with a line of their own only count if there is nothing else. */
 const counting = (old: string[]) => (old.some(isCode) ? isCode : (line: string) => line.trim() !== "");
-/** Where they stand in a text: for each place the numbers of its lines. */
-function places(text: string[], said: string[], old: string[]): number[][] {
+/** Where `some` stands in `all`: from which places on. In one pass (Knuth, Morris, Pratt), so that texts of very many equal lines take no longer. */
+function find(all: string[], some: string[]): number[] {
+  const back = [-1], // if so many of them fit and the next one doesn't: how many still do
+    out: number[] = [];
+  for (let k = 0, fit = -1; k < some.length; back[++k] = ++fit) while (fit >= 0 && some[k] !== some[fit]) fit = back[fit];
+  for (let i = 0, fit = 0; i < all.length; i++) {
+    while (fit >= 0 && (fit === some.length || all[i] !== some[fit])) fit = back[fit];
+    if (++fit === some.length) out.push(i + 1 - fit);
+  }
+  return out;
+}
+/** Where these lines stand in a text: the line with which each place begins, and all lines of the first place. */
+function places(text: string[], said: string[], old: string[]): [begin: number[], first: number[]] {
   const counts = counting(old),
     there = [...text.keys()].filter((k) => counts(text[k])),
-    all = old.filter(counts).map(says);
-  return there.flatMap((_, at) => (all.every((l, k) => said[there[at + k]] === l) ? [there.slice(at, at + all.length)] : []));
+    all = old.filter(counts).map(says),
+    at = find(
+      there.map((k) => said[k]),
+      all,
+    );
+  return [at.map((k) => there[k]), there.slice(at[0], at[0] + all.length)];
 }
 /** Why there is no such place. */
 function missing(text: string[], said: string[], old: string[]): string {
@@ -118,25 +129,28 @@ function missing(text: string[], said: string[], old: string[]): string {
     return `${quoted(old)} doesn't stand like this in the laws: each of these lines is there, but not one after the other.`;
   // Which line has most names in common with it?
   const names = (l: string): string[] => l.match(/[a-z_]\w*/gi) ?? [],
-    mine = names(says(odd)).slice(0, 50),
-    alikeness = said.map((l) => {
-      const its = names(l),
-        long = its.length;
-      for (const n of mine) if (its.includes(n)) its.splice(its.indexOf(n), 1);
-      const both = long - its.length;
-      return both && both >= mine.length / 2 ? both / mine.length + both / long : 0;
-    }),
-    near = alikeness.indexOf(Math.max(...alikeness));
-  return `There is no line ${quoted([odd])}.${alikeness[near] ? ` Line ${near + 1} is ${quoted([text[near]])}.` : ""} Only whole lines can be changed.`;
+    mine = names(says(odd)).slice(0, 50);
+  let near = "",
+    most = 0;
+  said.forEach((l, k) => {
+    const its = names(l),
+      long = its.length;
+    for (const n of mine) if (its.includes(n)) its.splice(its.indexOf(n), 1);
+    const both = long - its.length,
+      alikeness = both >= mine.length / 2 ? both / mine.length + both / long : 0;
+    if (alikeness > most) [near, most] = [` Line ${k + 1} is ${quoted([text[k]])}.`, alikeness];
+  });
+  return `There is no line ${quoted([odd])}.${near} Only whole lines can be changed.`;
 }
 /** What stands instead of these lines of a text if `old` becomes `now`; or null if it isn't clear how far the new ones are to be indented. Lines that are in both stay as they are, and so does everything between them that isn't mentioned. */
 function replaced(text: string[], said: string[], there: number[], old: string[], now: string[]): Map<number, string[]> | null {
   const given = old.filter(counting(old)).map(indent),
+    depths = new Set(given),
     deep = there.map((k) => indent(text[k])),
     fresh = now.filter((l) => l.trim()).map(indent),
     // Whoever has indented the new lines like the old ones means that they belong as much further in as these. Whoever has written them by themselves means that the first one belongs where the old ones are
-    like = (fresh.some((n) => n < fresh[0]) ? fresh : fresh.slice(0, 1)).some((n) => given.includes(n)),
-    by = like ? deep[0] - given[0] : given.every((n) => n === given[0]) ? deep[0] - fresh[0] : NaN;
+    like = (fresh.some((n) => n < fresh[0]) ? fresh : fresh.slice(0, 1)).some((n) => depths.has(n)),
+    by = like ? deep[0] - given[0] : depths.size === 1 ? deep[0] - fresh[0] : NaN;
   if (now.length && (Number.isNaN(by) || deep.some((n, k) => n - given[k] !== deep[0] - given[0]))) return null;
   const end = text[there[0]].endsWith("\r") ? "\r" : "",
     written = (l: string) => indented(l.trimEnd(), indent(l) + by) + end,
@@ -161,8 +175,8 @@ function replaced(text: string[], said: string[], there: number[], old: string[]
     else if (!gone.length) front = come;
     if (a < mine.length) {
       const its = text[mine[a]],
-        remark = split(now[b])[1],
-        same = !remark || remark === split(its)[1];
+        remark = split(now[b])[1].trim(), // its own one stays, unless there is another one now
+        same = !remark || remark === split(its)[1].trim();
       out.set(mine[a], [...front, same ? indented(its, indent(now[b]) + by) : written(now[b])]);
       front = [];
     }
@@ -177,48 +191,50 @@ export function change(laws: string, { set = {}, lines = [] }: Change): string {
     said = text.map(says),
     knobs = new Map<string, Knob & { line: number }>(),
     instead = new Map<number, string[]>(),
-    wrong = new Set<string>(),
+    wrong: string[] = [],
     put = (line: number, now: string[]) =>
-      instead.has(line) ? wrong.add(`Line ${line + 1} is in two of the changes. Make one of them.`) : instead.set(line, now);
+      instead.has(line) ? wrong.push(`Line ${line + 1} is in two of the changes. Make one of them.`) : instead.set(line, now);
   text.forEach((l, line) => {
     const knob = knobIn(l);
     if (knob) knobs.set(knob.name, { ...knob, line });
   });
   for (const [name, value] of Object.entries(set)) {
+    if (wrong.length > MANY) break; // nobody reads more than that at once
     const knob = knobs.get(name),
       now = String(value).trim(),
       v = valueOf(now);
     if (!knob) {
       const all = [...knobs.keys()],
         near = name.length < 60 && nearest(name, all);
-      wrong.add(
+      wrong.push(
         `There is no knob ${quoted([name])}${near ? `. Did you mean \`${near}\`?` : `, only ${all.join(", ") || "none at all"}.`}`,
       );
-    } else if (Number.isNaN(v)) wrong.add(`\`${name}\` needs a number like ${knob.value}, and is ${quoted([now])}.`);
+    } else if (Number.isNaN(v)) wrong.push(`\`${name}\` needs a number like ${knob.value}, and is ${quoted([now])}.`);
     else if (v < valueOf(knob.low) || v > valueOf(knob.high))
-      wrong.add(`\`${name}\` goes from ${knob.low} to ${knob.high}, and ${now} lies outside.`);
+      wrong.push(`\`${name}\` goes from ${knob.low} to ${knob.high}, and ${now} lies outside.`);
     else put(knob.line, [knob.before + now + knob.behind]);
-    if (wrong.size > MANY) break;
   }
   for (const [before, after] of lines) {
-    const [old, now] = [linesOf(before), linesOf(after)],
-      there = old.length ? places(text, said, old) : [],
-      its = there.length === 1 ? replaced(text, said, there[0], old, now) : null;
-    if (its) for (const [line, what] of its) put(line, what);
-    else if (!old.length)
-      wrong.add(
+    if (wrong.length > MANY) break;
+    const [old, now] = [linesOf(before), linesOf(after)];
+    if (!old.length) {
+      wrong.push(
         "It isn't said which lines are to be changed. To put in something new, say behind which line: this line on the left side, and on the right side the same line with the new ones below it.",
       );
-    else if (!there.length) wrong.add(missing(text, said, old));
-    else if (there.length > 1) {
-      const some = there.slice(0, 5).map(([k]) => k + 1);
-      wrong.add(
-        `${quoted(old)} stands there ${there.length} times: in line ${some.join(", ")}${there.length > 5 ? " ..." : ""}. Take a line before or behind it along, on both sides, so that it is clear which one is meant.`,
+      continue;
+    }
+    const [begin, there] = places(text, said, old),
+      its = begin.length === 1 ? replaced(text, said, there, old, now) : null;
+    if (its) for (const [line, what] of its) put(line, what);
+    else if (!begin.length) wrong.push(missing(text, said, old));
+    else if (begin.length > 1) {
+      const some = begin.slice(0, 5).map((k) => k + 1);
+      wrong.push(
+        `${quoted(old)} stands there ${begin.length} times: in line ${some.join(", ")}${begin.length > 5 ? " ..." : ""}. Take a line before or behind it along, on both sides, so that it is clear which one is meant.`,
       );
-    } else wrong.add(`Indent ${quoted(old)} as in the laws, on both sides, so that it is clear where the new lines belong.`);
-    if (wrong.size > MANY) break;
+    } else wrong.push(`Indent ${quoted(old)} as in the laws, on both sides, so that it is clear where the new lines belong.`);
   }
-  if (wrong.size) throw new Misfits([...wrong]);
+  if (wrong.length) throw new Misfits([...new Set(wrong)]);
   return text.flatMap((l, line) => instead.get(line) ?? [l]).join("\n");
 }
 
@@ -232,7 +248,9 @@ function spoken(laws: string) {
     while (outer.length && outer.at(-1)! >= indent(l)) outer.pop();
     outer.push(indent(l));
     const knob = knobIn(l);
-    return [{ at, knob, text: split(l)[0], says: `${outer.length} ${says(knob ? `${knob.before} ${knob.behind}` : l)}` }];
+    return [
+      { at, knob, text: split(l)[0].trimEnd(), says: `${outer.length} ${says(knob ? `${knob.before} ${knob.behind}` : l)}` },
+    ];
   });
 }
 /** What is different between two texts, for people to read: spaces and remarks don't count. */
