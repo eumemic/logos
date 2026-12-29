@@ -129,7 +129,7 @@ const TOKEN =
   /(\s+)|(#.*)|(0x[0-9a-fA-F_]+|0b[01_]+)|(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?%?|\.\d+(?:[eE][+-]?\d+)?%?)|([A-Za-z_]\w*)|(->|\.\.|<<|>>|<=|>=|==|!=|\*\*|&&|\|\||\+=|-=|\*=|\/=|=>|[-+*\/^&|~()[\],.:=<>;{}?!])|(.)/y;
 
 /** Cuts one line into tokens. */
-function tokens(text: string, line: number): Token[] {
+export function tokens(text: string, line: number): Token[] {
   const out: Token[] = [];
   TOKEN.lastIndex = 0;
   while (TOKEN.lastIndex < text.length) {
