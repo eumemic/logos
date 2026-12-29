@@ -99,6 +99,11 @@ for (const [what, args, words] of [
   ["a knob that there isn't", ["change", LAWS, "--set", "turn=1"], /There is no knob `turn`. Did you mean `turns`/],
   ["nothing to change", ["change", LAWS], /What is to be changed/],
   ["a line without a new one", ["change", LAWS, "--line", "has water"], /--line takes "OLD => NEW"/],
+  [
+    "a line that begins with an arrow",
+    ["change", LAWS, "--line", "-> snow at 1 =>"],
+    /There is no line `-> snow at 1`. Line 22 is/,
+  ],
 ] as [string, string[], RegExp][])
   test(`${what}: that is said`, async () => {
     const { code, out, err } = await logos(...args);

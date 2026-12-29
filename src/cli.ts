@@ -33,7 +33,12 @@ Laws are texts (.logos), states are files in the format safetensors. guide/ says
 class Wrong extends Error {}
 const { values: said, positionals } = (() => {
   try {
+    const all = process.argv.slice(2),
+      args = all.flatMap((a, k) =>
+        all[k - 1] === "--line" ? [] : a === "--line" && k + 1 < all.length ? `--line=${all[k + 1]}` : a,
+      ); // a line can begin with an arrow, which looks like another option
     return parseArgs({
+      args,
       allowPositionals: true,
       options: {
         side: { type: "string" },
