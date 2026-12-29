@@ -1,6 +1,7 @@
 // From the laws of a world to programs for the graphics card. Works in a page, in Node and wherever else JavaScript runs.
 import { Mistake } from "./parse.ts";
 import { Mistakes, read } from "./laws.ts";
+import { isDish } from "./dishes.ts";
 import { write } from "./wgsl.ts";
 import type { Carried, Gene, Net, Water } from "./graph.ts";
 import type { Field } from "./state.ts";
@@ -14,6 +15,8 @@ export interface About {
   /** How many bytes it takes there. */
   memory: number;
   side: number;
+  /** How many squares it takes until one is back where one began: `side`, or less if this are many small worlds side by side (dishes.ts). */
+  dish: number;
   /** For how many cells there is room, how many there can be at most (a few more, by chance), and how many places there are for them in memory. */
   room: number;
   most: number;
@@ -106,17 +109,20 @@ export interface CompileOptions {
   memory?: number;
   /** For tests: true keeps cells where they are, which is usual only if they have very many genes. It changes nothing in a world. */
   still?: boolean;
+  /** Many small worlds side by side instead of one large one: each has so many squares along each side (a power of 2 from 16 on), and wraps around by itself. `side` in laws is that of a dish then, and x and y begin in its middle. For trials: a state doesn't say so, and `room` is for all together. */
+  dish?: number;
 }
 
 /** Compiles laws for a world of this size, or throws Mistakes. */
 export function compile(
   text: string,
-  { name = "world", side = 512, dark = false, set = {}, memory, still }: CompileOptions = {},
+  { name = "world", side = 512, dark = false, set = {}, memory, still, dish = side }: CompileOptions = {},
 ): Compiled {
-  const { world, form, notes, remarks, things, spots, facts } = read(text, { side, dark, set });
+  if (!isDish(dish, side)) throw new Error(`A dish has 16, 32, 64 ... squares along each side, up to ${side}, and not ${dish}.`);
+  const { world, form, notes, remarks, things, spots, facts } = read(text, { side, dark, set, dish });
   let written: Pick<Compiled, "files" | "about" | "places">;
   try {
-    written = write({ ...world, memory, still });
+    written = write({ ...world, memory, still, dish });
   } catch (e) {
     // What the writer can't do (yet) is told like any other mistake, with the line that it is about
     const why = (e as Error).message,

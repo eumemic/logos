@@ -17,6 +17,7 @@ import { bounds } from "./pairs.ts";
 import { ENTRY } from "./births.ts";
 import { placesInNet, roundUp } from "./places.ts";
 import { isSide } from "./state.ts";
+import { inDishes } from "./dishes.ts";
 import * as texts from "./texts.ts";
 import type { About, Places } from "./compile.ts";
 
@@ -46,6 +47,8 @@ export interface WorldRule {
   memory?: number;
   /** Whether genes stay where they are while cells are sorted. If nobody says so, that depends on how many there are. */
   still?: boolean;
+  /** After so many squares one is back where one began (dishes.ts). */
+  dish?: number;
   knobs: Record<string, [number, number, number]>;
   waters: (Water | Soup)[];
   /** What cells inherit and carry, in the order of the laws. */
@@ -1507,7 +1510,7 @@ function headsOf(layout: Layout): Heads {
 
 // ---------- what run.ts and state.ts have to know
 
-function aboutOf(world: WorldRule, layout: Layout, law: boolean): About {
+function aboutOf(world: WorldRule, layout: Layout, law: boolean): Omit<About, "dish"> {
   const { side, cells, room, words, state, soup, waters } = layout,
     sizes = sizesOf(layout),
     largest = Math.max(...Object.values(sizes));
@@ -1605,8 +1608,11 @@ export function write(world: WorldRule): { files: Record<string, string>; about:
   files.cells = cellsFile(world, layout, lived, heads);
   if (layout.still) files.births = birthsFile(world, layout, heads);
   files.order = orderFile(layout, heads);
-  for (const [name, text] of Object.entries(files)) files[name] = strict(text);
-  files.view = viewFile(layout, world.view, heads); // how it looks may differ a little from card to card
+  const { side } = world,
+    { dish = side } = world,
+    whole = (text: string) => (dish < side ? inDishes(text, dish) : text);
+  for (const [name, text] of Object.entries(files)) files[name] = strict(whole(text));
+  files.view = whole(viewFile(layout, world.view, heads)); // how it looks may differ a little from card to card
   const { waters, genes, carried, nets } = layout;
-  return { files, about: aboutOf(world, layout, !!law), places: { waters, genes, carried, nets } };
+  return { files, about: { ...aboutOf(world, layout, !!law), dish }, places: { waters, genes, carried, nets } };
 }

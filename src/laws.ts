@@ -238,7 +238,7 @@ const asNumber = (v: number | string): number => {
 };
 
 /** Reads the laws of a world. side: how many squares it has along each side, set: other values for knobs, dark: without the sources of the places. Gives back { world, form, notes, remarks, things, spots, facts } or throws Mistakes. */
-export function read(text: string, { side: SIDE = 512, dark = false, set = {} }: CompileOptions = {}): Read {
+export function read(text: string, { side: SIDE = 512, dark = false, set = {}, dish = SIDE }: CompileOptions = {}): Read {
   afresh();
   const { statements, mistakes, remarks } = parse(text),
     stop = () => {
@@ -707,7 +707,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {} }:
       case "pi":
         return num(Math.PI);
       case "side":
-        return num(SIDE);
+        return num(dish);
       case "mutation":
         return node("rate");
       case "x":
