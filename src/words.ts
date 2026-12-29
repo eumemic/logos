@@ -397,7 +397,7 @@ export const functions: Record<string, Word> = {
     args: [2, 2],
     soup: true,
     like: "besides(soup, words)",
-    says: "how much there is of everything in a soup except these words",
+    says: "how much there is of everything in a soup except these words; besides(soup(1, 0), words): one square to the right",
   },
 };
 /** What is there without being declared. */

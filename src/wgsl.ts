@@ -146,7 +146,7 @@ function constant(n: Num): string {
 const GETS = ["caught", "scoop"],
   dependsOn = (ends: Num[], ops: string[]) => need(ends).some((n) => ops.includes(n.op));
 /** What lies on a square, maybe another one than the cell's own: how many arguments come before the two that say where. */
-const WHERE: Record<string, number> = { square: 0, here: 0, much: 1, caught: 1 },
+const WHERE: Record<string, number> = { square: 0, here: 0, much: 1, strange: 1, caught: 1 },
   whereOf = (n: Num): Num[] => n.args.slice(WHERE[n.op]);
 
 /** Never less than nothing, whatever they depend on. */
@@ -1017,7 +1017,7 @@ class Alone extends Pass {
       [words] = n.args,
       { strangers } = this.shared;
     if (!strangers.includes(words.shape)) strangers.push(words.shape);
-    const after = ` let ${name} = ${strangeName(strangers.indexOf(words.shape), words.shape)}(own, &words_${name});`;
+    const after = ` let ${name} = ${strangeName(strangers.indexOf(words.shape), words.shape)}(${this.square(whereOf(n))}, &words_${name});`;
     this.loop(`var words_${name}: array<u32, ${words.shape}>; `, words, (v) => `words_${name}[e] = ${v};`, after);
   }
 

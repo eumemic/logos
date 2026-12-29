@@ -254,7 +254,7 @@ const SPECIAL: Record<string, (s: Step, n: Num) => Value> = {
   },
   strange(s, n) {
     const known = [s.value(n.args[0])].flat();
-    return s.soup[s.own].reduce((sum, w) => sum + (known.includes(w.word) ? 0 : w.much), 0) / ONE;
+    return s.soup[s.there(n.args.slice(1))].reduce((sum, w) => sum + (known.includes(w.word) ? 0 : w.much), 0) / ONE;
   },
   scoop: (s, n) => s.scooped(n),
 };

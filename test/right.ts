@@ -56,6 +56,9 @@ const PARTS: Record<string, Parts> = {
   "a row": { step: "    food -> energy + 40% food.next at 0.1 * share(sigmoid(taste)) * food" },
   "two things used up together": { step: "    grass + food[0] -> 1 food[1] + energy at 0.1 * grass" },
   "out of a soup": { step: "    soup[door] -> 1 soup[without(door, bit(3))] + energy at 0.5 * soup[door]" },
+  "everything else in a soup, elsewhere": {
+    step: "    energy -> soup[door] at 0.05\n    fear = besides(soup(1, 0), door) + 10 * besides(soup(2 * unit(speed)), [door, 5])\n    speed = 0.3 * toward(besides(soup, door))",
+  },
   everything: { step: "    grass -> energy" },
   "a row out of one thing": { step: "    energy -> food at 0.01 * softmax(taste)" },
   "a label": { step: "    meal: food[0] -> energy at 0.1 * food[0]\n    fear = 0.9 * fear + meal" },

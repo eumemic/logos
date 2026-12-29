@@ -266,6 +266,8 @@ interface State {
   age?: Num;
   water?: (e: AtPlaces, off: XY | null, smooth?: boolean) => Num;
   soup?: (e: InSoup, word: Num, off: XY | null) => Num;
+  /** How much there is of everything in it but these words. */
+  strange?: (e: InSoup, words: Num, off: XY | null) => Num;
   spot?: ((name: string, off?: XY | null) => Num) | null;
   sum?: ((pairs: [Num, Num][], off?: XY | null) => Num) | null;
   begin?: State | null;
@@ -1254,10 +1256,16 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       return crowds.get(key)!;
     }
     if (w.soup) {
-      const s = n.args[0].t === "name" ? names.get(n.args[0].name) : undefined;
+      const [of] = n.args,
+        name = of.t === "call" ? of.f : of,
+        s = name.t === "name" ? names.get(name.name) : undefined;
       if (s?.what !== "soup") return fail(`${f} is used like this: ${w.like}`, n.at, w.says);
       used.add(s.name);
-      return node("strange", [whole(number(ev(n.args[1], env), n.args[1].at))], 1, "f", s.soup);
+      const off = together(of.t === "call" ? offset(of.args, env, of.at) : null, env.shift),
+        words = whole(number(ev(n.args[1], env), n.args[1].at));
+      return env.state.strange
+        ? env.state.strange(s, words, off && reach(off, n.at))
+        : fail("What lies at places isn't known here.", n.at);
     }
     const v = n.args.map((x): Num | XY => {
       const v = ev(x, f === "sum" && !env.other ? { ...env, other: "sum" } : env);
@@ -1799,7 +1807,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     ...more,
   });
   const near = (e: AtPlaces, off: XY | null, smooth = false): Num => node(smooth ? "look" : "square", at(off), e.n, "f", e.water),
-    soup = (s: InSoup, w: Num, off: XY | null): Num => node("much", [w, ...at(off)], w.shape, "f", s.soup);
+    soup = (s: InSoup, w: Num, off: XY | null): Num => node("much", [w, ...at(off)], w.shape, "f", s.soup),
+    strange = (s: InSoup, w: Num, off: XY | null): Num => node("strange", [w, ...at(off)], 1, "f", s.soup);
 
   // --- arrows
   /** One side of an arrow: which amount it is, and how much of it. */
@@ -2572,7 +2581,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     mistakes.push(new Mistake("Nobody ever divides here.", part("cell")[0].at, "Say when: divides when energy > 1"));
   if (!dies.length) notes.push("Cells never die here: there is no `dies when`.");
   const rule = new Rule(),
-    begin = asStored({ water: near, soup }),
+    begin = asStored({ water: near, soup, strange }),
     sums = new Map<Num, number>();
   /** A sum over all others on a square: of products of something of mine and something of theirs. */
   begin.sum = (pairs, off = null) =>
@@ -2689,7 +2698,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   /** When a cell divides, and what the daughter gets. */
   function split(when_: Of<"divides" | "dies">): Divided {
     turn = when_.block;
-    const state = asStored({ water: near, soup }),
+    const state = asStored({ water: near, soup, strange }),
       env = base(
         "cell",
         { ...state, mem: state.mem.copy(), sum: null },
@@ -2756,7 +2765,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   attempt(() => {
     const cells = of("show").find(only("cells")),
       places = of("show").find(only("places")),
-      state = asStored({ water: near, soup }),
+      state = asStored({ water: near, soup, strange }),
       env = base("cell", state),
       seen = (n: Expr) => {
         const e = n.t === "name" ? names.get(n.name) : undefined,
@@ -2773,7 +2782,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       cells ? cells.by.map(seen) : [{ value: node("gene", [], 1, "f", kin), angle: true, word: false }],
       own[0] && { now: div(own[0].n > 1 ? sum(state.own.get(own[0])!) : state.own.get(own[0])!, own[0].n), usual: 1 },
     );
-    const there = base("place", { water: near, soup, spot: null }, { show: true }),
+    const there = base("place", { water: near, soup, strange, spot: null }, { show: true }),
       shown = places
         ? places.by.map((n) => number(ev(n, there), n.at))
         : [...names.values()]

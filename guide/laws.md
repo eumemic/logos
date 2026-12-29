@@ -358,7 +358,7 @@ All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a
 | `heading(wind)` | for what lies at places with an angle, wind[angle]: where all of it together points, the longer the more there is of it and the more it agrees |
 | `lost(energy)` | how much of it others have taken from the cell in this step |
 | `near(2)` | how many other cells there are on one's own square and on those around it that are no farther away than 2 (8 at most) |
-| `besides(soup, words)` | how much there is of everything in a soup except these words |
+| `besides(soup, words)` | how much there is of everything in a soup except these words; besides(soup(1, 0), words): one square to the right |
 
 | Always there | |
 | --- | --- |

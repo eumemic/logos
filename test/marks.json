@@ -98,10 +98,7 @@
     "closed: taking from others, with a net": ["15d37efe5fd8a254", "2c79b0acbee6a267"],
     "closed: taking from the one that is met": ["c70fc5d7ae22a9af", "40a774d49d37d226"],
     "closed: taking from the one that is met, by what only the taker can tell": ["5e8bfe70ad8767e0", "589eac37045acefa"],
-    "closed: taking from the one that is met, by what only the taker can tell, with a net": [
-      "b212d00da3abe187",
-      "44f9deb8a83c3b97"
-    ],
+    "closed: taking from the one that is met, by what only the taker can tell, with a net": ["b212d00da3abe187", "44f9deb8a83c3b97"],
     "closed: taking from the one that is met, with a net": ["68c6414b45adf0ce", "a1a27906810c0fa3"],
     "closed: taking rows from others": ["b47ca63b00011dc3", "8ada7b78be6a46e5"],
     "closed: taking rows from others, with a net": ["642ad9b39fa1c742", "b0b445f0ddaea503"],
@@ -114,6 +111,7 @@
     "different worth": ["1fa1108a994d9924", "10c161e386bbbf3c"],
     "everything": ["533125b43df6b531", "78e4f87a7b08265e"],
     "everything a cell knows": ["a197478aa56f1f5d", "7b289ba5693cb62e"],
+    "everything else in a soup, elsewhere": ["124d058360508da0", "7ec20cf528cf3baf"],
     "everything that one has": ["8f86735127681a71", "7d65197ef2847d3a"],
     "far": ["8c03d2d7dd48df8b", "438c039fcbb60868"],
     "few whole numbers": ["814460004027cec1", "d776f3dce0ef43aa"],
