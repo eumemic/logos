@@ -121,6 +121,15 @@ const PARTS: Record<string, Parts> = {
   "a number for each of the others": {
     step: "    bites = 0.1 * fit(teeth, other.skin)\n    strong = bites * other.energy\n    prey: other.energy -> energy at strong\n    fear = sum(bites) + prey",
   },
+  "a row from others": {
+    cell: "  has store[red, blue, green]",
+    step: "    food[0..2] -> store at 0.2 * food[0..2]\n    bite: other(unit(speed)).store -> 80% store + grass at 10% * fit(skin, other.skin) * other.store\n    other.store -> store.next at 0.02 * [1, 1, 0] * sigmoid(teeth)\n    other.store[blue] -> energy at 0.01\n    other.store[best(taste[0..2])] -> store[red] at 0.05 * sigmoid(other.teeth)\n    fear = sum(bite) + lost(store)[red] + sum(sum(taste[0..2] * other.store))",
+    dies: "energy = 0 or sum(lost(store)) > 2",
+  },
+  "how many others are near": {
+    cell: "  remembers way direction\n  close = near(1.5)",
+    step: "    fear = near(2) - near(1) + close(2 * unit(speed)) / 8 + near(5) / 100\n    way = slope(near(2), 3)\n    speed = 0.3 * unit(way + jitter())",
+  },
   // --- calculating
   "a condition with everything": {
     step: "    if energy > 1 and not (grass < 0.1 or 0 < fear < 1)\n      speed = (0, 0)\n    else if grass = 0\n      speed = 0.1 * jitter()\n    else\n      fear = 1",
@@ -160,7 +169,26 @@ const PARTS: Record<string, Parts> = {
   "rows within rows": {
     step: "    three = [taste[0], taste[floor(4 * random())], food[2]]\n    fear = sum(three.next - three.before) + max(taste * (0..3)) + (if count(taste > food) > 0 then 1 else 0)",
   },
+  "the same names in several rows": {
+    place: "  has matter[red, green]\n  has light[green, red]  worth 0, fades 10%",
+    cell: "  has store[red, green]\n  inherits likes[matter]\n  inherits tools[4][green, red, blue]",
+    step: "    matter[red] -> store[red] at 0.1 * sigmoid(likes[green]) * matter[red]\n    -> light[red] at 0.1 * light(1, 0)[green] + 0.01\n    fear = tools[2][red] - likes[red] + sum(other.store[green])",
+  },
   // --- places
+  "parts of rows": {
+    place:
+      "  has forms[5] kept, worth [4, 3, 2, 1, 0]\n  down: forms[0..3] -> 1 forms[1..4] at 1% * forms[0..3]\n  forms[[0, 2]] -> forms[4](1, 0) at 0.5% * down[1] * forms[[0, 2]]",
+    cell: "  has load[3] kept",
+    step: "    meal: forms[0..3] -> 1 forms[1..4] + energy at 0.1 * sigmoid(taste) * forms[0..3]\n    forms[2..4] -> load at 0.02 * forms[2..4]\n    load[1..2] -> forms[3..4] at 0.1 * load[1..2]\n    fear = sum(meal) + meal[2]",
+    dies: "energy = 0\n    load -> forms[2..4]",
+  },
+  "what has an angle at places": {
+    place:
+      "  has nest[angle]  worth 0, fades 10%, spreads 40%\n  has wind[angle]  worth 0, fades 2%\n  -> wind[0.25] at 0.01 * sum(nest)",
+    cell: "  remembers way direction",
+    step: "    -> nest[skin] at 0.1\n    energy -> 0.5 wind(1, 0)[angle(speed)] + grass at 0.01\n    fear = nest[skin] + sum(nest(0, 1)) - nest(unit(speed))[skin + 0.5]\n    way = heading(wind)\n    speed = 0.3 * tanh(slope(nest[skin]) + way) + 0.05 * jitter()",
+    show: "show\n  cells by nest[skin]\n  places by sum(nest), wind[0], length(heading(wind))",
+  },
   "if at places": {
     place:
       "  has heat fades 10%, spreads 40%, worth 0.1\n  if food[0] > 1 and heat > 1\n    burning = 0.5 * food[0]\n    food[0] -> heat at burning\n  else if time = 7\n    -> heat at 3\n  every 100 steps\n    if chance(0.1%)\n      -> heat at 30",
@@ -181,7 +209,17 @@ const PARTS: Record<string, Parts> = {
   },
   "an angle that is remembered": { cell: "  remembers coat angle", step: "    coat = 0.5", show: "show\n  cells by coat" },
   "rows whose places are exchanged": { top: "world\n  swap = 2%", cell: "  inherits hunger[food] within -4 to 1" },
+  "tables whose columns or rows trade places": {
+    top: "world\n  swap = 20%",
+    cell: "  inherits hunger[3][food] within -4 to 1\n  inherits digests[food][2]\n  inherits turns_[food][food]",
+    step: "    food -> energy at 0.1 * sigmoid(hunger[2] + digests[3][1] * turns_[1]) * food",
+  },
   // --- genes, memory, division
+  "a table of genes": {
+    cell: "  inherits jobs[4][red, blue, swim, bite] within -2 to 2 by 1.5\n  inherits signs[young, old][3] word\n  remembers kind\n  work = softmax(3 * jobs[kind])",
+    step: "    food[red] -> energy at 0.1 * work[red] * food[red]\n    other.energy -> energy at 0.1 * work[bite] * max(1 - other.work[bite], 0) * other.energy\n    if chance(5%)\n      kind = 5 * random() - 0.5\n    fear = jobs[floor(4 * skin)][swim] + ones(signs[old][kind]) + sum(other.jobs[floor(other.kind)][blue])",
+    show: "show\n  cells by jobs[kind][bite]",
+  },
   "all kinds of genes": {
     cell: "  inherits legs whole within 0 to 5\n  inherits a within 0 to 1\n  inherits b by 0.1\n  inherits c changes 1%\n  inherits d[3] angle\n  inherits e[food] word changes 2%",
     step: "    fear = legs + a + b + c + d[1] + ones(e[2])",

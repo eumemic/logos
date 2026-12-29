@@ -93,6 +93,24 @@ add(
   closed("    other.energy -> energy at 0.3 * fit(p, other.q)\n    other.store -> store at 0.2"),
 );
 add(
+  "taking rows from others",
+  closed(
+    "    other.store -> store at 40% * fit(p, other.q) * other.store\n    other(1.4 * unit(speed)).store -> 70% energy + a at 0.1\n    other.store[floor(3 * p)] -> store[0] at 0.1\n    a -> store at 0.1 * share(sigmoid(g * (0..2)))",
+    { store: "[3]" },
+  ),
+);
+add(
+  "between parts of rows",
+  closed(
+    "    row[0..3] -> 1 row[1..4] + energy at 0.1 * row[0..3]\n    row[4] + energy -> row[0] at 0.1 * row[4]\n    row[1..2] -> store at 0.01",
+    {
+      row: " worth [5, 4, 3, 2, 1]",
+      place: "  row[0..3] -> 1 row[4] + a at 1% * row[0..3]\n",
+    },
+  ),
+  { row: [5, 4, 3, 2, 1] },
+);
+add(
   "dividing",
   closed("    a -> energy at 0.3 * a\n    energy -> a at 0.02 * energy", {
     when: "energy > 1.5 and chance(20%)",

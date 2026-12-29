@@ -1467,7 +1467,7 @@ function mistake(gene: Gene, by: string, roll: (j: number) => string): string {
 /** How often a gene changes when it is copied: like the others, or as it says itself. Whole numbers do so more often: they only go one step at a time. */
 const howOften = ({ kind, rate }: Gene) => (rate !== null ? lit(rate) : kind === "count" ? "p.rate * 4.0" : "p.rate");
 /** How many substances can trade places. */
-const amongOf = (layout: Layout) => Math.max(...[...layout.waters.keys()].map((water) => water.n));
+const amongOf = (layout: Layout) => Math.max(...[...layout.waters.keys()].map((water) => (water.turns ? 1 : water.n)));
 
 // ---------- order.wgsl and view.wgsl, and what all files begin with
 

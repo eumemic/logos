@@ -36,7 +36,7 @@ import type { Divided, WorldRule } from "./wgsl.ts";
 import type { Field, Kind } from "./state.ts";
 import type { CompileOptions, Thing } from "./compile.ts";
 import { apart, bounds, depends, picked, rebuilt } from "./pairs.ts";
-import { ELSEWHERE, functions, power, values } from "./words.ts";
+import { ELSEWHERE, functions, power, TURN, values } from "./words.ts";
 import { cellColour, placeColour } from "./look.ts";
 import { facts, fixed } from "./facts.ts";
 
@@ -115,6 +115,8 @@ interface AtPlaces extends Base {
   names?: string[];
   kept: boolean;
   worth: Num;
+  /** Everything of it has an angle of its own: nest[angle]. */
+  turns: boolean;
 }
 interface InSoup extends Base {
   what: "soup";
@@ -705,7 +707,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       case "soup":
         return fail(`${n.name} holds very many different words: which one?`, n.at, `${n.name}[word]`);
       case "water":
-        return look(e, null, env, n.at);
+        return e.turns ? whichAngle(n.name, n.at) : look(e, null, env, n.at);
       case "formula":
         if (e.params) fail(`\`${n.name}\` is a function: ${n.name}(${e.params.map((p) => p.name).join(", ")})`, n.at);
         if (env.under.includes(e)) fail(`\`${n.name}\` depends on itself.`, n.at);
@@ -764,6 +766,35 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (functions[n.name]) fail(`\`${n.name}\` is a function: ${functions[n.name].like}`, n.at);
     return unknown(n.name, n.at, env);
   }
+  // --- what lies at places with an angle: nest[angle]. Of each square three numbers are known: how much of what lies there fits to no turn, to a third of one, and to two thirds.
+  // That is enough to say how much there is that fits to any angle, how much there is in all, and where it points
+  const whichAngle = (n: string, at: At): never =>
+      fail(
+        `Everything of \`${n}\` has an angle of its own: which one?`,
+        at,
+        `${n}[skin] is how much there is that fits to skin, sum(${n}) is all of it, and heading(${n}) says where it points.`,
+      ),
+    /** nest, or nest(1, 0), if it is something of this kind: the entry, and how far away. */
+    turningIn = (n: Expr): { e: AtPlaces; away: Expr[] | null } | null => {
+      const name = n.t === "name" ? n : n.t === "call" && n.f.t === "name" ? n.f : null,
+        e = name && names.get(name.name);
+      return e?.what === "water" && e.turns ? { e, away: n.t === "call" ? n.args : null } : null;
+    };
+  /** What is known of it on a square: how much there is, times 3/2, and where it points, times 3/4. */
+  function turning({ e, away }: { e: AtPlaces; away: Expr[] | null }, env: Env, at: At): { all: Num; to: XY } {
+    used.add(e.name);
+    const row = look(e, away && offset(away, env, at), env, at),
+      [a, b, c] = [0, 1, 2].map((k) => node("pick", [row], 1, "f", k));
+    return { all: add(a, add(b, c)), to: new XY(sub(a, mul(0.5, add(b, c))), mul(Math.sqrt(3) / 2, sub(b, c))) };
+  }
+  /** Each counted with how well it fits to an angle: the same as the sum of amount * fit(its angle, this one). */
+  function fitting_({ all, to }: { all: Num; to: XY }, angle: Num): Num {
+    const a = mul(TURN, angle);
+    return max(add(div(all, 3), mul(2 / 3, add(mul(to.x, calc("cos", a)), mul(to.y, calc("sin", a))))), 0);
+  }
+  /** How much of something with this angle goes to each of the three numbers. */
+  const inThree = (angle: Num): Num => add(0.5, mul(0.5, calc("cos", mul(TURN, sub(angle, num([0, 1 / 3, 2 / 3]))))));
+
   /** How many other cells there are on this square, or on another one. */
   function others(off: XY | null, env: Env, at: At): Num {
     if (env.show)
@@ -824,7 +855,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }
     if (e) {
       used.add(f);
-      if (e.what === "water") return look(e, offset(n.args, env, n.at), env, n.at);
+      if (e.what === "water") return e.turns ? whichAngle(f, n.at) : look(e, offset(n.args, env, n.at), env, n.at);
       if (e.what === "soup") fail(`${f} holds very many different words: which one?`, n.at, `${f}(1, 0)[word]`);
       if (e.what !== "formula")
         return fail(
@@ -904,6 +935,17 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       used.add(e.name);
       return node("flow", [], e.n, "f", `lost ${e.name}`);
     }
+    const turns = w.turns || f === "sum" ? turningIn(n.args[0]) : null;
+    if (turns) {
+      const { all, to } = turning(turns, env, n.args[0].at);
+      return f === "sum" ? mul(2 / 3, all) : mul(4 / 3, to);
+    }
+    if (w.turns)
+      return fail(
+        `${f}() is for what lies at places with an angle.`,
+        n.args[0].at,
+        "It is declared like this: has wind[angle] worth 0",
+      );
     if (w.counts) {
       const far = constant(n.args[0], "How far"),
         some = Array.from({ length: 2 * REACH + 1 }, (_, k) => k - REACH);
@@ -980,6 +1022,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         off = together(n.of.t === "call" ? offset(n.of.args, env, n.of.at) : null, env.shift);
       return env.state.soup ? env.state.soup(s, w, off && reach(off, n.at)) : fail("What lies at places isn't known here.", n.at);
     }
+    const turns = turningIn(n.of);
+    if (turns) return fitting_(turning(turns, env, n.of.at), number(ev(n.k, env), n.k.at));
     const table = tableIn(n.of, env);
     if (table) return rowOf(table, n, env);
     const v = ev(n.of, env);
@@ -1172,7 +1216,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       }
     });
   /** How many of something there are: food[4], taste[food] (one for each food), matter[red, green, blue]. */
-  function sized(d: Pick<Declared, "name" | "size">): { n: number; of?: string; word?: true; names?: string[] } {
+  function sized(d: Pick<Declared, "name" | "size">): {
+    n: number;
+    of?: string;
+    word?: true;
+    angle?: true;
+    names?: string[];
+  } {
     if (!d.size) return { n: 1 };
     const [a] = d.size;
     if (d.size.length > 1) {
@@ -1188,11 +1238,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       return { n: d.size.length, names: d.size.map((x) => (x.t === "name" ? x.name : "")) };
     }
     if (a.t === "name" && a.name === "word" && !names.has("word")) return { n: 1, word: true };
+    if (a.t === "name" && a.name === "angle" && !names.has("angle")) return { n: 3, angle: true };
     const e = a.t === "name" ? names.get(a.name) : undefined;
     if (a.t === "name" && (e?.what === "water" || e?.what === "own" || e?.what === "gene" || e?.what === "memory")) {
       used.add(a.name);
       if (!(e.n > 1)) fail(`\`${a.name}\` is a single thing, so there is nothing to have one for each of.`, a.at);
-      if (e.what === "gene" && e.rows) fail(`\`${a.name}\` is a table, not a row.`, a.at);
+      if ((e.what === "gene" && e.rows) || (e.what === "water" && e.turns)) fail(`\`${a.name}\` is no row.`, a.at);
       return { n: e.n, of: (e.what === "gene" && e.of) || a.name, names: e.names };
     }
     if (a.t === "name" && !e)
@@ -1227,7 +1278,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         attempt(() => {
           if (d.rows) noTable(d);
           const { props: p } = s,
-            { n, word, names } = sized(d),
+            { n, word, angle, names } = sized(d),
             /** One share for all numbers of a row, or one for each. */
             shares = (x: Prop, most: number, what: string): number | number[] => {
               const { at } = value(x),
@@ -1240,7 +1291,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             },
             share = (x: Prop, most: number, what: string): number => {
               const v = shares(x, most, what);
-              return Array.isArray(v) ? fail(`${what} is one number for all words.`, x.at) : v;
+              return Array.isArray(v) ? fail(`${what} is one number for all ${word ? "words" : "angles"}.`, x.at) : v;
             };
           if (word) {
             if (p.kept) fail("A soup of words has no `kept`.", p.kept.at);
@@ -1268,11 +1319,19 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             });
           }
           if (p.holds) fail("Only a soup of words `holds` so many: soup[word] holds 15", p.holds.at);
+          const worth = worthOf(p, n),
+            part = angle ? share : shares;
+          if (angle && !(worth.constant && Number(worth.data) === 0))
+            fail(
+              "What lies at places with an angle can only be sensed, so it is worth nothing.",
+              d.at,
+              `Say so: has ${d.name}[angle] worth 0`,
+            );
           const water = new Water({
             name: d.name,
-            n,
-            fade: p.fades ? shares(p.fades, 1, "What fades") : 0,
-            spread: p.spreads ? shares(p.spreads, 4, "What spreads") : 0,
+            ...{ n, turns: angle },
+            fade: p.fades ? part(p.fades, 1, "What fades") : 0,
+            spread: p.spreads ? part(p.spreads, 4, "What spreads") : 0,
             kept: p.kept ? Array.from({ length: n }, (_, k) => k) : [],
           });
           if (p.kept && water.fade.some(Boolean)) fail(`\`${d.name}\` is kept, so it can't fade.`, p.fades.at);
@@ -1284,7 +1343,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             n,
             names,
             kept: !!p.kept,
-            worth: worthOf(p, n),
+            worth,
+            turns: !!angle,
             ...NAMED,
           });
         }, [d.name]);
@@ -1293,8 +1353,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       for (const d of s.names)
         attempt(() => {
           if (d.rows) noTable(d);
-          const { n, word, names } = sized(d);
+          const { n, word, angle, names } = sized(d);
           if (word) fail("Cells can't hold a soup, only single amounts and rows of them.", d.at);
+          if (angle) fail("Only what lies at places can have very many angles.", d.at, `Here is one: remembers ${d.name} angle`);
           const first = !slot && n === 1,
             carried = first ? null : new Carried({ name: safe(d.name), n });
           if (carried) {
@@ -1319,8 +1380,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         attempt(() => {
           const { props: p } = s,
             rows = d.rows && sized({ name: d.name, size: d.rows }),
-            { n, word, names, of: each_ } = sized(d);
+            { n, word, angle, names, of: each_ } = sized(d);
           if (word || rows?.word) fail("A gene that is a word: inherits door word", d.at);
+          if (angle || rows?.angle) fail("A gene that is an angle: inherits skin angle", d.at);
           const kinds = ["angle", "word", "whole"].filter((k) => p[k]);
           if (kinds.length > 1) fail(`A gene is one of these: ${kinds.join(" or ")}.`, p[kinds[1]].at);
           const pair = (x: Prop): [number, number] => {
@@ -1362,9 +1424,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       for (const d of s.names)
         attempt(() => {
           if (d.rows) noTable(d);
-          const { n, word, names } = sized(d),
+          const { n, word, angle, names } = sized(d),
             { props: p } = s;
           if (word) fail("To remember a word: remembers guest word", d.at);
+          if (angle) fail("To remember an angle: remembers coat angle", d.at);
           const kinds = ["word", "angle", "flag", "direction"].filter((k) => p[k]);
           if (kinds.length > 1) fail(`What a cell remembers is one of these: ${kinds.join(" or ")}.`, p[kinds[1]].at);
           const type = p.word ? "word" : p.direction ? "pair" : p.flag ? "truth" : "number",
@@ -1446,7 +1509,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     let n = s.what,
       pick: (NonNullable<PartSide["pick"]> & { at: At }) | null = null,
       off: XY | null = null,
-      word: Num | null = null;
+      word: Num | null = null,
+      turn: Num | null = null;
     if (n.t === "nothing") {
       if (!right) fail("Something that comes from nothing has nothing on its left: -> grass at 0.01", n.at);
       return { kind: "nothing", share, at: n.at };
@@ -1463,6 +1527,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (n.t === "index") {
       const k = number(ev(n.k, inside(n.of, env)), n.k.at);
       if (names.get(who_(n) ?? "")?.what === "soup") word = whole(k);
+      else if (turningIn(n.of)) turn = inThree(single(k, n.k.at, "one angle"));
       else {
         if (pick) fail("`.next` and `.before` belong to whole rows.", n.at, "Say which place it is: food[1], or food[1..3].");
         pick = k.shape > 1 ? { part: partOf(k, n), at: n.k.at } : { k: inRow(k, n), at: n.k.at };
@@ -1546,6 +1611,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         "What cells take from it and give to it stands below `each step`.",
       );
     if (e.what === "soup" && !word) fail(`${n.name} holds very many different words: which one?`, n.at, `${n.name}[word]`);
+    if (e.what === "water" && e.turns && !right)
+      fail(
+        `\`${n.name}\` can only be sensed, not taken: everything of it has an angle of its own.`,
+        n.at,
+        `It fades and spreads by itself: has ${n.name}[angle] worth 0, fades 10%, spreads 40%`,
+      );
+    if (e.what === "water" && e.turns && !turn) whichAngle(n.name, n.at);
     if (pick) placed(pick, e);
     if (word && word.shape > 1)
       fail(
@@ -1560,6 +1632,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       pick,
       off,
       word,
+      turn,
       share,
       at: n.at,
     };
@@ -1615,7 +1688,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             "An arrow between parts of rows stands for one arrow for each of their places, so they have to be of the same length.",
           ),
         one = (x: PartSide, k: number): Side => {
-          const row = x.entry && x.entry.n > 1 && !x.pick;
+          const row = x.entry && x.entry.n > 1 && !x.pick && !x.turn;
           if (x.pick?.by) fail("`.next` and `.before` belong to whole rows.", x.at, "Say which part it is: food[1..3]");
           if (row || x.pick?.part) same(x.pick?.part?.length ?? x.entry!.n, x.at);
           return {
@@ -1654,13 +1727,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     env: Env,
   ): Num {
     const muchAt = s.much?.at,
-      each_of = !from.length && to.length === 1 && !to[0].pick?.k ? (to[0].entry?.n ?? 1) : 1, // `-> food at 0.01`: so much of each
+      each_of = !from.length && to.length === 1 && !to[0].pick?.k && !to[0].turn ? (to[0].entry?.n ?? 1) : 1, // `-> food at 0.01`: so much of each
       row = from.find((f) => f.entry && f.entry.n > 1 && !f.pick)?.entry; // what moves as a whole row
     const v = much && each_of > 1 && much.shape === 1 ? add(number(much, muchAt), num(Array(each_of).fill(0))) : much;
     if (row && v && v.shape > 1 && v.shape !== row.n)
       fail(`\`${row.name}\` has ${row.n} numbers, and this amount has ${v.shape}.`, muchAt);
     for (const t of to)
-      if (t.entry && t.entry.n > 1 && !t.pick?.k) {
+      if (t.entry && t.entry.n > 1 && !t.pick?.k && !t.turn) {
         const wide = v && v.shape > 1 ? v.shape : (row?.n ?? 1);
         if (wide !== t.entry.n)
           fail(
@@ -2095,7 +2168,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       const k = Number(c.args[1].data);
       return where(
         c,
-        rebuilt(x.args[1], (y) => (y.op === "pick" && y.args[0].op === "here" && y.data === k ? y.args[0] : null)),
+        rebuilt(x.args[1], (y) =>
+          y.shape > 1 ? y : y.op === "pick" && y.args[0].op === "here" && y.data === k ? y.args[0] : null,
+        ), // (other rows stay as they are: they may have another length)
         each_alone(x.args[2], done),
       );
     };

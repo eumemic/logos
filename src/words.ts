@@ -52,6 +52,8 @@ export interface Word {
   soup?: boolean;
   loses?: boolean;
   counts?: boolean;
+  /** It is about what lies at places with an angle. */
+  turns?: boolean;
   /** It came later than others, so something in the laws may have the same name, and goes first. */
   later?: boolean;
 }
@@ -358,6 +360,13 @@ export const functions: Record<string, Word> = {
     f: ([a, b]) => calc("&", whole(a), calc("!", whole(b))),
     like: "without(word, bits)",
     says: "a word without these bits",
+  },
+  heading: {
+    args: [1, 1],
+    turns: true,
+    later: true,
+    like: "heading(wind)",
+    says: "for what lies at places with an angle, wind[angle]: where all of it together points, the longer the more there is of it and the more it agrees",
   },
   lost: {
     args: [1, 1],

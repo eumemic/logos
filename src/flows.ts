@@ -33,6 +33,8 @@ export interface Side {
   off?: XY | null;
   /** Which word of a soup. */
   word?: Num | null;
+  /** If it has an angle: how much of it goes to each of the three numbers (Water, `turns`). */
+  turn?: Num | null;
 }
 export interface Arrow {
   at: At;
@@ -341,6 +343,7 @@ export function settle(
     );
   }
   function give(t: Side, v: Num, a: Arrow): void {
+    if (t.turn) v = mul(one(v), t.turn);
     if (t.kind === "child") return change(child, t, v, 1);
     if (constant(v) === 0) return;
     if (t.kind === "own" && t.off) return void arrivals.push([t, v, a]);
