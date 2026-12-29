@@ -271,17 +271,16 @@ export function picked(row: Num, k: number, done = new Map<Num, Num>()): Num {
   if (row.shape === 1) return row;
   const old = done.get(row);
   if (old) return old;
-  const out =
-    row.op === "table"
-      ? num(row.data[k])
-      : row.op === "index"
-        ? num(k)
-        : ALIKE.includes(row.op)
-          ? again(
-              row,
-              row.args.map((a) => picked(a, k, done)),
-            )
-          : node("pick", [row], 1, row.kind, k);
+  const all = () => row.args.map((a) => picked(a, k, done)),
+    of = (): Num => {
+      if (row.op === "table") return num(row.data[k]);
+      if (row.op === "index") return num(k);
+      if (ALIKE.includes(row.op)) return again(row, all());
+      if (row.op !== "choose") return node("pick", [row], 1, row.kind, k);
+      const [from, at] = [row.args[0], picked(row.args[1], k, done)];
+      return at.constant ? picked(from, Number(at.data)) : node("choose", [from, at], 1, row.kind);
+    },
+    out = of();
   done.set(row, out);
   return out;
 }

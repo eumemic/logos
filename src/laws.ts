@@ -142,6 +142,8 @@ interface Inherited extends Base {
   of?: string;
   whole: boolean;
 }
+/** A side of an arrow, where it can also be about a part of a row: these places. */
+type PartSide = Omit<Side, "pick"> & { pick?: (Side["pick"] & { part?: number[] }) | null };
 type Table = Inherited & { rows: { n: number; names?: string[] } };
 interface Remembered extends Base {
   what: "memory";
@@ -1420,7 +1422,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
 
   // --- arrows
   /** One side of an arrow: which amount it is, and how much of it. */
-  function side(s: SideText, env: Env, right: boolean): Side {
+  function side(s: SideText, env: Env, right: boolean): PartSide {
     const share = s.share ? number(ev(s.share, env), s.share.at) : right ? null : num(1);
     if (!right && !(share?.constant && Number(share.data) > 0))
       fail(
@@ -1428,7 +1430,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         s.share?.at,
       );
     let n = s.what,
-      pick: (NonNullable<Side["pick"]> & { at: At }) | null = null,
+      pick: (NonNullable<PartSide["pick"]> & { at: At }) | null = null,
       off: XY | null = null,
       word: Num | null = null;
     if (n.t === "nothing") {
@@ -1447,8 +1449,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (n.t === "index") {
       const k = number(ev(n.k, inside(n.of, env)), n.k.at);
       if (names.get(who_(n) ?? "")?.what === "soup") word = whole(k);
-      else if (k.shape > 1) fail("One place at a time.", n.k.at);
-      else pick = { k: inRow(k, n), at: n.k.at };
+      else {
+        if (pick) fail("`.next` and `.before` belong to whole rows.", n.at, "Say which place it is: food[1], or food[1..3].");
+        pick = k.shape > 1 ? { part: partOf(k, n), at: n.k.at } : { k: inRow(k, n), at: n.k.at };
+      }
       n = n.of;
     }
     const who = n.t === "dot" ? who_(n) : null;
@@ -1546,11 +1550,23 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       at: n.at,
     };
   }
-  /** Is there such a place in this row? */
-  function placed({ k, at }: { k?: Num; at: At }, { name, n }: { name: string; n: number }): void {
+  /** Are there such places in this row? */
+  function placed({ k, part, at }: NonNullable<PartSide["pick"]> & { at: At }, { name, n }: { name: string; n: number }): void {
     if (!(n > 1)) fail(`\`${name}\` is no row.`, at);
-    if (k?.constant && !(Number(k.data) >= 0 && Number(k.data) < n && Number.isInteger(Number(k.data))))
+    if ((part ?? (k?.constant ? [Number(k.data)] : [])).some((x) => !(x >= 0 && x < n && Number.isInteger(x))))
       fail(`\`${name}\` has the places 0 to ${n - 1}.`, at);
+  }
+  /** Which places of a row these are, if there are several: food[0..2]. */
+  function partOf(k: Num, n: Extract<Expr, { t: "index" }>): number[] {
+    const all: number[] | null = fixed(k);
+    if (!all)
+      return fail(
+        "Which part of a row it is has to be known before the world runs: food[0..2].",
+        n.k.at,
+        "A single place can depend on anything: food[kind].",
+      );
+    if (new Set(all).size < all.length) fail("Each place can be there only once.", n.k.at);
+    return all.map(Number);
   }
   /** A place in a row, as a whole number that surely lies in it. Reading does the same (`choose`): otherwise what goes to a place that there isn't would be lost. */
   function inRow(k: Num, { of: row }: Extract<Expr, { t: "index" }>): Num {
@@ -1566,11 +1582,66 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     const from = s.from.map((x) => side(x, env, false)),
       hunts = from.some((f) => f.kind === "other"),
       to = s.to.map((x) => side(x, env, true)),
-      muchAt = s.much?.at,
       much = s.much && ev(s.much, { ...env, other: hunts ? "arrow" : false }),
+      label = s.label?.name ?? null,
+      part = [...from, ...to].find((x) => x.pick?.part);
+    if (much instanceof XY) fail("How much an arrow moves is a number, and this is a direction.", s.much?.at);
+    if (label && (names.has(label) || functions[label] || values[label]))
+      fail(`There is already something called \`${label}\`.`, s.label!.at);
+    let flow: Num;
+    if (!part) flow = moves(s, { from, to, much, label }, env);
+    else {
+      // Between parts of rows it is as if it stood there once for each of their places
+      const { length } = part.pick!.part!,
+        same = (many: number, at: At, what = "places") =>
+          many === length ||
+          fail(
+            `\`${src(part.at)}\` has ${length} places, and \`${src(at)}\` has ${many} ${what}.`,
+            at,
+            "An arrow between parts of rows stands for one arrow for each of their places, so they have to be of the same length.",
+          ),
+        one = (x: PartSide, k: number): Side => {
+          const row = x.entry && x.entry.n > 1 && !x.pick;
+          if (x.pick?.by) fail("`.next` and `.before` belong to whole rows.", x.at, "Say which part it is: food[1..3]");
+          if (row || x.pick?.part) same(x.pick?.part?.length ?? x.entry!.n, x.at);
+          return {
+            ...x,
+            share: x.share && picked(x.share, k),
+            pick: x.pick?.part ? { k: num(x.pick.part[k]) } : row ? { k: num(k) } : x.pick,
+          };
+        };
+      if (much && much.shape > 1) same(much.shape, s.much!.at, "numbers");
+      flow = listed(
+        Array.from({ length }, (_, k) =>
+          moves(
+            s,
+            {
+              from: from.map((x) => one(x, k)),
+              to: to.map((x) => one(x, k)),
+              much: much && picked(much, k),
+              label: label && `${label} ${k}`,
+            },
+            env,
+          ),
+        ),
+      );
+    }
+    if (label) {
+      env.vars.set(label, { value: flow, ast: null });
+      env.labels.add(label);
+    }
+  }
+  /** The name of an arrow as the laws have it: if it is about parts of rows, there are several of them, and each has a number behind its name. */
+  const nameOf = (label: string): string => label.split(" ")[0];
+  /** One arrow, whose sides and amount are worked out. Gives back how much it really moves. */
+  function moves(
+    s: Of<"arrow"> & Here,
+    { from, to, much, label }: { from: Side[]; to: Side[]; much: Num | null; label: string | null },
+    env: Env,
+  ): Num {
+    const muchAt = s.much?.at,
       each_of = !from.length && to.length === 1 && !to[0].pick?.k ? (to[0].entry?.n ?? 1) : 1, // `-> food at 0.01`: so much of each
       row = from.find((f) => f.entry && f.entry.n > 1 && !f.pick)?.entry; // what moves as a whole row
-    if (much instanceof XY) fail("How much an arrow moves is a number, and this is a direction.", muchAt);
     const v = much && each_of > 1 && much.shape === 1 ? add(number(much, muchAt), num(Array(each_of).fill(0))) : much;
     if (row && v && v.shape > 1 && v.shape !== row.n)
       fail(`\`${row.name}\` has ${row.n} numbers, and this amount has ${v.shape}.`, muchAt);
@@ -1633,23 +1704,17 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }
     if (env.closed && from.some((f) => f.kind === "water" || f.kind === "soup" || f.kind === "other"))
       fail(`Below \`${env.closed}\` a cell can only give away what it has.`, s.at, "What it takes stands below `each step`.");
-    if (s.label && (names.has(s.label.name) || functions[s.label.name] || values[s.label.name]))
-      fail(`There is already something called \`${s.label.name}\`.`, s.label.at);
-    if (s.label) {
-      const n = v && v.shape > 1 ? v.shape : (row?.n ?? 1);
-      env.vars.set(s.label.name, { value: node("flow", [], n, "f", s.label.name), ast: null });
-      env.labels.add(s.label.name);
-    }
     env.arrows.push({
       at: s.at,
       muchAt,
-      label: s.label?.name ?? null,
+      label,
       from,
       to,
       much: v ? number(v, muchAt) : null,
       guard: env.guard ?? null,
       inside: env.inside,
     });
+    return node("flow", [], v && v.shape > 1 ? v.shape : (row?.n ?? 1), "f", label);
   }
 
   // --- what a cell does, line by line
@@ -2001,7 +2066,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       const rule = new Rule(),
         { after, flows } = settle(env.arrows, { rule, start: own_, fail }),
         finish = resolved(flows, (label) =>
-          fail(`\`${label}\` depends on itself.`, env.arrows.find((a) => a.label === label)?.at),
+          fail(`\`${nameOf(label)}\` depends on itself.`, env.arrows.find((a) => a.label === label)?.at),
         );
       outside = env.arrows.reduce((s, a) => s + (a.outside ?? 0), 0);
       return [...after]
@@ -2067,7 +2132,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       ]),
       finish = resolved(all, (label) =>
         fail(
-          `How much is taken can't depend on \`${label}\`, on what a cell really gets in the same step.`,
+          `How much is taken can't depend on \`${nameOf(label)}\`, on what a cell really gets in the same step.`,
           env.arrows.find((a) => a.label === label)?.muchAt ?? env.arrows.find((a) => a.label === label)?.at,
           "That is only known when all have taken. Let the cell remember it for the next step.",
         ),
@@ -2160,7 +2225,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       { after, child, flows } = settle(env.arrows, { rule, start: state.own, fail }),
       mine = new Map<string, Num>(),
       kid = new Map<string, Num>(),
-      finish = resolved(flows, (label) => fail(`\`${label}\` depends on itself.`, env.arrows.find((a) => a.label === label)?.at));
+      finish = resolved(flows, (label) =>
+        fail(`\`${nameOf(label)}\` depends on itself.`, env.arrows.find((a) => a.label === label)?.at),
+      );
     for (const e of own) {
       const name = e.carried?.name ?? "energy",
         gets = child.get(e),
