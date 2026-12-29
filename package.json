@@ -1,25 +1,50 @@
 {
-  "name": "logos",
+  "name": "@eumemic/logos",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
   "description": "A language for worlds of artificial life, and the program that runs them on graphics cards",
+  "keywords": [
+    "artificial-life",
+    "alife",
+    "evolution",
+    "simulation",
+    "agent-based",
+    "language",
+    "compiler",
+    "webgpu",
+    "wgsl"
+  ],
+  "license": "MIT",
+  "author": "eumemic",
+  "homepage": "https://github.com/eumemic/logos#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eumemic/logos.git"
+  },
+  "bugs": "https://github.com/eumemic/logos/issues",
+  "type": "module",
   "exports": {
     ".": "./dist/index.js",
     "./node": "./dist/node.js"
   },
   "bin": {
-    "logos": "./dist/cli.js"
+    "logos": "dist/cli.js"
   },
   "files": [
     "dist",
+    "examples",
     "guide",
-    "worlds"
+    "worlds",
+    "CHANGELOG.md"
   ],
   "engines": {
-    "node": ">=23.6"
+    "node": ">=22.18"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
+    "prepare": "npm run build",
     "check": "tsc && prettier --check src test",
     "test": "node --test \"test/*.test.ts\"",
     "prove": "node test/proofs.ts",
@@ -27,13 +52,16 @@
     "format": "prettier --write src test",
     "page": "node test/page/serve.ts"
   },
-  "dependencies": {
+  "optionalDependencies": {
     "webgpu": "0.6.2"
   },
   "devDependencies": {
-    "typescript": "5.9.3",
-    "@webgpu/types": "0.1.74",
     "@types/node": "26.6.12",
-    "prettier": "3.10.3"
+    "@webgpu/types": "0.1.74",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3"
+  },
+  "allowScripts": {
+    "webgpu@0.6.2": true
   }
 }

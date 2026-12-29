@@ -1,5 +1,4 @@
 // Worlds without a browser: opens them on this computer's graphics card, with Google's own WebGPU for Node.
-import { create, globals } from "webgpu";
 import { begin } from "./begin.ts";
 import { compile } from "./compile.ts";
 import type { Compiled } from "./compile.ts";
@@ -9,9 +8,19 @@ import { start } from "./start.ts";
 import type { Recipe } from "./start.ts";
 import type { State } from "./state.ts";
 
-Object.assign(globalThis, globals);
-let gpu: GPU | null = null,
+let gpu: Promise<GPU> | null = null,
   adapter: GPUAdapter | null = null;
+/** The package webgpu. It is large, and only what runs on a card here needs it: laws, states, pictures and pages do without. So it is an optional part, and nobody asks for it before a card is wanted. */
+async function wake(): Promise<GPU> {
+  const { create, globals } = await import("webgpu").catch((e: Error) => {
+    throw new Error(
+      `To run worlds here, Logos needs the package webgpu, and that can't be loaded. Is it installed (npm install webgpu), and is there one for ${process.platform} on ${process.arch}? It says: ${e.message.split("\n")[0]}`,
+    );
+  });
+  Object.assign(globalThis, globals);
+  // On NVIDIA cards under Linux, checking every indirect call takes ten times as long as the steps themselves. (Whoever changes programs there should let it check: CHECKED=1)
+  return create(process.platform === "linux" && !process.env.CHECKED ? ["enable-dawn-features=skip_validation"] : []);
+}
 const WANTED = [
   "maxStorageBuffersPerShaderStage",
   "maxStorageBufferBindingSize",
@@ -23,11 +32,13 @@ const WANTED = [
 
 /** This computer's graphics card. */
 export async function card(): Promise<{ adapter: GPUAdapter; name: string }> {
-  // On NVIDIA cards under Linux, checking every indirect call takes ten times as long as the steps themselves. (Whoever changes programs there should let it check: CHECKED=1)
-  gpu ??= create(process.platform === "linux" && !process.env.CHECKED ? ["enable-dawn-features=skip_validation"] : []);
-  // The object `gpu` has to be kept: without it the card goes away
-  adapter = await gpu.requestAdapter({ powerPreference: "high-performance" });
-  if (!adapter) throw new Error("There is no graphics card here that WebGPU can use.");
+  // What it makes has to be kept: without that the card goes away
+  gpu ??= wake();
+  adapter = await (await gpu).requestAdapter({ powerPreference: "high-performance" });
+  if (!adapter)
+    throw new Error(
+      "There is no graphics card here that WebGPU can use. (Under Linux it needs a driver for Vulkan. Without any card, `openSlowly` lets small worlds live on the processor.)",
+    );
   const { vendor, architecture, description } = adapter.info;
   return { adapter, name: [vendor, architecture, description].filter(Boolean).join(", ") };
 }
