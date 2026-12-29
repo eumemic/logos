@@ -182,8 +182,6 @@ cell
   each step
     if met and met.mark = mark                    # all is known of it: what it has, inherits and remembers, and its formulas
       met.energy -> energy at 10% * met.energy    # and what it has can be taken
-    if front.energy < 0.1
-      front = nobody                              # it lets go. With front = met it would hold on to somebody else
     speed = tie(front) + tie(back)
 
   divides when energy > 1 and not back
@@ -192,7 +190,7 @@ cell
     child inherits 50% from met                   # so many of her genes come from there, the others from her mother
 ```
 
-It is only one cell, so amounts and conditions can be anything here. All that is known of it is as it was at the beginning of the step, and 0 if there is nobody. If several take from the same one, each gets its share; an arrow without `at` takes everything. Whoever has died or is more than 8 squares away is forgotten. Of a crowd only two meet in a step, so for what many do at once there is `other`.
+With `front = met` a cell holds on to somebody else, and with `front = nobody` it lets go. It is only one cell, so amounts and conditions can be anything here. All that is known of it is as it was at the beginning of the step, and 0 if there is nobody. If several take from the same one, each gets its share; an arrow without `at` takes everything. Whoever has died or is more than 8 squares away is forgotten. Of a crowd only two meet in a step, so for what many do at once there is `other`.
 
 `child inherits` deals out whole genes, of a table each row by itself, of a net each unit with all that it hears; mistakes happen as always. From somebody who has died in this step nothing is inherited.
 

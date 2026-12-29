@@ -289,7 +289,7 @@ export class Step {
   lying = new Map<Water, Float64Array>();
   /** All cells as they are at the beginning of the step, by their numbers, and what they have said about themselves; who meets whom; and how much others want of each of them alone. */
   first: Cell[] = [];
-  said = new Map<number, Map<Num, Value>>();
+  said = new Map<number, Pick<Step, "known" | "told">>();
   met = new Map<number, number>();
   wanted: Float64Array[] = [];
   /** The number of the daughter who is just being born. */
@@ -498,8 +498,8 @@ export class Step {
   saysOf(who: number, v: Num): Value {
     const { cell, luck, place, own, known, told, thought } = this;
     this.be(this.first[who - 1]);
-    if (!this.said.has(who)) this.said.set(who, this.known);
-    this.known = this.said.get(who)!;
+    if (!this.said.has(who)) this.said.set(who, { known: this.known, told: this.told });
+    Object.assign(this, this.said.get(who));
     const says = this.value(v);
     Object.assign(this, { cell, luck, place, own, known, told, thought });
     return says;

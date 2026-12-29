@@ -115,7 +115,7 @@ add(
 add(
   "taking from the one that is met, by what only the taker can tell",
   closed(
-    "    friend = if met and chance(50%) then met else friend\n    think with 3 units about met.energy, distance(met), friend.g, g says greed\n    met.energy -> 70% energy + a at 40% * sigmoid(greed + friend.g + b(toward(met)) - met.g) * met.energy\n    met.store -> store at 10% * sigmoid(sum(other(unit(toward(met))).g) - random()) * met.store\n    a -> energy at 0.2 * a",
+    "    friend = if met and chance(50%) then met else friend\n    think with 3 units about met.energy, distance(met), friend.g, g says greed\n    met.energy -> 70% energy + a at 40% * sigmoid(greed + friend.g + b(toward(met)) - met.g + lost(store)) * met.energy\n    met.store -> store at 10% * sigmoid(sum(other(unit(toward(met))).g) - random()) * met.store\n    a -> energy at 0.2 * a",
     { store: "\n  remembers friend cell" },
   ),
 );

@@ -2484,12 +2484,22 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         ...own.map((e) => [`lost ${e.name}`, num(e.n > 1 ? Array<number>(e.n).fill(0) : 0)] as const),
         ...flown.flows,
       ]),
-      finish = resolved(all, (label) =>
-        fail(
-          `How much is taken can't depend on \`${nameOf(label)}\`, on what a cell really gets in the same step.`,
-          env.arrows.find((a) => a.label === label)?.muchAt ?? env.arrows.find((a) => a.label === label)?.at,
-          "That is only known when all have taken. Let the cell remember it for the next step.",
-        ),
+      finish = resolved(
+        all,
+        (label) => {
+          const lost = /^lost (.*)/.exec(label)?.[1],
+            a = env.arrows.find((a) =>
+              lost ? a.from.some((f) => f.entry?.name === lost && f.kind !== "own") : a.label === label,
+            );
+          return fail(
+            lost
+              ? `How much is taken from others can't depend on \`lost(${lost})\`, if that depends on it as well.`
+              : `How much is taken can't depend on \`${nameOf(label)}\`, on what a cell really gets in the same step.`,
+            a?.muchAt ?? a?.at,
+            "That is only known when all have taken. Let the cell remember it for the next step.",
+          );
+        },
+        rule.wants,
       ),
       state: State & Whole = {
         ...begin,

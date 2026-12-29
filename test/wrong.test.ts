@@ -518,6 +518,20 @@ wrong(
   "grass(1, 0)",
 );
 wrong("a wind from anywhere", { place: "  grass -> grass(toward(food[0])) at 0.1 * grass" }, "before the world runs", "(toward");
+wrong(
+  "how much one takes from a cell, by how much others take from oneself in the same way",
+  { cell: "  remembers boss cell", step: "    boss.energy -> energy at 0.1 * sigmoid(lost(energy))" },
+  "How much is taken from others can't depend on `lost(energy)`, if that depends on it as well",
+  "0.1 * sigmoid(lost(energy))",
+);
+wrong(
+  "the same around a corner",
+  {
+    cell: "  remembers boss cell\n  has hoard",
+    step: "    fear = lost(hoard)\n    boss.energy -> energy at 0.1 * sigmoid(fear)\n    met.hoard -> hoard at 0.1 * sigmoid(lost(energy))",
+  },
+  "if that depends on it as well",
+);
 wrong("a wind with luck", { place: "  grass -> grass(1, 0) at 0.1 * random() * grass" }, "can't depend on luck", "* random()");
 wrong("a place that knows cells", { place: "  -> food[0] at 0.01 * energy" }, "knows nothing about the cells", "energy");
 wrong("a cell that knows where it is", { step: "    fear = x" }, "doesn't know where", "fear = x");

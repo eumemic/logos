@@ -566,16 +566,31 @@ function portions(a: Arrow, fail: Fail): Num[] {
 }
 type Finish = { (v: Num): Num; (v: XY): XY };
 /** Replaces the names of flows by what really flowed. */
-export function resolved(flows: Map<string, Num>, fail: (label: string) => never): Finish {
+export function resolved(flows: Map<string, Num>, fail: (label: string) => never, wants: Rule["wants"] = []): Finish {
   const done = new Map<Num, Num>(),
     under: string[] = [];
-  const swap = (n: Num): Num | null => {
-    if (n.op !== "flow") return null;
-    if (under.includes(n.data)) fail(n.data);
-    under.push(n.data);
-    const v = rebuilt(flows.get(n.data)!, swap, done);
+  /** Works something out that has a name, and says so if it depends on itself. */
+  const within = <T>(name: string, f: () => T): T => {
+    if (under.includes(name)) fail(under.slice(under.indexOf(name)).find((n) => !n.startsWith("wanted "))!);
+    under.push(name);
+    const v = f();
     under.pop();
     return v;
+  };
+  const swap = (n: Num): Num | null => {
+    if (n.op === "seen") {
+      // What another cell says about itself can depend on what flows there
+      const its = rebuilt(n.data, swap, done);
+      return its === n.data ? null : seen(rebuilt(n.args[0], swap, done), its);
+    }
+    if (n.op === "wanted") {
+      // What others want of a cell can depend on what flows there, too
+      within(`wanted ${n.data}`, () => {
+        for (const [what, ...of] of wants) if (what === n.data) for (const v of of) rebuilt(v, swap, done);
+      });
+      return null;
+    }
+    return n.op === "flow" ? within(n.data, () => rebuilt(flows.get(n.data)!, swap, done)) : null;
   };
   return ((v: Num | XY) =>
     v instanceof XY ? new XY(rebuilt(v.x, swap, done), rebuilt(v.y, swap, done)) : rebuilt(v, swap, done)) as Finish;
