@@ -39,6 +39,8 @@ export interface World {
   state(options?: { genes?: boolean }): Promise<State>;
   /** Only some lists of the state, by their names, and the cells in any order: for those who look often. That is no state that a world could go on from. */
   lists(names: string[]): Promise<Pick<State, "side" | "cells" | "time" | "lists">>;
+  /** Goes on with other numbers in its laws, from the step after the last one, as if it had been opened anew from its state; but the world runs on until the programs are ready, and nothing has to be copied. That works as long as places, cells and genes stay what they are. Otherwise this is refused, and nothing changes. */
+  turn(compiled: Compiled): Promise<void>;
   /** Draws the world. Only if it was opened with a `format`. */
   draw(view: View): void;
   /** How many milliseconds each part of a step takes on the average, if the card can tell. */
@@ -58,23 +60,38 @@ export interface Options {
   format?: GPUTextureFormat | null;
 }
 
+/** The programs of a world, and how a step goes with them. */
+interface Programs {
+  files: Compiled["files"];
+  /** Each pass of a step by its name. */
+  P: Record<string, GPUComputePipeline>;
+  /** Those in which cells say what they want. */
+  asks: string[];
+  rounds: number;
+  /** Whether places change by a pass that looks at each square by itself. */
+  law: boolean;
+}
 export async function open({ device, compiled, state, seed, mutations = true, format = null }: Options): Promise<World> {
   check(compiled, state);
   // Cells that are sorted now and then need all their genes. (No such state comes from here, but another version may have drawn the line elsewhere)
   if (hasBirths(state) && !compiled.about.still) state = await allGenes(device, compiled, state);
   const U = GPUBufferUsage,
     q = device.queue,
-    { about, files } = compiled,
+    { about } = compiled,
     n = about.cells,
     squares = about.side ** 2,
     luck = (seed ?? state.seed ?? Math.floor(2 ** 32 * Math.random())) >>> 0;
 
   // --- memory
-  const settings = Uint32Array.from(about.settings),
-    STRIDE = 256 * Math.ceil(settings.byteLength / 256);
-  settings[1] = luck;
-  if (!mutations) settings[2] = 0xbf800000; // -1
-  const buffer = (size: number, usage: number) => device.createBuffer({ size, usage }),
+  const settingsOf = (its: Compiled) => {
+    const all = Uint32Array.from(its.about.settings);
+    all[1] = luck;
+    if (!mutations) all[2] = 0xbf800000; // -1
+    return all;
+  };
+  let settings = settingsOf(compiled);
+  const STRIDE = 256 * Math.ceil(settings.byteLength / 256),
+    buffer = (size: number, usage: number) => device.createBuffer({ size, usage }),
     inUse = U.STORAGE | U.COPY_DST | U.COPY_SRC,
     size = (name: string) => (name === "settings" ? (AHEAD + 1) * STRIDE : about.sizes[name]),
     B: Record<string, GPUBuffer> = Object.fromEntries(
@@ -156,24 +173,40 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     order = ways.map((r) =>
       bound(sorting, [B.settings, B.list, drawn, ...TWO.map((x) => cellsIn(r, x)), ...TWO.map((x) => cellsIn(r ? 0 : 1, x))]),
     );
-  const modules: Record<string, GPUShaderModule> = {};
-  for (const [name, code] of Object.entries(files)) {
-    const module = (modules[name] = device.createShaderModule({ code })),
-      said = (await module.getCompilationInfo()).messages.find((x) => x.type === "error");
-    if (said) throw new Error(`This card's compiler doesn't take the program ${name}: ${said.message} (line ${said.lineNum})`);
-  }
-  const P: Record<string, GPUComputePipeline> = {},
+  const land = device.createBindGroupLayout({
+      entries: [{ binding: 0, visibility: COMPUTE, storageTexture: { access: "write-only", format: "rgba8unorm" } }],
+    }), // the picture of the ground
     plain = device.createPipelineLayout({ bindGroupLayouts: [living] }),
-    forOrder = device.createPipelineLayout({ bindGroupLayouts: [sorting] });
-  await Promise.all(
-    Object.entries(about.passes).map(async ([entryPoint, file]) => {
-      if (file === "view") return;
-      P[entryPoint] = await device.createComputePipelineAsync({
-        layout: file === "order" ? forOrder : plain,
-        compute: { module: modules[file], entryPoint },
-      });
-    }),
-  );
+    forOrder = device.createPipelineLayout({ bindGroupLayouts: [sorting] }),
+    forLand = device.createPipelineLayout({ bindGroupLayouts: [living, land] });
+  /** The programs of laws, ready to run. What is the same as in those `before` isn't made again. */
+  async function ready({ files, about }: Compiled, before?: Programs): Promise<Programs> {
+    const modules: Record<string, GPUShaderModule> = {},
+      P: Record<string, GPUComputePipeline> = {},
+      old = (file: string) => before?.files[file] === files[file];
+    for (const [name, code] of Object.entries(files)) {
+      if (old(name)) continue;
+      const module = (modules[name] = device.createShaderModule({ code })),
+        said = (await module.getCompilationInfo()).messages.find((x) => x.type === "error");
+      if (said) throw new Error(`This card's compiler doesn't take the program ${name}: ${said.message} (line ${said.lineNum})`);
+    }
+    await Promise.all(
+      Object.entries(about.passes).map(async ([entryPoint, file]) => {
+        if (file === "view" && !format) return;
+        P[entryPoint] = old(file)
+          ? before!.P[entryPoint]
+          : await device.createComputePipelineAsync({
+              layout: file === "order" ? forOrder : entryPoint === "paint" ? forLand : plain,
+              compute: { module: modules[file], entryPoint },
+            });
+      }),
+    );
+    return {
+      ...{ files, P, rounds: about.rounds, law: about.passes.change === "law" },
+      asks: Array.from({ length: about.asks }, (_, k) => (k ? `ask_${k + 1}` : "ask")),
+    };
+  }
+  let programs = await ready(compiled);
 
   // --- births: what cells inherit follows from them, so whoever wants to keep a state doesn't need all genes (births.ts)
   const family =
@@ -268,7 +301,6 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
 
   // --- a step
   const watch = await stopwatch(device),
-    asks = Array.from({ length: about.asks }, (_, k) => (k ? `ask_${k + 1}` : "ask")),
     onCells = Math.ceil(n / 64),
     onSquares = Math.ceil(squares / (about.fours ? 256 : 64)),
     rows = (many: number): [number, number] => [Math.min(many, 65535), Math.ceil(many / 65535)]; // more than 65,535 groups have to come in rows
@@ -278,30 +310,30 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     EACH = 48; // and that each birth needs one of its own
   const go = (c: Pass, name: string, at: number, x: number, y = 1) => {
       c.setBindGroup(0, life[room][side], [at * STRIDE]);
-      c.setPipeline(P[name]);
+      c.setPipeline(programs.P[name]);
       c.dispatchWorkgroups(x, y);
     },
     /** The same for as many cells, or births, as there are. In small worlds going through all places is quicker than asking how many are in use. */
     goOver = (c: Pass, name: string, at: number, what: number) => {
       if (onCells < 1000) return go(c, name, at, onCells);
       c.setBindGroup(0, life[room][side], [at * STRIDE]);
-      c.setPipeline(P[name]);
+      c.setPipeline(programs.P[name]);
       c.dispatchWorkgroupsIndirect(drawn, what);
     },
     tidy = (c: Pass, name: string, at: number, x = 1) => {
       c.setBindGroup(0, order[room], [at * STRIDE]);
-      c.setPipeline(P[name]);
+      c.setPipeline(programs.P[name]);
       c.dispatchWorkgroups(x);
     };
   /** `at`: which of the settings hold for the cells; for the places it is the next, because time has gone on. */
   function one(enc: GPUCommandEncoder, at: number) {
-    watch.part(enc, "ask", (c) => asks.forEach((ask) => goOver(c, ask, at, CELLS)));
+    watch.part(enc, "ask", (c) => programs.asks.forEach((ask) => goOver(c, ask, at, CELLS)));
     watch.part(enc, "live", (c) => goOver(c, "live", at, CELLS));
     watch.part(enc, "births", (c) => {
       tidy(c, "plan", at);
       goOver(c, "split", at, BIRTHS);
       if (still) {
-        c.setPipeline(P.copy);
+        c.setPipeline(programs.P.copy);
         c.dispatchWorkgroupsIndirect(drawn, EACH);
       }
       tidy(c, "close", at);
@@ -316,19 +348,14 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
         tidy(c, "total", at);
         tidy(c, "places", at, Math.ceil(squares / 16384));
         tidy(c, "shift", at, onCells);
-        if (P.follow) tidy(c, "follow", at, onCells);
+        if (programs.P.follow) tidy(c, "follow", at, onCells);
         tidy(c, "sorted", at);
       });
       room = room ? 0 : 1;
     }
     watch.part(enc, "places", (c) => {
-      for (let s = 0; s <= about.rounds; s++) {
-        go(
-          c,
-          s ? "spread" : "change",
-          at + 1,
-          ...rows(!s && about.passes.change === "law" ? Math.ceil(squares / 64) : onSquares),
-        );
+      for (let s = 0; s <= programs.rounds; s++) {
+        go(c, s ? "spread" : "change", at + 1, ...rows(!s && programs.law ? Math.ceil(squares / 64) : onSquares));
         side = side ? 0 : 1;
       }
     });
@@ -472,11 +499,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   const painter = format ? await pictures(format) : null;
   /** Its picture: the ground in the colours of what lies there, and every cell as a disc. */
   async function pictures(format: GPUTextureFormat) {
-    const tint = await device.createComputePipelineAsync({
-        layout: plain,
-        compute: { module: modules.view, entryPoint: "tint" },
-      }),
-      eye = buffer(32, U.UNIFORM | U.COPY_DST),
+    const eye = buffer(32, U.UNIFORM | U.COPY_DST),
       EYE = "struct Eye { at: vec2f, clip: vec2f, size: f32, soft: f32 }; @group(0) @binding(0) var<uniform> eye: Eye;",
       discs = device.createShaderModule({
         code: `${EYE}
@@ -503,15 +526,12 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) 
           entries: resources.map((resource, binding) => ({ binding, resource })),
         }),
       cells = ways.map((r) => seen(pipe, [{ buffer: eye }, { buffer: cellsIn(r, "cells") }]));
-    let ground: { paint: GPUComputePipeline; back: GPURenderPipeline; onto: GPUBindGroup; seen: GPUBindGroup } | null = null;
+    let ground: { back: GPURenderPipeline; onto: GPUBindGroup; seen: GPUBindGroup } | null = null;
     if (about.ground) {
       const texture = device.createTexture({
           size: [about.side, about.side],
           format: "rgba8unorm",
           usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
-        }),
-        its = device.createBindGroupLayout({
-          entries: [{ binding: 0, visibility: COMPUTE, storageTexture: { access: "write-only", format: "rgba8unorm" } }],
         }),
         module = device.createShaderModule({
           code: `${EYE} @group(0) @binding(1) var picture: texture_2d<f32>; @group(0) @binding(2) var smooth_: sampler;
@@ -532,12 +552,8 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
           addressModeV: "repeat",
         });
       ground = {
-        paint: await device.createComputePipelineAsync({
-          layout: device.createPipelineLayout({ bindGroupLayouts: [living, its] }),
-          compute: { module: modules.view, entryPoint: "paint" },
-        }),
         back,
-        onto: device.createBindGroup({ layout: its, entries: [{ binding: 0, resource: texture.createView() }] }),
+        onto: device.createBindGroup({ layout: land, entries: [{ binding: 0, resource: texture.createView() }] }),
         seen: seen(back, [{ buffer: eye }, texture.createView(), sampler]),
       };
     }
@@ -553,10 +569,10 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
       );
       const c = enc.beginComputePass();
       c.setBindGroup(0, life[room][side], [0]);
-      c.setPipeline(tint);
+      c.setPipeline(programs.P.tint);
       c.dispatchWorkgroups(onCells);
       if (ground) {
-        c.setPipeline(ground.paint);
+        c.setPipeline(programs.P.paint);
         c.setBindGroup(1, ground.onto);
         c.dispatchWorkgroups(about.side / 16, about.side / 16);
       }
@@ -577,12 +593,29 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
     };
   }
 
+  let turns = 0; // whoever turns a world twice at once gets the last one
+  async function turn(to: Compiled): Promise<void> {
+    const mine = ++turns,
+      other = different(compiled, to);
+    if (other)
+      throw new Error(
+        `These laws can't take over a world that runs, because they change ${other}. Open a new one with them, from its state.`,
+      );
+    const next = await ready(to, programs);
+    if (mine !== turns) return;
+    programs = next;
+    settings = settingsOf(to);
+    compiled = to;
+    if (family) family.lost = true; // the births so far have happened under other laws, so from now on a state holds all genes
+  }
+
   return {
     get time() {
       return time;
     },
     seed: luck,
     step,
+    turn,
     count: async () => (await counts())[2],
     state: now,
     lists: some,
@@ -599,6 +632,23 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
   };
 }
 
+/** What these laws lay out in memory in another way, or null if they are the same up to numbers. */
+function different(a: Compiled, b: Compiled): string | null {
+  const same = (what: (c: Compiled) => unknown) => JSON.stringify(what(a)) === JSON.stringify(what(b));
+  if (!same(({ side, about: { dish } }) => [side, dish])) return "how large the world is";
+  if (!same(({ form }) => form.map(({ lies: _, ...f }) => f)))
+    return "what there is at places, in cells or in genes, or in which bounds";
+  if (!same(({ about: { room, cells, sizes } }) => [room, cells, sizes])) return "how much room there is";
+  return same(({ places: { waters, genes, carried, nets }, about }) => {
+    const { buffers, still, births, words, state, row, fours, ground, soup, settings } = about;
+    return [
+      ...[waters, genes, carried, nets].map((all: Map<unknown, unknown>) => [...all.values()]),
+      ...[buffers, still, births, words, state, row, fours, ground, soup, settings.length],
+    ];
+  })
+    ? null
+    : "what a step needs in memory";
+}
 const told = ({ laws, set, side }: Compiled) => ({ laws, ...(Object.keys(set).length ? { set } : {}), side });
 /** The same state with the genes of all cells: a card works them out. */
 async function allGenes(device: GPUDevice, { laws, set, side }: Compiled, state: State): Promise<State> {

@@ -163,6 +163,7 @@ The remarks in `dist/*.d.ts` say what all functions take and give. What else the
 - `openSlowly` (from there, too) lets a small world live without a graphics card, for example in tests. It is slow, and the same comes out.
 - `picture(compiled, state, { width: 1200, height: 900 })` draws a state without a graphics card, also on servers where no program may write another one.
 - `compile(laws, { memory: 500e6 })`: the world takes so many bytes at most, for phones. It stays the same world.
+- `await world.turn(compile(laws, { side, set: { NAME: "20%" } }))` turns a knob while the world runs, for sliders. It goes on without a stop, and comes out as if it had been opened anew from its state.
 - `change(laws, { set: { NAME: "20%" }, lines: [["OLD", "NEW"]] })` gives the same laws with something changed, and `differences(old, now)` says what is different between two texts.
 
 For pages one doesn't need the package `webgpu`, which is large: `npm install --omit=optional` leaves it out. TypeScript before version 6 needs `@webgpu/types`; later ones know WebGPU by themselves.
