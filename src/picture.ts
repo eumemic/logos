@@ -6,7 +6,7 @@ import { need } from "./graph.ts";
 import type { Gene, Num } from "./graph.ts";
 import { heirs } from "./heirs.ts";
 import { hash } from "./math.ts";
-import { hasBirths } from "./state.ts";
+import { check, hasBirths } from "./state.ts";
 import type { State } from "./state.ts";
 
 export interface PictureOptions {
@@ -21,8 +21,9 @@ export interface PictureOptions {
   /** The seed with which the world runs, for laws whose colours depend on chance. */
   seed?: number;
 }
-/** A picture of a state that fits to these laws: red, green, blue and 255 for each point, row by row. */
+/** A picture of a state: red, green, blue and 255 for each point, row by row. */
 export function picture(compiled: Compiled, state: State, options: PictureOptions): Uint8Array<ArrayBuffer> {
+  check(compiled, state);
   const { width, height, x = 0.5, y = 0.5, zoom = 1, seed = state.seed ?? 0 } = options,
     { form, view, about } = compiled,
     span = Math.min(width, height) * zoom, // so many points the world has along each side
@@ -155,7 +156,7 @@ function cells(
     }
     t.many = 0;
   };
-  for (let k = 0; k < state.cells; k++) {
+  for (let k = 0; k < keys.length; k++) {
     const [cx, cy] = [at[2 * k], at[2 * k + 1]],
       [dx, dy] = [cx / side - x, cy / side - y],
       u = width / 2 + (dx - Math.round(dx)) * span,

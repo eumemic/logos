@@ -1,13 +1,13 @@
 // What cells have inherited, if a state holds births instead (births.ts): some of their genes, worked out again on a processor, birth after birth. A card does the same with all of them (`copy` in texts.ts, `Copying` in wgsl.ts), to the last bit. Here a number may differ in its last digit, which is good enough for looking at cells.
 import { AT_ONCE, chance, Columns, turn, worthOf } from "./columns.ts";
 import type { Rows, Source, Turn } from "./columns.ts";
-import { keysOf } from "./births.ts";
+import { ENTRY, plan } from "./births.ts";
 import { Gene, need, Net, Water } from "./graph.ts";
 import type { Num } from "./graph.ts";
 import { hash } from "./math.ts";
 import { read } from "./laws.ts";
 import type { Read } from "./laws.ts";
-import { birthsOf, half } from "./state.ts";
+import { birthsOf, half, Misfits } from "./state.ts";
 import type { State } from "./state.ts";
 import type { WorldRule } from "./wgsl.ts";
 
@@ -18,10 +18,12 @@ const decides = ({ splits, size }: WorldRule, gene: Gene): Num | null =>
   splits.child.get(gene.name) ?? (gene.kind === "number" && gene.size === null ? size : null);
 const genesIn = (ends: Num[]): Gene[] => need(ends).flatMap((n) => (n.op === "gene" ? [n.data as Gene] : []));
 
-/** These genes of all cells that live in a state with births. */
+/** These genes of all cells that live in a state with births. (Whoever hasn't checked the state gets Misfits if its births lead nowhere) */
 export function heirs(wanted: Gene[], state: State): Map<string, Rows> {
-  const { first, mother, step, who, past } = birthsOf(state),
-    keys = keysOf({ first, mother, step, who, past }),
+  const births = birthsOf(state),
+    { first, mother, who, past } = births,
+    // Places are used again as soon as nobody needs the genes there any more, as on a card. So this takes room for the living, however many have lived before
+    { rounds, places } = plan(births, who.length + SPARE),
     known = new Map<string, Read>(),
     // The laws under which births have happened; most often they are the same for all
     under = past.map(({ laws, side, set }) => {
@@ -30,7 +32,13 @@ export function heirs(wanted: Gene[], state: State): Map<string, Rows> {
       known.set(key, its);
       return its;
     }),
-    names = new Set(wanted.map((g) => g.name));
+    names = new Set(wanted.map((g) => g.name)),
+    taken = rounds.reduce((sum, r) => sum + r.births.length / ENTRY, 0),
+    told = past.reduce((sum, p) => sum + p.births, 0);
+  if (taken !== mother.length || told !== mother.length)
+    throw new Misfits([
+      `There are ${mother.length} births, \`past\` speaks of ${told}, and ${taken} have a mother who was there.`,
+    ]);
   // Whatever decides about these genes is needed, too
   for (let before = 0; before < names.size;) {
     before = names.size;
@@ -40,40 +48,42 @@ export function heirs(wanted: Gene[], state: State): Map<string, Rows> {
         if (by) for (const g of genesIn([by])) names.add(g.name);
       }
   }
-  // Those of the first cells stand there. Behind them comes everybody in the order in which they were born
+  // Those of the first cells stand there, and lie at the first places
   const genes = new Map<string, Rows & { all: Uint16Array }>();
   for (const name of names) {
     const { kind, data, bits } = state.lists[`first.${name}`],
       row = data.length / first.length,
-      all = new Uint16Array((first.length + mother.length) * row);
+      all = new Uint16Array((who.length + SPARE) * row);
     if (bits) all.set(bits);
     else for (let k = 0; k < data.length; k++) all[k] = kind === "U16" ? data[k] : kept(data[k]);
-    genes.set(name, { all, row, worth: kind === "U16" ? null : worthOf(), at: who });
+    genes.set(name, { all, row, worth: kind === "U16" ? null : worthOf(), at: places });
   }
-  let from = 0;
-  past.forEach(({ seed, births }, p) => {
-    const bear = birth(under[p], state, genes),
-      t = turn();
-    for (let to = from + births, luck = 0, last = -1; from < to;) {
-      // As many at once as have a mother who is known already
-      const begin = first.length + from;
-      for (t.many = 0; from < to && t.many < AT_ONCE && mother[from] < begin; from++) {
-        if (step[from] !== last) luck = hash((last = step[from]) ^ hash(seed ^ 77));
-        const q = t.many++;
-        [t.who[q], t.time[q], t.luck[q]] = [mother[from], step[from], hash(keys[mother[from]] ^ luck)];
+  const bear = under.map((its) => birth(its, state, genes)),
+    t = turn(),
+    daughters = new Uint32Array(AT_ONCE);
+  for (const { past: p, births: some } of rounds) {
+    const now = hash(past[p].seed ^ 77);
+    for (let from = 0; from < some.length; from += ENTRY * AT_ONCE) {
+      const part = some.subarray(from, from + ENTRY * AT_ONCE);
+      t.many = part.length / ENTRY;
+      for (let q = 0; q < t.many; q++) {
+        const [place, hers, key, step] = part.subarray(ENTRY * q, ENTRY * (q + 1));
+        [t.who[q], daughters[q], t.time[q], t.luck[q]] = [place, hers - 1, step, hash(key ^ hash(step ^ now))];
       }
-      bear(t, begin);
+      bear[p](t, daughters);
     }
-  });
+  }
   return genes;
 }
+/** So many more places than living cells: that many births are worked out at once, at most. */
+const SPARE = 4096;
 
-/** How daughters get these genes under these laws. The first of them gets the number `begin`. */
+/** How daughters get these genes under these laws. Their mothers are those whose turn it is; `daughters`: the places where they come to lie. */
 function birth(
   { world, form }: Read,
   state: State,
   genes: Map<string, Rows & { all: Uint16Array }>,
-): (t: Turn, begin: number) => void {
+): (t: Turn, daughters: Uint32Array) => void {
   const all = world.parts.filter((p): p is Gene | Net => p instanceof Gene || p instanceof Net),
     ours = all.filter((g): g is Gene => g instanceof Gene && genes.has(g.name)),
     // Each gene that is copied has chance of its own, by its place among all of them: nets, then rows, then single ones
@@ -83,7 +93,7 @@ function birth(
       ...all.filter((g) => g instanceof Gene && g.n === 1),
     ].filter((g) => !world.splits.child.has(g.name)),
     ends = ours.flatMap((g) => decides(world, g) ?? []),
-    // (each cell stands at its own number here)
+    // (here a cell is called by its place)
     inherited = new Map(ours.map((g): [Gene, Rows] => [g, { ...genes.get(g.name)!, at: undefined }])),
     source: Source = { form, rate: world.rate, state, seed: 0, inherited },
     columns = new Columns(ends, source),
@@ -98,7 +108,7 @@ function birth(
         ? { g, its, row, set: by!, k, moved: null, by }
         : { g, its, row, set: null, k, moved: swap ? trading(g, among, world) : null, by };
     });
-  return (t, begin) => {
+  return (t, daughters) => {
     columns.work(t);
     for (const { g, its, row, set, k, moved, by } of ways) {
       const values = by && columns.of(by),
@@ -108,7 +118,7 @@ function birth(
       for (let q = 0; q < t.many; q++) {
         const luck = t.luck[q],
           mothers = t.who[q] * row,
-          hers = (begin + q) * row;
+          hers = daughters[q] * row;
         if (set) {
           for (let e = 0; e < row; e++) {
             const v = values![(set.shape > 1 ? e * AT_ONCE : 0) + q];

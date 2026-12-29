@@ -1,7 +1,7 @@
 // Works out numbers of a graph (graph.ts) for many cells or squares at once, on a processor. No program is written for that, because not everybody lets programs write programs: each calculation is a loop over a few hundred of them.
 // It calculates like a card, but isn't exact: exp, sin and others may differ in the last digits. So it is good for looking at a world, not for letting one go on.
-import { need } from "./graph.ts";
-import type { Gene, Num } from "./graph.ts";
+import { isBySquare, need } from "./graph.ts";
+import type { Gene, Num, Squares } from "./graph.ts";
 import { hash } from "./math.ts";
 import { usual, worths } from "./state.ts";
 import type { Field, State } from "./state.ts";
@@ -113,20 +113,27 @@ const WHOLE: Record<string, How> = {
   "!": (a) => ~a,
 };
 
+type Step = (t: Turn) => void;
 /** Some numbers of a graph, for cells or for squares. */
 export class Columns {
   private source: Source;
   private columns = new Map<Num, Column>();
-  private steps: ((t: Turn) => void)[] = [];
+  private steps: Step[];
+  /** In a sum over the squares around: the how manyth it is. */
+  private at = 0;
   constructor(ends: Num[], source: Source) {
     this.source = source;
-    for (const n of need(ends)) {
+    this.steps = this.stepsFor(need(ends).filter((n) => !isBySquare(n)));
+  }
+  /** What has to be done to know these. */
+  private stepsFor(all: Num[]): Step[] {
+    return all.flatMap((n) => {
       const its = n.kind === "f" ? new Float32Array(AT_ONCE * n.shape) : new Uint32Array(AT_ONCE * n.shape),
         how = (n.kind === "i" && WHOLE[n.op]) || PLAIN[n.op],
-        step = this.known(n, its) ? null : how ? this.plain(n, its, how) : this.special(n, its);
+        step = this.known(n, its) ? [] : [how ? this.plain(n, its, how) : this.special(n, its)];
       this.columns.set(n, its);
-      if (step) this.steps.push(step);
-    }
+      return step;
+    });
   }
   /** Works everything out for these. */
   work(t: Turn): void {
@@ -156,7 +163,7 @@ export class Columns {
     return false;
   }
   /** A calculation with one, two or three numbers. */
-  private plain(n: Num, its: Column, how: How): (t: Turn) => void {
+  private plain(n: Num, its: Column, how: How): Step {
     const [a, b, c] = [0, 1, 2].map((k) => (n.args[k] ? this.of(n.args[k]) : its)),
       [da, db, dc] = [0, 1, 2].map((k) => (n.args[k]?.shape > 1 ? AT_ONCE : 0));
     return ({ many }) => {
@@ -167,7 +174,8 @@ export class Columns {
     };
   }
   /** Whatever isn't a calculation. */
-  private special(n: Num, its: Column): (t: Turn) => void {
+  private special(n: Num, its: Column): Step {
+    if (n.op === "squares") return this.around(n, its);
     const { state } = this.source,
       [first, second] = n.args.map((a) => this.of(a)),
       long = n.args[0]?.shape ?? 1;
@@ -207,6 +215,8 @@ export class Columns {
             its.set(row.subarray(at * AT_ONCE, at * AT_ONCE + many), e * AT_ONCE);
           }
         };
+      case "way":
+        return () => its.fill(n.data[0][n.data[1]][this.at]);
       case "tick":
         return ({ many, time }) => its.set(time.subarray(0, many));
       case "luck":
@@ -298,6 +308,20 @@ export class Columns {
     }
     throw new Error(`Without a graphics card nobody can say what \`${n.op}\` is here.`);
   }
+  /** A sum over the squares around. What is another number for each of them is worked out for one after the other. */
+  private around(n: Num, its: Column): Step {
+    const many = (n.data as Squares).x.length,
+      [what] = n.args,
+      inner = this.stepsFor(need([what]).filter(isBySquare)),
+      each = this.of(what);
+    return (t) => {
+      its.fill(0);
+      for (this.at = 0; this.at < many; this.at++) {
+        for (const step of inner) step(t);
+        for (let e = 0; e < n.shape; e++) for (let q = 0, at = e * AT_ONCE; q < t.many; q++) its[at + q] += each[at + q];
+      }
+    };
+  }
   private field(is: (f: Field) => boolean): Field {
     return this.source.form.find(is)!;
   }
@@ -305,7 +329,7 @@ export class Columns {
     return rowsOf(this.field(is), this.source);
   }
   /** Numbers that cells have: from the one with the number `from` in their row on, `step` places apart. */
-  private numbers(n: Num, its: Column, { all, row, worth, at }: Rows, from = 0, step = 1): (t: Turn) => void {
+  private numbers(n: Num, its: Column, { all, row, worth, at }: Rows, from = 0, step = 1): Step {
     return ({ many, who }) => {
       for (let e = 0; e < n.shape; e++)
         for (let q = 0, to = e * AT_ONCE; q < many; q++) {

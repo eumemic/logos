@@ -7,7 +7,7 @@ import { heirs } from "../src/heirs.ts";
 import { openHere } from "../src/here.ts";
 import { picture } from "../src/picture.ts";
 import { start } from "../src/start.ts";
-import { read, write } from "../src/state.ts";
+import { Misfits, read, write } from "../src/state.ts";
 import type { State } from "../src/state.ts";
 import { first, lawsOf, WORLDS } from "./help.ts";
 
@@ -83,6 +83,8 @@ const LOOKS = {
   "a row, and somebody else": "cells by taste, friend\n  places by crumbs, 3 * nest[0.3]",
   "rows, moved and chosen":
     "cells by crumbs.next * softmax(taste), best(taste, 2) = 2\n  places by crumbs[best(crumbs)], max(crumbs)",
+  "the squares around":
+    "cells by sum(grass(there) * there.x, there within 3)\n  places by sum(grass(there), there within 2) / 9, sum(crumbs(there), there within 1.5)",
   "bits and age": "cells by xor(door, whole(age)), age > 20\n  glow by lowest(whole(8 * grass)) / 32",
 };
 /** Cells with genes of all sorts, which trade places, and are set when a cell divides. */
@@ -157,4 +159,34 @@ test("a processor draws cells whose genes follow from births", async () => {
   const [a, b] = [births, filed(all)].map((state) => picture(compiled, state, { width: 300, height: 200, zoom: 2 }));
   assert.ok(new Set(a).size > 20);
   assert.ok(a.every((v, k) => Math.abs(v - b[k]) < 3));
+});
+test("a state that nobody has checked is refused, and births that lead nowhere", () => {
+  const laws = allSorts("cells by hue"),
+    compiled = compile(laws, { side: 64, still: true }),
+    one = start(compiled, { cells: 1, cell: { energy: 1 } }),
+    genes = compiled.form.flatMap((f) => ("gene" in f.lies ? [f.lies.gene] : [])),
+    numbers = (data: number[]) => ({ kind: "U32" as const, shape: [data.length], data: Uint32Array.from(data) }),
+    /** One cell, and from whom it comes. */
+    line = (mother: number[], births = mother.length): State => ({
+      ...one,
+      lists: {
+        ...Object.fromEntries(
+          Object.entries(one.lists).map(([name, l]) => [
+            genes.some((g) => name === `cell.${g.name}`) ? name.replace("cell.", "first.") : name,
+            l,
+          ]),
+        ),
+        ...{ "first.key": numbers([5]), "birth.mother": numbers(mother), "birth.step": numbers(mother.map((_, k) => k)) },
+        "cell.birth": numbers([mother.length]),
+      },
+      past: [{ logos: 1, laws, side: 64, seed: 3, births }],
+    });
+  const size = { width: 64, height: 48 };
+  assert.throws(() => picture(compiled, { ...one, lists: { ...one.lists, "cell.energy": numbers([1]) } }, size), Misfits);
+  // The second daughter is her own grandmother
+  assert.throws(() => picture(compiled, line([2, 1]), size), Misfits);
+  assert.throws(() => heirs(genes, line([2, 1])), Misfits);
+  assert.throws(() => heirs(genes, line([0, 1], 3)), Misfits);
+  // However many have lived before: there is only room for the living, and for those who are being worked out
+  for (const { all, row } of heirs(genes, line([...Array(20_000).keys()])).values()) assert.ok(all.length <= 5000 * row);
 });
