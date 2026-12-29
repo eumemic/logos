@@ -5,7 +5,7 @@ import { change, differences } from "../src/change.ts";
 import type { Change, Differences } from "../src/change.ts";
 import { compile } from "../src/compile.ts";
 import { Misfits } from "../src/state.ts";
-import { lawsOf, WORLDS } from "./help.ts";
+import { lawsOf, WORLDS, busy } from "./help.ts";
 
 const LAWS = `# Grazers
 #
@@ -127,10 +127,10 @@ test("texts from strangers don't take long", () => {
   const some = (n: number, what = "a = 1") => `${what}\n`.repeat(n),
     long = " ".repeat(60_000),
     quick = (what: string, text: string, how: Change, words: RegExp) => {
-      const begun = performance.now(),
+      const begun = busy(),
         memory = process.memoryUsage().arrayBuffers + process.memoryUsage().heapUsed;
       assert.throws(() => change(text, how), words, what);
-      assert.ok(performance.now() - begun < 500, `${what}: ${Math.round(performance.now() - begun)} ms`);
+      assert.ok(busy() - begun < 500, `${what}: ${Math.round(busy() - begun)} ms`);
       assert.ok(process.memoryUsage().arrayBuffers + process.memoryUsage().heapUsed - memory < 60e6, `${what}: memory`);
     };
   quick("equal lines", some(20_000), { lines: [[some(10_000), "b"]] }, /stands there 10001 times: in line 1, 2, 3, 4, 5 \.\.\./);
@@ -154,10 +154,10 @@ test("texts from strangers don't take long", () => {
     { set: { a: 1 }, lines: [[`x${long}y`, long]] },
     /There is no knob `a`/,
   );
-  const begun = performance.now(),
+  const begun = busy(),
     { lines } = differences(some(20_000), some(20_000, "b = 1"));
   assert.deepEqual([lines[0].old.length, lines[0].now.length], [20_000, 20_000]);
-  assert.ok(performance.now() - begun < 500);
+  assert.ok(busy() - begun < 500);
 });
 test("nothing hides behind a remark: it goes to the end of the line, for the compiler, too", () => {
   for (const sign of ["\r", "\u2028", "\u2029"]) {

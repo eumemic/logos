@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { Worker } from "node:worker_threads";
 import type { Parts } from "./right.ts";
 import { world } from "./right.ts";
+import { busy } from "./help.ts";
 
 /** What becomes of laws: "fine", or the number of the line in which something is wrong, and what. */
 type Said = { line: number; text: string } | "fine";
@@ -224,8 +225,8 @@ test("thousands of names need little memory", async () => {
   ]);
 });
 test("nobody looks for long for a name like one that is far too long", async () => {
-  const from = performance.now(),
+  const from = busy(),
     [said] = await tried([world({ cell: `  remembers ${"b".repeat(30_000)}`, step: `    fear = ${"a".repeat(30_000)}` })]);
   assert.match((said as { text: string }).text, /^There is no `aaaa/);
-  assert.ok(performance.now() - from < 3000);
+  assert.ok(busy() - from < 3000);
 });

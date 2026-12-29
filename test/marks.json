@@ -98,7 +98,10 @@
     "closed: taking from others, with a net": ["15d37efe5fd8a254", "2c79b0acbee6a267"],
     "closed: taking from the one that is met": ["c70fc5d7ae22a9af", "40a774d49d37d226"],
     "closed: taking from the one that is met, by what only the taker can tell": ["5e8bfe70ad8767e0", "589eac37045acefa"],
-    "closed: taking from the one that is met, by what only the taker can tell, with a net": ["b212d00da3abe187", "44f9deb8a83c3b97"],
+    "closed: taking from the one that is met, by what only the taker can tell, with a net": [
+      "b212d00da3abe187",
+      "44f9deb8a83c3b97"
+    ],
     "closed: taking from the one that is met, with a net": ["68c6414b45adf0ce", "a1a27906810c0fa3"],
     "closed: taking rows from others": ["b47ca63b00011dc3", "8ada7b78be6a46e5"],
     "closed: taking rows from others, with a net": ["642ad9b39fa1c742", "b0b445f0ddaea503"],

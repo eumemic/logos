@@ -65,3 +65,9 @@ export function share<T>(all: T[]): T[] {
   const [k, n] = (process.env.SHARE ?? "1/1").split("/").map(Number);
   return all.filter((_, i) => i % n === k - 1);
 }
+
+/** For how long this program has been computing, in milliseconds. What other programs do at the same time doesn't count, so limits hold on a busy computer, too. */
+export const busy = (): number => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};

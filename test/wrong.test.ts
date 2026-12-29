@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { compile, Mistakes } from "../src/compile.ts";
 import { DEAR, SIGNAL, world } from "./right.ts";
 import type { Parts } from "./right.ts";
+import { busy } from "./help.ts";
 
 /** What is said against a text, or null if it is understood. */
 function said(text: string, set = {}): Mistakes | null {
@@ -794,9 +795,9 @@ for (const [what, parts, words] of [
   ],
 ] as [string, Parts, RegExp | null][])
   test(`${what}: nobody can keep the compiler busy with them`, () => {
-    const from = performance.now(),
+    const from = busy(),
       e = said(world(parts)),
-      ms = performance.now() - from;
+      ms = busy() - from;
     assert.ok(ms < 3000, `it took ${Math.round(ms)} ms`);
     if (words) {
       assert.match(e?.message ?? "it was understood", words);

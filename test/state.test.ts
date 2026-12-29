@@ -6,7 +6,7 @@ import { openSlowly } from "../src/software.ts";
 import { check, half, isPlain, mark, Misfits, misfits, plain, read, wide, write } from "../src/state.ts";
 import type { List, State } from "../src/state.ts";
 import { openHere } from "../src/here.ts";
-import { anything, lawsOf } from "./help.ts";
+import { anything, lawsOf, busy } from "./help.ts";
 
 const LAWS = `place
   has grass
@@ -332,9 +332,9 @@ test("refused: lists that share their numbers, so that a small file would hold l
   new DataView(odd.buffer).setUint32(0, text.length, true);
   odd.set(text, 8);
   for (const lazy of [false, true]) {
-    const from = performance.now();
+    const from = busy();
     assert.throws(() => read(odd, { lazy }), /one behind the other/);
-    assert.ok(performance.now() - from < 200);
+    assert.ok(busy() - from < 200);
   }
   assert.throws(() => read(new Uint8Array([...file, 0, 0, 0, 0])), /nothing behind them/);
   assert.throws(
@@ -346,9 +346,9 @@ test("checking a state that is read lazily takes no longer than otherwise", () =
   const large = compile(LAWS, { side: 256 }),
     file = write(anything(large, 5000)),
     time = (lazy: boolean) => {
-      const from = performance.now();
+      const from = busy();
       assert.deepEqual(misfits(large, read(file, { lazy })), []);
-      return performance.now() - from;
+      return busy() - from;
     };
   time(false);
   assert.ok(time(true) < 5 * time(false) + 50);
