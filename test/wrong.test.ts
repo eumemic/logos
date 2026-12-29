@@ -56,6 +56,13 @@ wrong("more than there was", { step: "    grass -> 70% energy + 40% food[0] at 0
 wrong("two rests", { step: "    grass -> energy + food[0] at 0.1" }, "Two things without a number", "food[0] at");
 wrong("a share too many for two", { step: "    grass + food[0] -> 3 energy at 0.1" }, "makes more than it takes", "3 energy");
 wrong("a row without a place", { step: "    energy -> food at 0.1" }, "which of them", "-> food");
+for (const much of ["-0.01", "-0.1 * grass", "min(teeth, 0) - 1"])
+  wrong(
+    `an arrow at ${much}`,
+    { step: `    grass -> energy at ${much}` },
+    "This amount is never above 0, so nothing ever flows",
+    `at ${much}`,
+  );
 wrong("a gene", { step: "    teeth -> energy at 0.1" }, "`teeth` is inherited", "teeth ->");
 wrong("a memory", { step: "    fear -> energy at 0.1" }, "remembers", "fear ->");
 wrong("a number", { step: "    x = 3\n    x -> energy at 0.1" }, "is a number", "x ->");
@@ -196,6 +203,33 @@ once(
   { step: "    bites = 0.1 * fit(tooth, other.skin)\n    fear = sum(bites)" },
   "There is no `tooth`",
 );
+for (const [what, step, words, at] of [
+  [
+    "others on two squares, multiplied",
+    "fear = sum(other(1, 0).energy * other(2, 0).energy)",
+    "This speaks of others on several squares at once",
+    "fear =",
+  ],
+  [
+    "others somewhere else and just others, added",
+    "fear = sum(other(1, 0).energy + other.energy)",
+    "On which square are those that are just called `other`",
+    "fear =",
+  ],
+  [
+    "others somewhere else in one case, and just others in the other",
+    "fear = sum(if energy > 1 then other(1, 0).energy else other.energy)",
+    "On which square are those that are just called `other`",
+    "fear =",
+  ],
+  [
+    "a bite that depends on others on another square",
+    "other(1, 0).energy -> energy at 0.1 * other(2, 0).energy",
+    "can't depend on others on another square",
+    "other(2, 0)",
+  ],
+])
+  wrong(what, { step: `    ${step}` }, words, at);
 wrong("a mean of all others", { step: "    fear = mean(other.energy)" }, "max(others, 1)", "mean");
 wrong("the largest of the others", { step: "    fear = max(other.energy)" }, "one by one", "max(other");
 
@@ -264,6 +298,9 @@ for (const [what, parts, words, at] of [
     "else 0",
   ],
   ["a gift to the one that is met", { step: "    energy -> met.energy at 0.1" }, "The other one can take it", "-> met"],
+  ["something set for another one", { step: "    met.fear = 1" }, "go through the same lines: fear = met.fear", "met.fear ="],
+  ["an amount set for another one", { step: "    met.energy = 1" }, "met.energy -> energy at 10%", "met.energy ="],
+  ["a gene set for another one", { step: "    met.teeth = 1" }, "child.teeth = met.teeth", "met.teeth ="],
   ["an arrow that moves a cell", { step: "    met -> energy at 1" }, "met.energy -> energy at 10% * met.energy", "met ->"],
   ["something inherited, taken from one", { step: "    met.teeth -> energy at 1" }, "`teeth` is inherited", "met.teeth"],
   [
@@ -647,7 +684,13 @@ wrong(
   "Here should be a condition",
   "awake = 2",
 );
-wrong("a name that states use", { cell: "  remembers key" }, "Every cell has a `key` already", "remembers key");
+for (const [line, name] of [
+  ["remembers key", "key"],
+  ["remembers birth", "birth"],
+  ["inherits birth", "birth"],
+  ["has birth", "birth"],
+])
+  wrong(`a name that states use: ${line}`, { cell: `  ${line}` }, `Every cell has a \`${name}\` already`, line);
 wrong("too many units", { step: "    think with 64 units about grass says push" }, "1 to 32 units", "64");
 wrong(
   "too many connections",
@@ -689,6 +732,8 @@ for (const [line, words] of [
   ["fear = age mod 2", "mod(a, b)"],
   ["fear = (3 mod 2)", "mod(a, b)"],
   ["fear = age % 2", "mod(a, b)"],
+  ["fear = 1 // much", "A remark begins with #"],
+  ["fear = 1 /* much */", "A remark begins with #"],
 ])
   wrong(`the habit ${line}`, { step: `    ${line}` }, words, line);
 
@@ -899,6 +944,14 @@ for (const [what, parts, words] of [
     "thousands of names",
     { step: Array.from({ length: 2000 }, (_, k) => `    name${k} = ${k} * energy`).join("\n") + "\n    fear = nam77" },
     /There is no `nam77`/,
+  ],
+  [
+    "a formula used thousands of times, before and after something is set, and conditions that double",
+    {
+      cell: "  remembers partner cell\n  tied = if partner then yes else no",
+      step: `    c0 = tied and fear > 1\n${Array.from({ length: 60 }, (_, k) => `    c${k + 1} = c${k} and c${k}`).join("\n")}\n    if c60\n      partner = met\n${Array.from({ length: 2000 }, (_, k) => `    a${k} = if tied then ${k} else fear`).join("\n")}`,
+    },
+    null,
   ],
   [
     "thousands of arrows",

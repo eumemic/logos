@@ -119,6 +119,7 @@ export const EVERY_CELL: Record<string, string> = {
   age: "how many steps it has lived",
   key: "what its luck is drawn from",
   kin: "the mark by which relatives look alike",
+  birth: "which of the births in its state led to it, if there are any",
 };
 
 type Fail = (text: string, at?: At, hint?: string) => never;
@@ -288,6 +289,16 @@ interface Whole {
   speed: XY;
   age: Num;
 }
+/** A line of `each step`: what it speaks of that has been set above it (for a formula: on what of that it depends), and what of others. */
+interface Line {
+  at: At;
+  isNew: Map<string, string>;
+  theirs: Map<string, string>;
+}
+type Case = readonly [of: object, which: number];
+/** Whether two lines stand in different cases of the same `if`, so that a cell never does both in a step. */
+const neverBoth = (a: readonly Case[] = [], b: readonly Case[] = []): boolean =>
+  a.some(([s, k], i) => b[i]?.[0] === s && b[i][1] !== k);
 /** Where something is worked out. */
 interface Env {
   inside: "top" | "place" | "cell";
@@ -313,6 +324,8 @@ interface Env {
   arrows: Arrow[];
   labels: Set<string>;
   guard?: Num | null;
+  /** In which cases of which `if` it stands. */
+  cases?: readonly Case[];
   dark?: boolean;
   closed?: string;
   losses?: boolean;
@@ -370,6 +383,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     worked = 0, // how many expressions have been worked out
     within = 0, // so many are just being worked out, each a part of the one before
     here: At | undefined, // the last one of these
+    lineNow: Line | null = null, // the line of `each step` that is gone through
     deepest = { depth: 0, at: here }; // where most has been built on one another
   const fail: Fail = (text, at, hint = "") => {
       throw new Mistake(text, at ?? { line: 0, from: 0, to: 1 }, hint);
@@ -377,7 +391,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     written = text.split("\n"),
     src = (at: At) => written[at.line].slice(at.from, at.to);
   const attempt = <T>(f: () => T, broken: (string | false | undefined)[] | null = null): T | null => {
-    const was = { within, here };
+    const was = { within, here, lineNow };
     try {
       if (mistakes.length >= MANY) throw new Skip(); // nobody reads more than that at once
       return f();
@@ -388,7 +402,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       for (const n of broken ?? []) if (n && !names.has(n)) names.set(n, { what: "broken" });
       return null;
     } finally {
-      ({ within, here } = was);
+      ({ within, here, lineNow } = was);
     }
   };
   const only =
@@ -894,21 +908,91 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       case "formula":
         if (e.params) fail(`\`${n.name}\` is a function: ${n.name}(${e.params.map((p) => p.name).join(", ")})`, n.at);
         if (env.under.includes(e)) fail(`\`${n.name}\` depends on itself.`, n.at);
-        return ev(
-          e.value,
-          seenThere(
-            { ...env, there: undefined, vars: new Names(), params: null, places: undefined, path: "", under: [...env.under, e] },
-            env,
-          ),
-        );
+        return byNow(e, n, env, {
+          ...env,
+          there: undefined,
+          vars: new Names(),
+          params: null,
+          places: undefined,
+          path: "",
+          under: [...env.under, e],
+        });
       case "own":
         return env.state.own?.get(e) ?? fail("The amounts of a cell aren't known here.", n.at);
       case "gene":
         if (e.rows) return fail(`\`${n.name}\` is a table with ${e.rows.n} rows: which one?`, n.at, whichRow(n.name));
         return env.state.gene?.(e, n) ?? fail("Genes aren't known here.", n.at);
       case "memory":
-        return env.state.mem?.get(e.name) ?? fail("What a cell remembers isn't known here.", n.at);
+        return isRead(e.name, env.state.mem?.get(e.name) ?? fail("What a cell remembers isn't known here.", n.at), env);
     }
+  }
+  // --- What changes in the middle of a step. Amounts are what they were at its beginning until it ends, and so is all that is known of others. But what is set has its new value at once, and with it each formula that depends on it. Whoever may have overlooked that is told.
+  const reads: Map<string, Num | XY>[] = [], // what the formulas read that are just worked out, each within the one before
+    first = new Map<Formula, { at: At; line: At; reads: Map<string, Num | XY> } & Pick<Env, "guard" | "cases">>(), // where a formula has been used first
+    setIn = new Map<string, At>(), // the line that has set something
+    told = new Set<string>();
+  const isNew = (name: string, v: Num | XY) => !same(v, name === "speed" ? atFirst.speed! : atFirst.mem!.get(name)!);
+  /** Something that a cell remembers is read, or its speed. */
+  function isRead<T extends Num | XY>(name: string, v: T, env: Env): T {
+    if (!lineNow || env.state === atFirst) return v;
+    reads[env.under.length - 1]?.set(name, v);
+    if (isNew(name, v)) lineNow.isNew.set(name, name);
+    return v;
+  }
+  /** Works a formula out with what is there now, and says so if it was something else when it was used first. */
+  function byNow(e: Formula, n: Extract<Expr, { t: "name" | "call" }>, env: Env, inner: Env): Num | XY {
+    const deep = env.under.length,
+      name_ = n.t === "name" ? n.name : src(n.f.at),
+      f = () => ev(e.value, seenThere(inner, env));
+    if (!lineNow || env.state === atFirst) return f();
+    const before = reads[deep],
+      its = (reads[deep] = new Map<string, Num | XY>()),
+      v = f();
+    reads[deep] = before;
+    if (deep) for (const [name, x] of its) reads[deep - 1].set(name, x);
+    const set = [...its].find(([name, x]) => isNew(name, x))?.[0];
+    if (set) lineNow.isNew.set(name_, set);
+    if (deep || !its.size || told.has(name_)) return v;
+    const was = first.get(e),
+      now = { at: n.at, line: lineNow.at, reads: its, guard: env.guard, cases: env.cases };
+    if (!was) first.set(e, now);
+    else if (
+      n.at.line > was.at.line &&
+      !neverBoth(was.cases, now.cases) &&
+      [...its].some(([name, x]) => was.reads.has(name) && !same(was.reads.get(name)!, x))
+    ) {
+      const both_ = conditions(both(was.guard, now.guard)),
+        other = [...its].find(
+          ([name, x]) => was.reads.has(name) && !same(provided(was.reads.get(name)!, both_), provided(x, both_)),
+        )?.[0],
+        by = other && setIn.get(other);
+      if (by === was.line)
+        first.set(e, now); // heading = heading + turn(ahead): there everybody sees that it changes
+      else if (by) {
+        told.add(name_);
+        notes.push(
+          `line ${n.at.line + 1}: \`${name_}\` isn't what it was in line ${was.at.line + 1} any more, because line ${by.line + 1} has set \`${other}\`. If that isn't meant, set \`${other}\` further down.`,
+        );
+      }
+    }
+    return v;
+  }
+  /** Goes through a line, or through the condition of an `if`. If it compares something that has been set above with the same of others, the two aren't from the same time. */
+  function through<T>(at: At, f: () => T, compares = true): T {
+    const before = lineNow,
+      its = (lineNow = { at, isNew: new Map<string, string>(), theirs: new Map<string, string>() }),
+      v = f();
+    lineNow = before;
+    for (const [name, set] of compares ? its.isNew : []) {
+      const theirs = its.theirs.get(name),
+        by = setIn.get(set);
+      if (!theirs || !by || told.has(`${name} of others`)) continue;
+      told.add(`${name} of others`);
+      notes.push(
+        `line ${at.line + 1}: here \`${name}\` is new, because line ${by.line + 1} has set ${set === name ? "it" : `\`${set}\``}, and \`${theirs}\` is what it was at the beginning of the step. If both cells are to find the same, set \`${set}\` further down.`,
+      );
+    }
+    return v;
   }
   const whichRow = (table: string) =>
     `${table}[0], or ${table}[kind] with \`kind\` as a whole number, is one of its rows, and ${table}[0][1] a number in it.`;
@@ -921,7 +1005,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           : fail(`Only cells have \`${n.name}\`.`, n.at);
     switch (n.name) {
       case "speed":
-        return own("speed");
+        return isRead("speed", own("speed"), env);
       case "age":
         return own("age");
       case "others":
@@ -1048,6 +1132,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (isItself(who)) fail(`\`${whose}\` is the cell itself.`, n.at, `Its own is just \`${n.name}\`.`);
     const e = another(n, env);
     atFirstKnown ??= n.at;
+    if (env.state !== atFirst) lineNow?.theirs.set(n.name, src(n.at));
     const v =
       all && e?.what === "gene"
         ? atFirst.gene!(e)
@@ -1201,21 +1286,15 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         );
       if (e.inside === "cell" && env.inside === "place") fail("A place knows nothing about the cells on it.", n.at);
       if (!e.params)
-        return ev(
-          e.value,
-          seenThere(
-            {
-              ...env,
-              there: undefined,
-              vars: new Names(),
-              params: null,
-              path: "",
-              under: [...env.under, e],
-              shift: together(offset(n.args, env, n.at), env.shift),
-            },
-            env,
-          ),
-        ); // a formula that depends on places, looked at somewhere else
+        return byNow(e, n, env, {
+          ...env,
+          there: undefined,
+          vars: new Names(),
+          params: null,
+          path: "",
+          under: [...env.under, e],
+          shift: together(offset(n.args, env, n.at), env.shift),
+        }); // a formula that depends on places, looked at somewhere else
       if (n.args.length !== e.params.length)
         fail(`${f} takes ${amount(e.params.length, "value")}: ${f}(${e.params.map((p) => p.name).join(", ")})`, n.at);
       if (env.under.filter((x) => x === e).length) fail(`\`${f}\` depends on itself.`, n.at);
@@ -1233,7 +1312,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         path: `${env.path}/${ids.get(n)}`,
         under: [...env.under, e],
       };
-      return ev(e.value, seenThere(inner, env));
+      return byNow(e, n, env, inner);
     }
     if (f === "others") return others(reach(together(offset(n.args, env, n.at), env.shift)!, n.at), env, n.at);
     const w = functions[f];
@@ -1346,14 +1425,33 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   const isOfOthers = (v: Num | XY): boolean => (v instanceof XY ? [v.x, v.y] : [v]).some((x) => depends(x) & 2);
   /** The sum of it over all others on a square. */
   function overOthers(v: Num | XY, n: Extract<Expr, { t: "call" }>, env: Env): Num | XY {
-    const all = (x: Num): Num => {
+    const done = new Map<Num, Num>(),
+      all = (x: Num): Num => {
+        if (!done.has(x)) done.set(x, added(x));
+        return done.get(x)!;
+      };
+    const added = (x: Num): Num => {
+      const squares = squaresIn(x),
+        [a, b] = x.args,
+        mixed = isMixed(x);
       if (x.shape > 1)
         return listed(
-          Array.from({ length: x.shape }, (_, k) => all(depends(x) === 3 ? picked(x, k) : node("pick", [x], 1, "f", k))),
+          Array.from({ length: x.shape }, (_, k) => all(depends(x) === 3 || mixed ? picked(x, k) : node("pick", [x], 1, "f", k))),
+        );
+      if (mixed && (x.op === "+" || x.op === "-") && [a, b].every((v) => squaresIn(v).length)) return calc(x.op, all(a), all(b)); // each by itself
+      if (mixed || squares.length > 1)
+        fail(
+          squares.length > 1
+            ? "This speaks of others on several squares at once."
+            : "On which square are those that are just called `other` here?",
+          n.args[0].at,
+          squares.length > 1
+            ? "Each square has a sum of its own: sum(other(1, 0).energy) * sum(other(2, 0).energy). All squares around together are sum(other(there).energy, there within 2)."
+            : "Say it for all of them: other(0, 0).energy is on the own square, other(1, 0).energy on the one to the right.",
         );
       const p = apart(x, (why) => fail("This can't be added up over all others.", n.args[0].at, why));
       return env.state.sum
-        ? env.state.sum(p, awayOf(x))
+        ? env.state.sum(p, squares[0] ?? null)
         : fail(
             "Sums over others are only known while a cell lives, below `each step`.",
             n.at,
@@ -1412,15 +1510,35 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   /** Whose something is, if somebody writes other.x, other(1, 0).x or child.x. */
   const who_ = (n: { of: Expr }): string | null =>
     n.of.t === "name" ? n.of.name : n.of.t === "call" && n.of.f.t === "name" ? n.of.f.name : null;
-  const awayOf = (n: Num): XY | null => {
-      let off: XY | null = null;
+  const offsets: XY[] = [],
+    /** The squares on which the others are of whom this speaks, as far as it says so. Just `other` stands for those of whom it speaks anyway: sum(other(d).teeth * fit(skin, other.skin)). */
+    squaresIn = (n: Num): XY[] => {
+      const out = new Map<string, XY>();
       rebuilt(n, (x) => {
-        if (x.op === "theirs" && x.data !== null) off = offsets[x.data];
+        if (x.op === "theirs" && x.data !== null) out.set(squareOf(offsets[x.data]), offsets[x.data]);
         return null;
       });
-      return off;
+      return [...out.values()];
     },
-    offsets: XY[] = [];
+    /** The same text for the same square. */
+    squareOf = (off?: XY | null): string =>
+      !off || [off.x, off.y].every((v) => v.constant && Number(v.data) === 0) ? "own" : `${off.x.id} ${off.y.id}`,
+    mixed_ = new Map<Num, boolean>(),
+    /** Whether something of others on one square is added to something of others on another one, or nobody can tell on which: `other(1, 0).teeth + other.teeth`. */
+    isMixed = (n: Num): boolean => {
+      if (!mixed_.has(n)) {
+        const theirs = n.args.filter((a) => depends(a) & 2),
+          of = (v: Num) => squaresIn(v).map(squareOf).sort().join(", "),
+          adds = ["+", "-", "where"].includes(n.op) && theirs.length === 2;
+        mixed_.set(
+          n,
+          (adds && of(theirs[0]) !== of(theirs[1])) ||
+            (((n.op === "*" && theirs.length === 1) || ["+", "-", "/", "where", "real", "pick", "sum"].includes(n.op)) &&
+              theirs.some(isMixed)),
+        );
+      }
+      return mixed_.get(n)!;
+    };
 
   function indexed(n: Extract<Expr, { t: "index" }>, env: Env): Num {
     const soupOf = who_(n),
@@ -1541,8 +1659,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         n.at,
         `Say what is to be done with all of them: sum(${src(n.at)}), or take something from them with an arrow: other.energy -> energy at 10% * other.energy`,
       );
+    if (env.state !== atFirst) lineNow?.theirs.set(n.name, src(n.at));
     const e = another(n, env),
-      off = n.of.t === "call" ? reach(offset(n.of.args, env, n.of.at), n.of.at) : null;
+      way = together(n.of.t === "call" ? offset(n.of.args, env, n.of.at) : null, env.shift), // (a formula can be looked at from another square)
+      off = way && reach(way, n.of.at);
     const state = env.state.begin ?? env.state,
       v =
         all && e?.what === "gene"
@@ -2116,6 +2236,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       label = s.label?.name ?? null,
       part = [...from, ...to].find((x) => x.pick?.part);
     if (much instanceof XY) fail("How much an arrow moves is a number, and this is a direction.", s.much?.at);
+    if (hunts && much && squaresIn(much).some((off) => squareOf(off) !== squareOf(from[0].off)))
+      fail(
+        "How much is taken from some others can't depend on others on another square.",
+        s.much?.at,
+        "Add those up before: mass = sum(other(1, 0).energy). Just `other` stands for those from whom something is taken.",
+      );
     if (label && (names.has(label) || taken(label) || given_(label)))
       fail(`There is already something called \`${label}\`.`, s.label!.at);
     let flow: Num;
@@ -2164,6 +2290,16 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   }
   /** The name of an arrow as the laws have it: if it is about parts of rows, there are several of them, and each has a number behind its name. */
   const nameOf = (label: string): string => label.split(" ")[0];
+  /** Whether this may be something else with other knobs: it uses one, or a name that stands for a calculation. */
+  const canChange = (n: any): boolean =>
+    !!n &&
+    typeof n === "object" &&
+    (Array.isArray(n)
+      ? n.some(canChange)
+      : (n.t === "name" &&
+          !["water", "soup", "own", "gene", "memory"].includes(names.get(n.name)?.what ?? "") &&
+          !functions[n.name]) ||
+        Object.entries(n).some(([k, x]) => k !== "at" && k !== "nameAt" && canChange(x)));
   /** One arrow, whose sides and amount are worked out. Gives back how much it really moves. */
   function moves(
     s: Of<"arrow"> & Here,
@@ -2235,6 +2371,17 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }
     if (env.closed && from.some((f) => ["water", "soup", "other", "known"].includes(f.kind)))
       fail(`Below \`${env.closed}\` a cell can only give away what it has.`, s.at, "What it takes stands below `each step`.");
+    const [low, high] = v ? bounds(number(v, muchAt)) : [0, 1];
+    if (high <= 0 && low < 0) {
+      const text = "This amount is never above 0, so nothing ever flows.";
+      if (canChange(s.much)) notes.push(`line ${s.at.line + 1}: ${text[0].toLowerCase()}${text.slice(1, -1)}.`);
+      else
+        fail(
+          text,
+          muchAt,
+          "What stands behind `at` is how much goes from the left to the right. For the other way turn the arrow round.",
+        );
+    }
     env.arrows.push({
       at: s.at,
       muchAt,
@@ -2243,6 +2390,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       to,
       much: v ? number(v, muchAt) : null,
       guard: env.guard ?? null,
+      cases: env.cases,
       inside: env.inside,
     });
     return node("flow", [], v && v.shape > 1 ? v.shape : (row?.n ?? 1), "f", label);
@@ -2250,7 +2398,28 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
 
   // --- what a cell does, line by line
   const isValue = (v: Num | XY | Formula): v is Num | XY => v instanceof Num || v instanceof XY;
-  const both = (a?: Num | null, b?: Num | null): Num | null => (a && b ? calc("&", a, b) : (a ?? b ?? null));
+  const both = (a?: Num | null, b?: Num | null): Num | null => (a && b ? calc("&", a, b) : (a ?? b ?? null)),
+    /** What has to be true if this is: of a & b & c each. */
+    conditions = (v: Num | null): Set<Num> => {
+      const out = new Set<Num>();
+      for (const all = v ? [v] : []; all.length;) {
+        const x = all.pop()!;
+        if (!out.has(x) && x.op === "&") all.push(...x.args);
+        out.add(x);
+      }
+      return out;
+    };
+  /** What this is if these are true: after an `if` everything has the value of the case that holds. */
+  function provided(v: Num | XY, true_: Set<Num>): Num | XY {
+    if (v instanceof XY) return new XY(provided(v.x, true_) as Num, provided(v.y, true_) as Num);
+    while (v.op === "where") {
+      const [c, a, b]: Num[] = v.args;
+      if (true_.has(c)) v = a;
+      else if (true_.has(calc("!", c))) v = b;
+      else break;
+    }
+    return v;
+  }
   function run(block: Statement[], env: Env): void {
     for (let k = 0; k < block.length; k++) {
       const s = block[k];
@@ -2261,7 +2430,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       if (s.t !== "if") {
         attempt(() => {
           here = s.at;
-          line(s, env);
+          if (env.nets) through(s.at, () => line(s, env), s.t !== "think");
+          else line(s, env);
         }, [s.t === "arrow" && s.label?.name, s.t === "set" && s.name, ...(s.t === "think" ? s.says.map((o) => o.name) : [])]);
         continue;
       }
@@ -2273,16 +2443,18 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       }
       attempt(() => {
         let before: Num | null = null;
-        const done = cases.map((c) => {
+        const done = cases.map((c, k) => {
           here = c.at;
-          const cond = c.c ? truth(ev(c.c, env), c.c.at) : null;
+          const here_: Env = { ...env, cases: [...(env.cases ?? []), [s, k]] },
+            asked = () => (c.c ? truth(ev(c.c, here_), c.c.at) : null),
+            cond = env.nets ? through(c.at, asked) : asked();
           if (cond && cond.shape > 1)
             fail(
               "Here should be one condition, and this is a row of them.",
               c.c?.at,
               "count(row > 0) > 0 is true if it is true for any.",
             );
-          const inner = branch(env, both(env.guard, both(before, cond)));
+          const inner = branch(here_, both(env.guard, both(before, cond)));
           run(c.block, inner);
           if (cond) before = both(before, calc("!", cond));
           return { cond, inner };
@@ -2352,6 +2524,24 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (s.t === "set other") {
       const n = s.target,
         who = n.t === "dot" && n.of.t === "name" ? n.of.name : null;
+      if (n.t === "dot" && who !== "other" && who !== "child" && aCell(n.of, env)) {
+        const its = src(n.of.at),
+          { what } = names.get(n.name) ?? {},
+          own_ = what === "own" ? n.name : own[0]?.name,
+          take = own_
+            ? `Only amounts can be taken from another one, with an arrow: ${its}.${own_} -> ${own_} at 10% * ${its}.${own_}`
+            : "",
+          same_ = `${n.name} = ${its}.${n.name}`;
+        fail(
+          "A cell can't set what another one has.",
+          n.at,
+          what === "gene"
+            ? `What is inherited can be set for a daughter, below \`divides when\`: child.${same_}`
+            : what === "memory" || n.name === "speed"
+              ? `Each cell sets its own, and all go through the same lines: ${same_}. ${take}`
+              : take,
+        );
+      }
       if (n.t !== "dot" || who !== "child")
         fail(
           who === "other" ? "A cell can't change others." : "Only a whole name can be set here.",
@@ -2479,6 +2669,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       );
       if (env.child) fail("Here nobody moves.", s.at, "A daughter goes on as her mother does.");
       env.state.speed = speed;
+      setIn.set("speed", s.at);
       return;
     }
     if (s.name === "away" && "away" in env) {
@@ -2501,6 +2692,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           its = asCell(now);
         if (its && isItself(its)) fail("A cell can't remember itself.", s.value.at, `For the daughter: child.${s.name} = me`);
         env.state.mem?.set(s.name, now);
+        setIn.set(s.name, s.at);
         return;
       }
       fail(
@@ -2514,7 +2706,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           ? `${s.name} -> nothing at 0.01, or grass -> ${s.name} at 0.1 * grass`
           : e.what === "gene"
             ? `If cells are to change it while they live, let them remember it. A daughter's gene can be set below \`divides when\`: child.${s.name} = ...`
-            : "Take another name.",
+            : e.what === "water"
+              ? `${s.name} -> energy at 0.1 * ${s.name}, or energy -> ${s.name} at 0.01`
+              : "Take another name.",
       );
     }
     if ((s.params && taken(s.name)) || (given_(s.name) && !AT_PLACES.includes(s.name)))
@@ -2609,6 +2803,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       if (names.get(o.name)?.what === "memory") {
         used.add(o.name);
         env.state.mem?.set(o.name, v);
+        setIn.set(o.name, o.at);
         continue;
       }
       if (env.guard) {
@@ -2904,6 +3099,24 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (shown.length || light) view.places = placeColour(shown, light);
   });
 
+  // --- What comes in counts first in a cell, so an arrow without `at` takes that, too, even if it comes further down
+  env.arrows.forEach((a, k) => {
+    for (const f of a.much ? [] : a.from.filter((f) => f.kind === "own")) {
+      const comes = env.arrows
+        .slice(k + 1)
+        .find(
+          (b) =>
+            b.from.every((x) => x.kind !== "own") &&
+            b.to.some((t) => t.kind === "own" && t.entry === f.entry && (!t.pick?.k || !f.pick?.k || t.pick.k === f.pick.k)) &&
+            !neverBoth(a.cases, b.cases),
+        );
+      if (!comes) continue;
+      const { name } = f.entry!;
+      notes.push(
+        `line ${a.at.line + 1}: this arrow has no \`at\`, so it takes all \`${name}\`, also what comes in line ${comes.at.line + 1}: in a cell, what comes in counts first. If that is to stay, say how much goes: at ${name}`,
+      );
+    }
+  });
   // --- what is never used
   for (const e of names.values())
     if (["knob", "gene", "memory", "own", "water", "formula"].includes(e.what) && !used.has(e.name!))

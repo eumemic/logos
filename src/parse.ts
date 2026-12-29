@@ -127,10 +127,12 @@ const FOREIGN: Record<string, string> = {
   "}": "Blocks are made by indenting.",
   "?": "Write if a then b else c.",
   "=>": "A function is written as f(x) = ...",
+  "//": "A remark begins with #.",
+  "/*": "A remark begins with # and goes to the end of the line.",
 };
 const MOD = "What is left when a is divided by b is mod(a, b).";
 const TOKEN =
-  /(\s+)|(0x[0-9a-fA-F_]+|0b[01_]+)|(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?%?|\.\d+(?:[eE][+-]?\d+)?%?)|([A-Za-z_]\w*)|(->|\.\.|<<|>>|<=|>=|==|!=|\*\*|&&|\|\||\+=|-=|\*=|\/=|=>|[-+*\/^&|~()[\],.:=<>;{}?!])|(.)/y;
+  /(\s+)|(0x[0-9a-fA-F_]+|0b[01_]+)|(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?%?|\.\d+(?:[eE][+-]?\d+)?%?)|([A-Za-z_]\w*)|(->|\.\.|<<|>>|<=|>=|==|!=|\*\*|&&|\|\||\+=|-=|\*=|\/=|=>|\/\/|\/\*|[-+*\/^&|~()[\],.:=<>;{}?!])|(.)/y;
 
 /** A line without its remark, and the remark: it goes from the first # to the end of the line, whatever signs are in it. */
 export function split(line: string): [code: string, remark: string] {

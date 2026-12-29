@@ -67,8 +67,9 @@ ore -> load                                     # without `at`: everything
 
 - **An arrow can't make more than it takes, and nothing is worth nothing.** So energy and matter can't come about by accident, nor on purpose: out of nothing cells can only make things that are declared as worth nothing (`has scent worth 0`), and of these nothing of worth can ever be made. They are there to be sensed. All that feeds anybody comes from outside, at places (`-> grass at 0.01` below `place`), and there it needs a limit.
 - If one thing is worth more than another, say so where it is declared: `has food worth 2.5`. Without that everything is worth 1.
-- All arrows of a step happen together at its end. Until then every amount is what it was at the beginning of the step.
+- All arrows of a step happen together at its end. Until then every amount is what it was at the beginning of the step, and so is all that is known of other cells. What is set with `=` is new at once: from the next line on `fear` is what it has been set to, and every formula that depends on it changes with it.
 - Nobody gets more than there is. If several cells take from the same square, it is as if they came one after the other: ten cells that each want 10% leave 35%. What a cell has itself, and what it gets in this step, it pays out in the order in which its arrows are written.
+- An arrow without `at` takes everything: of what a cell has also what it gets in this step, and at a place all but what its other arrows bring. So below `place` `heat -> nothing` and `-> heat at 5` leave 5.
 - An amount below 0 counts as 0.
 - What stands behind `at` is an amount, not a share: a tenth of the grass is `10% * grass`.
 
@@ -168,7 +169,7 @@ crowd = sum(other.energy)
 
 `other.x` is what each of the others has, inherits or remembers, `other.speed` and `other.age` too. How much is taken can depend on both sides as long as it can be added up: products and sums, angles (`fit(a, b)`: 1 if they are the same, 0 if opposite; `fit(a, b)^4` is choosier), rows (`sum(teeth * other.smell)`), and comparisons of few whole numbers (`if other.kind < kind then ...`). A maximum or an absolute value of something that depends on both can't, and no factor may be below 0. Nobody loses more than it has, and what one loses the others get.
 
-A number for each of the others can have a name, too: `bites = 10% * fit(teeth, other.skin)`, and then `other.energy -> energy at bites * other.energy`, or `sum(bites)`. `lost(energy)` says how much the others have taken from me. Nobody can give something to a single other cell, only put it down for all, or let the other one take it.
+`other(1, 0).x` is what those have who are one square to the right, and beside it just `other` stands for the same ones. A number for each of the others can have a name, too: `bites = 10% * fit(teeth, other.skin)`, and then `other.energy -> energy at bites * other.energy`, or `sum(bites)`. `lost(energy)` says how much the others have taken from me. Nobody can give something to a single other cell, only put it down for all, or let the other one take it.
 
 ## One particular other cell
 

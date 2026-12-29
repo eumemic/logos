@@ -49,7 +49,7 @@ export function all({ lists }: State, worth: Record<string, number | number[]>):
   let sum = 0;
   for (const [name, { data }] of Object.entries(lists)) {
     const own = name.slice(name.indexOf(".") + 1);
-    if (!["a", "b", "row", "energy", "store", "noise", "scents"].includes(own)) continue;
+    if (!["a", "b", "row", "energy", "store", "store_", "noise", "scents"].includes(own)) continue;
     const its = [worth[own] ?? 1].flat();
     data.forEach((v, k) => (sum += v * its[k % its.length]));
   }
@@ -149,6 +149,13 @@ add(
   "places by themselves",
   closed("    a -> energy at 0.1 * a\n    energy -> a at 0.1 * energy", {
     place: "  a -> b at 0.05 * a\n  b -> 50% a + row[1] at 0.1 * b\n  row -> a at 0.02 * row\n",
+  }),
+);
+add(
+  "everything at places",
+  closed("    a -> energy at 0.1 * a\n    energy -> a at 0.1 * energy\n    energy -> row[4] at 0.1", {
+    place:
+      "  b -> a at 0.3 * b\n  a -> 50% row[1] + b(1, 0) at 0.2 * a\n  if b > a\n    a -> store_\n    row -> store_ at row\n  store_ -> b(0, 2)\n  has store_\n",
   }),
 );
 add(

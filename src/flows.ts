@@ -70,6 +70,8 @@ export interface Arrow {
   much: Num | null;
   /** When it happens; null: always. */
   guard: Num | null;
+  /** In which cases of which `if` it stands (laws.ts). */
+  cases?: readonly (readonly [of: object, which: number])[];
   inside: "cell" | "place" | "top";
   // What settle finds out about it
   amount?: Num | null;
@@ -380,6 +382,15 @@ export function settle(
         : bounds(w)[1] <= bounds(there)[0]
           ? w
           : min(w, there); // a row of amounts out of a single thing: all get less if it doesn't suffice
+  /** At places all arrows happen together, so there an arrow without `at` takes what was there before and isn't gone yet. What comes in stays, from wherever it comes. A cell gives away everything that it has by then. */
+  const old: Amounts = new Map(start),
+    came = new Set<Amount>(),
+    all = (a: Arrow, f: Side): Num => {
+      const has = element(after.get(f.entry!)!, f.pick);
+      return a.inside === "place" && a.much === null && came.has(f.entry!)
+        ? max(min(element(old.get(f.entry!)!, f.pick), has), 0)
+        : has;
+    };
   const change = (map: Amounts, side: Side, v: Num, sign: number) => {
     const entry = side.entry!,
       { pick } = side,
@@ -389,6 +400,8 @@ export function settle(
     if (entry.n > 1) d = pick?.k ? only(pick.k, v)(entry.n) : pick?.by ? shifted(v, pick.by) : v;
     else d = one(v);
     map.set(entry, op(was, d));
+    if (map === after && sign > 0) came.add(entry);
+    else if (map === after) old.set(entry, sub(old.get(entry)!, d));
   };
   // What comes in counts first, in whichever order the arrows are written. If a cell paid before it ate, it could never pay more than it had, and a crumb a step would keep it alive for ever
   const comesIn = (a: Arrow) => a.from.every((f) => f.kind !== "own");
@@ -403,7 +416,7 @@ export function settle(
       else e = wish; // (what is got is never more than the wish)
       for (const there of sources) e = within(e, there);
       for (const f of own) {
-        const there = div(element(after.get(f.entry!)!, f.pick), f.share!);
+        const there = div(all(a, f), f.share!);
         e = e === null && a.guard ? where(a.guard, there, 0) : within(e, there);
       }
       if (e === null)

@@ -112,6 +112,10 @@ const PARTS: Record<string, Parts> = {
   "a bite": { step: "    other.energy -> 60% energy + grass at 0.1 * sigmoid(teeth) * fit(skin, other.skin) * other.energy" },
   "a bite ahead": { step: "    other(unit(speed)).energy -> energy at 0.1 * sigmoid(teeth) * other.energy" },
   sums: { step: "    fear = sum(other.energy) + others" },
+  "others on several squares": {
+    cell: "  mass = sum(other.energy)",
+    step: "    fear = sum(other(1, 0).energy + teeth * other(0, 1).age - other(0, 0).energy) + mass(-1, 0) + slope(mass).y",
+  },
   "a sum of rows": { step: "    fear = sum(sum(taste * other.taste))" },
   "few whole numbers": {
     cell: "  class = clamp(floor(4 * energy), 0, 3)",
