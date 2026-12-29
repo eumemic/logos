@@ -1,8 +1,9 @@
 // From the laws of a world to programs for the graphics card. Works in a page, in Node and wherever else JavaScript runs.
 import { Mistake } from "./parse.ts";
-import { Mistakes, read } from "./laws.ts";
+import { Mistakes, read, tooDeep } from "./laws.ts";
 import { isDish } from "./dishes.ts";
 import { write } from "./wgsl.ts";
+import { TooDeep } from "./graph.ts";
 import type { Carried, Gene, Net, Water } from "./graph.ts";
 import type { Field } from "./state.ts";
 import type { Still } from "./texts.ts";
@@ -124,6 +125,7 @@ export function compile(
   try {
     written = write({ ...world, memory, still, dish });
   } catch (e) {
+    if (e instanceof TooDeep) throw new Mistakes([tooDeep(spots.deepest)], text, "");
     // What the writer can't do (yet) is told like any other mistake, with the line that it is about
     const why = (e as Error).message,
       about = /those who know it/.test(why)

@@ -225,15 +225,28 @@ export const depends: (n: Num) => number = remembering((n) => {
 const open = (n: Num) => rebuilt(n, (x) => (x.op === "theirs" ? x.args[0] : null));
 /** The same graph with some nodes replaced. `swap(node)`: what to put there, or null. */
 export function rebuilt(n: Num, swap: (n: Num) => Num | null, done = new Map<Num, Num>()): Num {
-  const old = done.get(n);
-  if (old) return old;
-  let out = swap(n);
-  if (!out) {
-    const args = n.args.map((a) => rebuilt(a, swap, done));
-    out = args.every((a, k) => a === n.args[k]) ? n : again(n, args);
+  // One after the other instead of calling itself, because graphs can be deep
+  const left = [n],
+    open = new Set<Num>(); // their arguments come first
+  for (let x = left.at(-1); x; x = left.at(-1)) {
+    if (done.has(x)) {
+      left.pop();
+      continue;
+    }
+    if (open.has(x)) {
+      const { args } = x,
+        now = args.map((a) => done.get(a)!);
+      done.set(x, now.every((a, k) => a === args[k]) ? x : again(x, now));
+      continue;
+    }
+    const out = swap(x);
+    if (out) done.set(x, out);
+    else {
+      open.add(x);
+      for (let k = x.args.length - 1; k >= 0; k--) left.push(x.args[k]);
+    }
   }
-  done.set(n, out);
-  return out;
+  return done.get(n)!;
 }
 /** The same operation on other arguments. */
 function again(n: Num, args: Num[]): Num {

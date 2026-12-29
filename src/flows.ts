@@ -3,6 +3,7 @@
 import {
   add,
   calc,
+  DEEPEST,
   div,
   each,
   isThere,
@@ -16,6 +17,7 @@ import {
   shifted,
   sub,
   sum,
+  TooDeep,
   where,
   whole,
   XY,
@@ -569,12 +571,16 @@ type Finish = { (v: Num): Num; (v: XY): XY };
 export function resolved(flows: Map<string, Num>, fail: (label: string) => never, wants: Rule["wants"] = []): Finish {
   const done = new Map<Num, Num>(),
     under: string[] = [];
+  let deep = 0; // so many calculations build on one another in all of these together
   /** Works something out that has a name, and says so if it depends on itself. */
-  const within = <T>(name: string, f: () => T): T => {
+  const within = <T>(name: string, ends: Num[], f: () => T): T => {
     if (under.includes(name)) fail(under.slice(under.indexOf(name)).find((n) => !n.startsWith("wanted "))!);
+    const more = Math.max(...ends.map((v) => v.depth));
     under.push(name);
+    if ((deep += more) > DEEPEST) throw new TooDeep(name);
     const v = f();
     under.pop();
+    deep -= more;
     return v;
   };
   const swap = (n: Num): Num | null => {
@@ -585,12 +591,13 @@ export function resolved(flows: Map<string, Num>, fail: (label: string) => never
     }
     if (n.op === "wanted") {
       // What others want of a cell can depend on what flows there, too
-      within(`wanted ${n.data}`, () => {
-        for (const [what, ...of] of wants) if (what === n.data) for (const v of of) rebuilt(v, swap, done);
-      });
+      const theirs = wants.filter(([what]) => what === n.data).flatMap(([, ...of]) => of);
+      within(`wanted ${n.data}`, theirs, () => theirs.forEach((v) => rebuilt(v, swap, done)));
       return null;
     }
-    return n.op === "flow" ? within(n.data, () => rebuilt(flows.get(n.data)!, swap, done)) : null;
+    if (n.op !== "flow") return null;
+    const v = flows.get(n.data)!;
+    return within(n.data, [v], () => rebuilt(v, swap, done));
   };
   return ((v: Num | XY) =>
     v instanceof XY ? new XY(rebuilt(v.x, swap, done), rebuilt(v.y, swap, done)) : rebuilt(v, swap, done)) as Finish;

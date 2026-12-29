@@ -766,17 +766,15 @@ for (const [what, parts, words] of [
         ),
         `    long = ${Array.from({ length: 50 }, (_, k) => `a${k}`).join(" + ")}`,
         "    if long > 3\n      boss = met",
-        ...Array.from(
-          { length: 1000 },
-          (_, k) => `    c${k} = ${k} * boss.energy\n    boss.energy -> energy at 0.0001 * sigmoid(${k} + long) * boss.energy`,
-        ),
+        ...Array.from({ length: 3000 }, (_, k) => `    c${k} = ${k} * boss.energy`),
+        ...Array.from({ length: 300 }, (_, k) => `    boss.energy -> energy at 0.0001 * sigmoid(${k} + long) * boss.energy`),
       ].join("\n"),
     },
     null,
   ],
   [
     "many bites at one",
-    { step: Array.from({ length: 1000 }, (_, k) => `    met.energy -> energy at 0.0001 * ${k} * met.energy`).join("\n") },
+    { step: Array.from({ length: 400 }, (_, k) => `    met.energy -> energy at 0.0001 * ${k} * met.energy`).join("\n") },
     null,
   ],
   [
@@ -792,7 +790,7 @@ for (const [what, parts, words] of [
   [
     "thousands of arrows",
     { step: Array.from({ length: 1500 }, (_, k) => `    grass -> energy at 0.0001 * grass * ${k}`).join("\n") },
-    null,
+    /Too much builds on one another here/,
   ],
 ] as [string, Parts, RegExp | null][])
   test(`${what}: nobody can keep the compiler busy with them`, () => {

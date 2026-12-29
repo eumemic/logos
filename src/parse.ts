@@ -222,6 +222,9 @@ function opens(t: Token[]): boolean {
   return (a === "each" && b === "step") || a === "every" || a === "if" || a === "else" || a === "divides" || a === "dies";
 }
 const TABS = "Indent with spaces, not with tabs.";
+/** So many brackets or blocks can lie within one another, and so many parts of one calculation can build on one another. Whoever reads them calls himself for each, and no device may run out of room there. */
+const NESTED = 100,
+  PARTS = 200;
 /** Puts lines together that belong together, and sorts them into blocks: [{ indent, tokens, block: [...] }]. */
 function lines(text: string, mistakes: Mistake[]): Line[] {
   const out: Line[] = [];
@@ -262,6 +265,10 @@ function lines(text: string, mistakes: Mistake[]): Line[] {
     path = [root];
   for (const l of out) {
     while (path.at(-1)!.indent >= l.indent) path.pop();
+    if (path.length > NESTED) {
+      mistakes.push(new Mistake(`Too many blocks lie within one another: ${NESTED} are the most.`, l.tokens[0].at));
+      return [];
+    }
     const parent = path.at(-1)!,
       first = parent.block[0];
     if (first && first.indent !== l.indent)
@@ -279,6 +286,8 @@ class Reader {
   t: Token[];
   k: number;
   end: Token;
+  /** So many things lie around what is being read. */
+  nested = 0;
   constructor(line: Line) {
     this.t = line.tokens;
     this.k = 0;
@@ -322,6 +331,17 @@ class Reader {
   fail(text: string, hint = "", at = this.now.at): never {
     throw new Mistake(text, at, hint);
   }
+  /** Reads something that lies within something else. */
+  inner(read: (r: Reader) => Expr): Expr {
+    if (++this.nested > NESTED)
+      this.fail(
+        `Too much lies within one another here: ${NESTED} brackets are the most.`,
+        "Give a part of it a name of its own.",
+      );
+    const out = read(this);
+    this.nested--;
+    return out;
+  }
   done(what = ""): void {
     this.take(":");
     if (this.over) return;
@@ -342,23 +362,24 @@ const LEVELS = [["or"], ["and"]],
   COMPARE = ["<", "<=", ">", ">=", "=", "==", "!="],
   BINARY = [["|"], ["&"], ["<<", ">>"], ["+", "-"], ["*", "/"]];
 /** Any expression. With `term` one without + and - at the top, as on the right side of an arrow, where + separates what comes out. */
-function expression(r: Reader, term = false): Expr {
-  if (r.is("if")) {
-    const a = r.take("if")!,
-      c = expression(r);
-    r.want("then", "An if inside of a calculation needs all three: if a then b else c.");
-    const yes = expression(r);
-    r.want("else", "Inside of a calculation there has to be a value for both cases: if a then b else c.");
-    const no = expression(r);
-    return { t: "if", c, yes, no, at: span(a.at, no.at) };
-  }
-  return term ? binary(r, 4) : logic(r, 0);
+const expression = (r: Reader, term = false): Expr => r.inner(r.is("if") ? choice : term ? product : either);
+const product = (r: Reader): Expr => binary(r, 4),
+  either = (r: Reader): Expr => logic(r, 0),
+  negated = (r: Reader): Expr => logic(r, LEVELS.length);
+function choice(r: Reader): Expr {
+  const a = r.take("if")!,
+    c = expression(r);
+  r.want("then", "An if inside of a calculation needs all three: if a then b else c.");
+  const yes = expression(r);
+  r.want("else", "Inside of a calculation there has to be a value for both cases: if a then b else c.");
+  const no = expression(r);
+  return { t: "if", c, yes, no, at: span(a.at, no.at) };
 }
 function logic(r: Reader, k: number): Expr {
   if (k === LEVELS.length) {
     if (r.is("not")) {
       const n = r.take("not")!,
-        a = logic(r, k);
+        a = r.inner(negated);
       return { t: "not", a, at: span(n.at, a.at) };
     }
     return comparison(r);
@@ -403,7 +424,7 @@ function binary(r: Reader, k: number): Expr {
 function signed(r: Reader): Expr {
   if (r.is("-", "+")) {
     const s = r.take("-", "+")!,
-      a = signed(r);
+      a = r.inner(signed);
     return s.text === "+" ? a : { t: "minus", a, at: span(s.at, a.at) };
   }
   return power(r);
@@ -412,7 +433,7 @@ function power(r: Reader): Expr {
   const a = after(r);
   if (!r.is("^")) return a;
   r.take("^");
-  const b = signed(r);
+  const b = r.inner(signed);
   return { t: "power", a, b, at: span(a.at, b.at) };
 }
 function after(r: Reader): Expr {
@@ -477,7 +498,7 @@ function primary(r: Reader): Expr {
     return { t: "row", items, at: span(x.at, end) };
   }
   if (r.is("if")) return expression(r);
-  if (r.is("not")) return logic(r, LEVELS.length);
+  if (r.is("not")) return r.inner(negated);
   if (x.kind === "name" && !KEYWORDS.has(x.text)) {
     r.k++;
     return { t: "name", name: x.text, at: x.at };
@@ -846,10 +867,30 @@ function think(r: Reader): Of<"think"> {
   r.done(like);
   return { t: "think", units: n, size, about, gate, says, at: first };
 }
+/** How many parts of a statement build on one another, without what stands below it. */
+function depthOf(s: Statement): number {
+  let most = 0;
+  const left: [part: unknown, depth: number][] = [[s, 0]];
+  for (let next = left.pop(); next; next = left.pop()) {
+    const [part, depth] = next;
+    most = Math.max(most, depth);
+    if (part && typeof part === "object")
+      for (const [name, x] of Object.entries(part))
+        if (name !== "block" && typeof x === "object") left.push([x, depth + ("t" in part ? 1 : 0)]);
+  }
+  return most;
+}
 function block(all: Line[], kind: Where, mistakes: Mistake[]): Statement[] {
   return all.flatMap((l) => {
     try {
-      return [statement(l, kind, mistakes)];
+      const s = statement(l, kind, mistakes);
+      if (depthOf(s) > PARTS)
+        throw new Mistake(
+          `This is too long for one calculation: ${PARTS} parts that build on one another are the most.`,
+          s.at,
+          "Give some of them together a name of their own.",
+        );
+      return [s];
     } catch (e) {
       if (e instanceof Skip) return [];
       if (!(e instanceof Mistake)) throw e;

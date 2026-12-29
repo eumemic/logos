@@ -5,6 +5,7 @@ import {
   afresh,
   calc,
   Carried,
+  DEEPEST,
   div,
   does,
   each,
@@ -25,6 +26,7 @@ import {
   Soup,
   sub,
   sum,
+  TooDeep,
   TURNED,
   unit,
   Water,
@@ -56,6 +58,8 @@ export class Mistakes extends Error {
 }
 /** So many expressions are worked out at most: the worlds that there are needed a few hundred, and without a limit twenty short lines could keep the compiler busy for hours. */
 const ENOUGH = 200_000;
+/** So deep parts of calculations can lie within one another, those of formulas that they use, too. */
+const WITHIN = 400;
 /** So many mistakes are told at once. */
 const MANY = 40;
 /** So many numbers can be known of a single other cell, and so many different amounts can be taken from it. All cells have to put them down in every step. */
@@ -76,6 +80,13 @@ const isSomebody: (who: Num) => Num = remembering((who) =>
 /** Does this depend on what a cell really gets? */
 const isGot: (v: Num) => boolean = remembering((v) => ["scoop", "caught"].includes(v.op) || v.args.some(isGot));
 class Skip extends Error {} // something that depends on a mistake that has been reported already
+/** What is said if too many calculations build on one another. */
+export const tooDeep = (at?: At): Mistake =>
+  new Mistake(
+    `Too much builds on one another here: ${DEEPEST.toLocaleString("en")} calculations are the most, each of which needs the one before.`,
+    at ?? NAMED.at,
+    "Let cells remember something in between, and go on with it in the next step. (Arrows from the same amount, or to it, build on one another, too.)",
+  );
 const COUNT = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
   amount = (n: number, what: string) => `${COUNT[n] ?? n} ${what}${n === 1 ? "" : "s"}`;
 
@@ -202,10 +213,54 @@ interface Var {
   partly?: boolean;
   always?: boolean;
 }
+/** What names stand for. Each value keeps what was known when it was worked out, so there are as many copies of this as there are names, and with whole ones a few thousand names would fill all memory. So a copy has the same layers as the original: none of them ever changes, each is larger than the next one, and so there are only few. */
+class Names<V> {
+  private layers: ReadonlyMap<string, readonly [place: number, v: V]>[] = [];
+  private many = 0;
+  /** What has got a value since this was copied. */
+  readonly news = new Set<string>();
+  constructor(all: Iterable<readonly [string, V]> = []) {
+    for (const [name, v] of all) this.set(name, v);
+  }
+  private find(name: string) {
+    for (let k = this.layers.length - 1; k >= 0; k--) {
+      const found = this.layers[k].get(name);
+      if (found) return found;
+    }
+    return null;
+  }
+  has(name: string): boolean {
+    return !!this.find(name);
+  }
+  get(name: string): V | undefined {
+    return this.find(name)?.[1];
+  }
+  set(name: string, v: V): void {
+    let own = new Map([[name, [this.find(name)?.[0] ?? this.many++, v] as const]]);
+    while (this.layers.length && this.layers.at(-1)!.size <= own.size) own = new Map([...this.layers.pop()!, ...own]);
+    this.layers.push(own);
+    this.news.add(name);
+  }
+  copy(): Names<V> {
+    const out = new Names<V>();
+    out.layers = [...this.layers];
+    out.many = this.many;
+    return out;
+  }
+  keys(): string[] {
+    return [...new Set(this.layers.flatMap((l) => [...l.keys()]))];
+  }
+  /** What has got a value in one of these copies, in the order in which names have come up. */
+  changed(copies: Names<V>[]): string[] {
+    const all = [...new Set(copies.flatMap((c) => [...c.news]))],
+      place = (name: string) => this.find(name)![0];
+    return [...all.filter((n) => this.has(n)).sort((a, b) => place(a) - place(b)), ...all.filter((n) => !this.has(n))];
+  }
+}
 /** What names of amounts, genes and memory stand for. */
 interface State {
   own?: Map<Own, Num>;
-  mem?: Map<string, Num | XY>;
+  mem?: Names<Num | XY>;
   gene?: (e: Inherited, n?: Expr) => Num;
   speed?: XY;
   age?: Num;
@@ -218,7 +273,7 @@ interface State {
 /** What is always known of a cell. */
 interface Whole {
   own: Map<Own, Num>;
-  mem: Map<string, Num | XY>;
+  mem: Names<Num | XY>;
   speed: XY;
   age: Num;
 }
@@ -226,7 +281,7 @@ interface Whole {
 interface Env {
   inside: "top" | "place" | "cell";
   state: State;
-  vars: Map<string, Var>;
+  vars: Names<Var>;
   /** What a function has got. */
   params: Map<string, { value?: Num; ast?: Expr; env?: Env }> | null;
   /** For a single name within the square brackets behind a row: which names its places have, in words. */
@@ -252,7 +307,7 @@ interface Env {
   rule?: Rule;
   /** What nets have said that don't think in every step. */
   extra?: Map<string, Num>;
-  child?: Map<string, Num | XY>;
+  child?: Names<Num | XY>;
   away?: XY | null;
   /** From which other cell so many of the daughter's genes come. */
   dealt?: { who: Num; share: Num }[];
@@ -299,21 +354,28 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     knobs: Record<string, [number, number, number]> = {};
   const crowds = new Map<string, Num>(); // how many others are near, for each distance and each place from which that has been asked
   let idCount = 0,
-    worked = 0; // how many expressions have been worked out
+    worked = 0, // how many expressions have been worked out
+    within = 0, // so many are just being worked out, each a part of the one before
+    here: At | undefined, // the last one of these
+    deepest = { depth: 0, at: here }; // where most has been built on one another
   const fail: Fail = (text, at, hint = "") => {
       throw new Mistake(text, at ?? { line: 0, from: 0, to: 1 }, hint);
     },
     written = text.split("\n"),
     src = (at: At) => written[at.line].slice(at.from, at.to);
   const attempt = <T>(f: () => T, broken: (string | false | undefined)[] | null = null): T | null => {
+    const was = { within, here };
     try {
       if (mistakes.length >= MANY) throw new Skip(); // nobody reads more than that at once
       return f();
     } catch (e) {
       if (e instanceof Mistake) mistakes.push(e);
+      else if (e instanceof TooDeep) mistakes.push(tooDeep(here));
       else if (!(e instanceof Skip)) throw e;
       for (const n of broken ?? []) if (n && !names.has(n)) names.set(n, { what: "broken" });
       return null;
+    } finally {
+      ({ within, here } = was);
     }
   };
   const only =
@@ -338,6 +400,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     /** What is worked out below `each step`, to explain why it isn't known elsewhere. */
     locals = new Set(of("cell").flatMap((s) => (s.t === "each step" ? namesIn(s.block).map((x) => x.name) : [])));
   let turn: Statement[] = []; // the lines that are gone through just now, one after the other
+
+  /** All that flows together. (If too much builds on one another there, that is told where the last arrow stands.) */
+  const flowing = (arrows: Arrow[], more: Omit<Parameters<typeof settle>[1], "fail" | "charge">) => {
+    here = arrows.at(-1)?.at;
+    return settle(arrows, { ...more, fail, charge });
+  };
 
   // --- names
   /** Is there a function with this name that can't have another meaning in a world? */
@@ -519,7 +587,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   const base = (inside: Env["inside"], state: State, more: Partial<Env> = {}): Env => ({
     inside,
     state,
-    vars: new Map(),
+    vars: new Names(),
     params: null,
     shift: null,
     other: false,
@@ -562,6 +630,22 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   /** What an expression stands for: a Num (a number, a row, true or false) or an XY (a direction). */
   function ev(n: Expr, env: Env): Num | XY {
     charge(1, n.at);
+    const before = here;
+    here = n.at;
+    if (++within > WITHIN)
+      fail(
+        "Too much lies within one another here.",
+        n.at,
+        "Formulas that use other formulas are worked out anew each time. Give what lies in between a name below `each step`, or in the law of places.",
+      );
+    const v = worth(n, env),
+      depth = v instanceof XY ? Math.max(v.x.depth, v.y.depth) : v.depth;
+    if (depth > deepest.depth) deepest = { depth, at: here };
+    within--;
+    here = before;
+    return v;
+  }
+  function worth(n: Expr, env: Env): Num | XY {
     switch (n.t) {
       case "number":
         return n.bits ? whole(n.v) : num(n.v);
@@ -769,7 +853,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       case "formula":
         if (e.params) fail(`\`${n.name}\` is a function: ${n.name}(${e.params.map((p) => p.name).join(", ")})`, n.at);
         if (env.under.includes(e)) fail(`\`${n.name}\` depends on itself.`, n.at);
-        return ev(e.value, { ...env, vars: new Map(), params: null, places: undefined, path: "", under: [...env.under, e] });
+        return ev(e.value, { ...env, vars: new Names(), params: null, places: undefined, path: "", under: [...env.under, e] });
       case "own":
         return env.state.own?.get(e) ?? fail("The amounts of a cell aren't known here.", n.at);
       case "gene":
@@ -858,7 +942,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       const f = env.vars.get(n.f.name)?.fn ?? names.get(n.f.name);
       if (f?.what !== "formula" || f.params?.length !== n.args.length || under.includes(f)) return false;
       const params = new Map(f.params.map((p, k) => [p.name, { ast: n.args[k], env }]));
-      return aCell(f.value, { ...env, vars: new Map(), params }, [...under, f]);
+      return aCell(f.value, { ...env, vars: new Names(), params }, [...under, f]);
     }
     if (n.t !== "name") return false;
     const p = env.params?.get(n.name),
@@ -868,7 +952,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (v) return !!v.value && !!asCell(v.value);
     if (e?.what === "memory") return e.type === "cell";
     if (e?.what === "formula")
-      return !e.params && !under.includes(e) && aCell(e.value, { ...env, vars: new Map(), params: null }, [...under, e]);
+      return !e.params && !under.includes(e) && aCell(e.value, { ...env, vars: new Names(), params: null }, [...under, e]);
     return !e && ["met", "me", "child", "nobody"].includes(n.name);
   };
   /** What stands behind the point in other.x and front.x: something that another cell has, too, or nothing for its speed and age. */
@@ -912,7 +996,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             { t: "name", name: n.name, at: n.nameAt },
             {
               ...env,
-              vars: new Map(),
+              vars: new Names(),
               params: null,
               other: false,
               shift: null,
@@ -1036,7 +1120,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       if (!e.params)
         return ev(e.value, {
           ...env,
-          vars: new Map(),
+          vars: new Names(),
           params: null,
           path: "",
           under: [...env.under, e],
@@ -1047,7 +1131,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       if (env.under.filter((x) => x === e).length) fail(`\`${f}\` depends on itself.`, n.at);
       if (!ids.has(n)) ids.set(n, ++idCount);
       const { params } = e,
-        back = e.env ?? { ...env, vars: new Map() };
+        back = e.env ?? { ...env, vars: new Names() };
       return ev(e.value, {
         ...back,
         state: env.state,
@@ -1327,7 +1411,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           ? state.gene!(e)
           : ev(
               { t: "name", name: n.name, at: n.nameAt },
-              { ...env, vars: new Map(), params: null, other: false, shift: null, state },
+              { ...env, vars: new Names(), params: null, other: false, shift: null, state },
             ),
       key = off ? offsets.push(off) - 1 : null,
       wrap = (x: Num) => node("theirs", [x], x.shape, x.kind, key);
@@ -1680,7 +1764,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   };
   const asStored = (more: Partial<State>): State & Whole => ({
     own: new Map(own.map((e) => [e, e.carried ? stored(e.carried) : cell("energy")])),
-    mem: new Map(memories.map((e) => [e.name, remembered(e)])),
+    mem: new Names(memories.map((e) => [e.name, remembered(e)] as const)),
     gene,
     speed: new XY(cell("speed.x"), cell("speed.y")),
     age: cell("age"),
@@ -2036,10 +2120,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         continue;
       }
       if (s.t !== "if") {
-        attempt(
-          () => line(s, env),
-          [s.t === "arrow" && s.label?.name, s.t === "set" && s.name, ...(s.t === "think" ? s.says.map((o) => o.name) : [])],
-        );
+        attempt(() => {
+          here = s.at;
+          line(s, env);
+        }, [s.t === "arrow" && s.label?.name, s.t === "set" && s.name, ...(s.t === "think" ? s.says.map((o) => o.name) : [])]);
         continue;
       }
       const cases: Of<"if" | "else">[] = [s];
@@ -2051,6 +2135,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       attempt(() => {
         let before: Num | null = null;
         const done = cases.map((c) => {
+          here = c.at;
           const cond = c.c ? truth(ev(c.c, env), c.c.at) : null;
           if (cond && cond.shape > 1)
             fail(
@@ -2069,13 +2154,14 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   }
   const branch = (env: Env, guard: Num | null): Env => ({
     ...env,
-    vars: new Map(env.vars),
-    state: { ...env.state, mem: new Map(env.state.mem) },
-    child: env.child && new Map(env.child),
+    vars: env.vars.copy(),
+    state: { ...env.state, mem: env.state.mem?.copy() },
+    child: env.child?.copy(),
     guard,
   });
   /** After an if: everything has the value of the case that holds. */
   function joined(env: Env, cases: { cond: Num | null; inner: Env }[], at: At): void {
+    here = at;
     /** Its value in the case that holds. Undefined, if it has none in some of them. */
     const pick = <T extends Num | XY | Formula>(get: (env: Env) => T | undefined | null): T | undefined => {
       const last = cases.at(-1)!.cond ? (get(env) ?? undefined) : undefined;
@@ -2090,7 +2176,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
               : fail("A function can't be another one from case to case.", at);
       }, last);
     };
-    for (const key of new Set(cases.flatMap((c) => [...c.inner.vars.keys()]))) {
+    for (const key of env.vars.changed(cases.map((c) => c.inner.vars))) {
       const kept = cases.map((c) => c.inner.vars.get(key)).find((v) => v?.always);
       if (kept) {
         env.vars.set(key, kept);
@@ -2105,7 +2191,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       env.vars.set(key, v === undefined ? { partly: true } : isValue(v) ? { value: v, ast: null } : { fn: v });
     }
     const { mem } = env.state;
-    for (const key of mem?.keys() ?? []) {
+    for (const key of mem?.changed(cases.map((c) => c.inner.state.mem!)) ?? []) {
       const v = pick((e) => e.state.mem?.get(key));
       if (v) mem!.set(key, v);
     }
@@ -2113,7 +2199,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (v) env.state.speed = v;
     if ("away" in env) env.away = pick((e) => e.away) ?? env.away;
     if (env.child)
-      for (const key of new Set(cases.flatMap((c) => [...c.inner.child!.keys()]))) {
+      for (const key of env.child.changed(cases.map((c) => c.inner.child!))) {
         const e = names.get(key),
           usual = e?.what === "memory" ? remembered(e) : e?.what === "gene" ? gene(e) : undefined,
           v = pick((x) => x.child!.get(key) ?? usual);
@@ -2292,7 +2378,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         `${functions[s.name]?.like ?? s.name}: ${functions[s.name]?.says ?? values[s.name]}`,
       );
     if (env.labels.has(s.name)) fail(`There is already something called \`${s.name}\`.`, s.nameAt);
-    const snap: Env = { ...env, vars: new Map(env.vars), state: { ...env.state, mem: new Map(env.state.mem) } };
+    const snap: Env = { ...env, vars: env.vars.copy(), state: { ...env.state, mem: env.state.mem?.copy() } };
     env.vars.set(
       s.name,
       s.params
@@ -2405,14 +2491,14 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
               const s = node("spot", [], 1, "f", k);
               return off ? add(s, k === "x" ? off.x : off.y) : s;
             },
-            mem: new Map(),
+            mem: new Names(),
           },
           { dark },
         );
       turn = of("place").filter((s) => ["arrow", "if", "else", "every"].includes(s.t));
       run(turn, env);
       const rule = new Rule(),
-        { after, flows } = settle(env.arrows, { rule, start: own_, fail, charge }),
+        { after, flows } = flowing(env.arrows, { rule, start: own_ }),
         finish = resolved(flows, (label) =>
           fail(`\`${nameOf(label)}\` depends on itself.`, env.arrows.find((a) => a.label === label)?.at),
         );
@@ -2473,13 +2559,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   begin.begin = atFirst = begin;
   const env = base(
     "cell",
-    { ...begin, mem: new Map(begin.mem) },
+    { ...begin, mem: begin.mem.copy() },
     { nets: true, losses: true, knows: true, rule, extra: new Map() },
   );
   if (eachStep[0]) run((turn = eachStep[0].block), env);
   const sets = new Map<string, Num | XY>();
   attempt(() => {
-    const flown = settle(env.arrows, { rule, start: begin.own, fail, charge }),
+    const flown = flowing(env.arrows, { rule, start: begin.own }),
       all = new Map<string, Num>([
         ...own.map((e) => [`lost ${e.name}`, num(e.n > 1 ? Array<number>(e.n).fill(0) : 0)] as const),
         ...flown.flows,
@@ -2526,9 +2612,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     turn = dies[0]?.block ?? [];
     const cond = dies[0] ? truth(ev(dies[0].when, env2), dies[0].when.at) : num(false);
     if (dies[0]?.block.length) {
-      const inner: Env = { ...env2, guard: cond, vars: new Map(), closed: "dies when" };
+      const inner: Env = { ...env2, guard: cond, vars: new Names(), closed: "dies when" };
       run(dies[0].block, inner);
-      for (const [label, v] of settle(env2.arrows, { rule, start: flown.after, fail, charge }).flows) all.set(label, v);
+      for (const [label, v] of flowing(env2.arrows, { rule, start: flown.after }).flows) all.set(label, v);
     }
     for (const e of own)
       if (e.kept && !env2.arrows.some((a) => a.from.some((f) => f.entry === e)))
@@ -2578,14 +2664,14 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     const state = asStored({ water: near, soup }),
       env = base(
         "cell",
-        { ...state, mem: new Map(state.mem), sum: null },
-        { child: new Map(), away: null, closed: "divides when", knows: true, dealt: [] },
+        { ...state, mem: state.mem.copy(), sum: null },
+        { child: new Names(), away: null, closed: "divides when", knows: true, dealt: [] },
       ),
       when = truth(ev(when_.when, env), when_.when.at),
       kids = env.child!;
     run(turn, env);
     const rule = new Rule(),
-      { after, child, flows } = settle(env.arrows, { rule, start: state.own, fail, charge }),
+      { after, child, flows } = flowing(env.arrows, { rule, start: state.own }),
       mine = new Map<string, Num>(),
       kid = new Map<string, Num>(),
       finish = resolved(flows, (label) =>
@@ -2741,6 +2827,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       net: eachStep.flatMap(all).find((s) => s.t === "think")?.at,
       soup: [...names.values()].find((e) => e.what === "soup")?.at,
       room: of("world").find((s) => s.t === "setting" && s.name === "room")?.at ?? part("cell")[0].at,
+      deepest: deepest.at,
     };
   return {
     world,

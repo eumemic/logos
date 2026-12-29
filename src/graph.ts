@@ -27,6 +27,8 @@ export class Num {
   // What it is depends on op: the value of a constant, a row of numbers, the water that is looked at ...
   data: any;
   id: number;
+  /** So many calculations build on one another in it. */
+  depth: number;
   constructor(op: string, args: Num[], shape: number, kind: NumKind, data: any, id: number) {
     this.op = op;
     this.args = args;
@@ -34,11 +36,16 @@ export class Num {
     this.kind = kind;
     this.data = data;
     this.id = id;
+    this.depth = data instanceof Num ? data.depth + 1 : 1;
+    for (const a of args) this.depth = Math.max(this.depth, a.depth + 1);
   }
   get constant(): boolean {
     return this.op === "const";
   }
 }
+/** So many calculations may build on one another. Everything that goes through a graph follows each of them down to the first one, and calls itself for that; no device may run out of room there, or laws would hold on one and not on another. */
+export const DEEPEST = 1000;
+export class TooDeep extends Error {}
 const keyOf = (d: any): string =>
   d === null || typeof d !== "object"
     ? typeof d + String(d)
@@ -56,6 +63,7 @@ export function node(op: string, args: Num[] = [], shape: number | null = null, 
     shape = wide.size ? [...wide][0] : 1;
   }
   const n = new Num(op, args, shape, kind, data, made.size);
+  if (n.depth > DEEPEST) throw new TooDeep(`${DEEPEST} calculations can build on one another.`);
   made.set(key, n);
   return n;
 }
