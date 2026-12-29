@@ -1,0 +1,228 @@
+// Who comes from whom. What a cell inherits follows from its mother's genes, the step and the seed. So a state doesn't have to hold the genes of all cells: those of the first ones are enough, together with all births that lead to living cells. A card
+// works out the others again (`copy` in texts.ts), birth after birth, to the last bit.
+// Cells are counted: first those that were there at the beginning, then the others in the order in which they were born.
+import { hash } from "./math.ts";
+
+/** Under what births have happened. A state can have several of these, one after the other, if somebody has changed the laws on the way. */
+export interface Past {
+  /** The version of Logos: it says how genes are copied. */
+  logos: number;
+  laws: string;
+  /** Knobs that were turned. */
+  set?: Record<string, number | string>;
+  seed: number;
+  /** How many of the births have happened under this. */
+  births: number;
+}
+/** All that says who living cells come from. */
+export interface Births {
+  /** The keys of the first cells. Their numbers are 0, 1, 2 ... */
+  first: ArrayLike<number>;
+  /** For each birth: the number of the mother, and in which step it was. The daughters' numbers go on after those of the first cells. */
+  mother: ArrayLike<number>;
+  step: ArrayLike<number>;
+  /** The number of each living cell. */
+  who: ArrayLike<number>;
+  past: Past[];
+}
+
+/** What a card notes about each birth: the place of the mother, that of the daughter plus one (0 if there was no room), the mother's key, and the step. */
+export const ENTRY = 4;
+/** What the key of a daughter follows from, besides her mother's. */
+const luckOf = (step: number, seed: number) => hash(step ^ hash(seed ^ 77)),
+  keyFrom = (mother: number, luck: number) => Math.max(hash(hash(mother ^ luck) ^ 0x6b6579), 1);
+/** The keys of all cells, by their numbers. */
+export function keysOf({ first, mother, step, past }: Births): Uint32Array {
+  const all = new Uint32Array(first.length + mother.length);
+  all.set(first);
+  let k = 0;
+  for (const { seed, births } of past)
+    for (let end = k + births, last = -1, luck = 0; k < end; k++) {
+      if (step[k] !== last) luck = luckOf((last = step[k]), seed);
+      all[first.length + k] = keyFrom(all[mother[k]], luck);
+    }
+  return all;
+}
+
+/** Births that can be worked out at once: under which past, and what the card has to know of each (see ENTRY). */
+export interface Round {
+  past: number;
+  births: Uint32Array<ArrayBuffer>;
+}
+const AT_ONCE = 4096;
+/** In which order births can be worked out again, and where everybody lies then: the first cells at the places 0, 1, 2 ..., the living ones at `places`.
+ *  A place is used again as soon as nobody needs the genes there any more. So there have to be only a few more places than there are living cells, however many have lived before: whoever is still needed stands for at least one living cell that
+ *  isn't worked out yet, and for each of these there is only one. */
+export function plan(births: Births, room: number): { rounds: Round[]; places: Uint32Array } {
+  const { first, mother, who, step, past } = births,
+    F = first.length,
+    all = F + mother.length,
+    keys = keysOf(births),
+    under = new Uint16Array(mother.length),
+    // For each number: how many daughters aren't worked out yet, and one more if the cell lives
+    wanted = new Uint32Array(all),
+    place = new Uint32Array(all),
+    // The daughters of number n are listed from begins[n] to begins[n + 1]
+    begins = new Uint32Array(all + 1),
+    daughters = new Uint32Array(mother.length),
+    free: number[] = [],
+    ready: number[] = [],
+    rounds: Round[] = [];
+  let k = 0;
+  past.forEach(({ births }, p) => under.fill(p, k, (k += births)));
+  for (let b = 0; b < mother.length; b++) begins[mother[b] + 1]++;
+  for (let n = 0; n < all; n++) {
+    wanted[n] = begins[n + 1];
+    begins[n + 1] += begins[n];
+  }
+  const next = begins.slice();
+  for (let b = 0; b < mother.length; b++) daughters[next[mother[b]]++] = b;
+  for (let i = 0; i < who.length; i++) wanted[who[i]]++;
+  const known = (n: number) => {
+    for (let d = begins[n]; d < begins[n + 1]; d++) ready.push(daughters[d]);
+  };
+  for (let p = room - 1; p >= F; p--) free.push(p); // the lowest are used first
+  for (let f = 0; f < F; f++) {
+    place[f] = f;
+    if (wanted[f]) known(f);
+    else free.push(f);
+  }
+  for (let at = 0; at < ready.length;) {
+    const now = ready.slice(at, at + Math.min(AT_ONCE, free.length));
+    if (!now.length) throw new Error(`These ${who.length} cells can't be worked out again in ${room} places.`);
+    at += now.length;
+    now.sort((a, b) => under[a] - under[b] || a - b);
+    for (let from = 0, to; from < now.length; from = to) {
+      const p = under[now[from]];
+      for (to = from; to < now.length && under[now[to]] === p;) to++;
+      const some = new Uint32Array(ENTRY * (to - from));
+      for (let j = from; j < to; j++) {
+        const b = now[j],
+          m = mother[b];
+        place[F + b] = free.pop()!;
+        some.set([place[m], place[F + b] + 1, keys[m], step[b]], ENTRY * (j - from));
+      }
+      rounds.push({ past: p, births: some });
+    }
+    for (const b of now) {
+      const m = mother[b];
+      if (--wanted[m] === 0) free.push(place[m]);
+      known(F + b);
+    }
+  }
+  return { rounds, places: Uint32Array.from(who, (n) => place[n]) };
+}
+
+/** Keeps track of births while a world runs. */
+export class Family {
+  /** How many cells there were at the beginning. */
+  private first: Uint32Array;
+  private mother: number[];
+  private step: number[];
+  private past: Past[];
+  /** Who lives at each place, or has lived there last; -1: nobody yet. */
+  private at: Int32Array;
+  /** From so many births on those are forgotten that lead to nobody. */
+  private many = 200_000;
+  /** Has a birth been missed? Then only the genes themselves can say what cells inherit. */
+  lost = false;
+  /** `before`: what is known already about the cells that are there at the beginning. `places`: where they lie. `room`: how many places there are. */
+  constructor(before: Births, places: ArrayLike<number>, now: Omit<Past, "births">, room: number) {
+    this.first = Uint32Array.from(before.first);
+    this.mother = Array.from(before.mother);
+    this.step = Array.from(before.step);
+    this.past = before.past.map((p) => ({ ...p }));
+    this.at = new Int32Array(room).fill(-1);
+    for (let i = 0; i < places.length; i++) this.at[places[i]] = before.who[i];
+    const last = this.past.at(-1);
+    if (!last || !isSame(last, now)) this.past.push({ ...now, births: 0 });
+  }
+  /** Takes over what the card has noted: `many` births, in the order of their steps. */
+  take(log: Uint32Array, many: number): void {
+    const { at, mother, step } = this,
+      F = this.first.length,
+      before = mother.length;
+    for (let k = 0; k < many; k++) {
+      const child = log[ENTRY * k + 1];
+      if (!child) continue;
+      mother.push(at[log[ENTRY * k]]);
+      step.push(log[ENTRY * k + 3]);
+      at[child - 1] = F + mother.length - 1;
+    }
+    this.past.at(-1)!.births += mother.length - before;
+    if (mother.length > this.many) this.tidy();
+  }
+  /** Which numbers are needed for these: they themselves, and all whom they come from. */
+  private needed(who: Iterable<number>): Uint8Array {
+    const { mother } = this,
+      F = this.first.length,
+      need = new Uint8Array(F + mother.length);
+    for (let n of who)
+      while (n >= 0 && !need[n]) {
+        need[n] = 1;
+        n = n < F ? -1 : mother[n - F];
+      }
+    return need;
+  }
+  /** Forgets births that lead to nobody. */
+  private tidy(): void {
+    const { at, mother, step } = this,
+      F = this.first.length,
+      need = this.needed(at),
+      now = new Int32Array(F + mother.length);
+    let kept = 0,
+      k = 0;
+    for (let f = 0; f < F; f++) now[f] = f;
+    for (const p of this.past) {
+      const before = kept;
+      for (const end = k + p.births; k < end; k++) {
+        if (!need[F + k]) continue;
+        mother[kept] = now[mother[k]];
+        step[kept] = step[k];
+        now[F + k] = F + kept++;
+      }
+      p.births = kept - before;
+    }
+    mother.length = step.length = kept;
+    for (let i = 0; i < at.length; i++) if (at[i] >= 0) at[i] = now[at[i]];
+    this.many = Math.max(200_000, 2 * kept);
+  }
+  /** Who the cells at these places come from, and nothing else. `from`: which of the first cells are among them. The same state always gives the same: the first cells keep their order, births are sorted by their steps, and those of the same step by their mothers. */
+  of(places: ArrayLike<number>): Births & { from: number[] } {
+    const { at, mother, step } = this,
+      F = this.first.length,
+      living = Array.from(places, (p) => at[p]),
+      need = this.needed(living),
+      now = new Int32Array(F + mother.length).fill(-1),
+      from: number[] = [],
+      mothers: number[] = [],
+      steps: number[] = [],
+      past: Past[] = [];
+    for (let f = 0; f < F; f++) if (need[f]) now[f] = from.push(f) - 1;
+    let k = 0;
+    for (const p of this.past) {
+      const before = mothers.length;
+      for (const end = k + p.births; k < end;) {
+        const some: number[] = [];
+        for (const s = step[k]; k < end && step[k] === s; k++) if (need[F + k]) some.push(k);
+        some.sort((a, b) => now[mother[a]] - now[mother[b]]); // (in one step a cell has one daughter at most)
+        for (const b of some) {
+          now[F + b] = from.length + mothers.length;
+          mothers.push(now[mother[b]]);
+          steps.push(step[b]);
+        }
+      }
+      if (mothers.length > before) past.push({ ...p, births: mothers.length - before });
+    }
+    return {
+      from,
+      first: Uint32Array.from(from, (f) => this.first[f]),
+      mother: Uint32Array.from(mothers),
+      step: Uint32Array.from(steps),
+      who: Uint32Array.from(living, (n) => now[n]),
+      past,
+    };
+  }
+}
+const isSame = (a: Omit<Past, "births">, b: Omit<Past, "births">): boolean =>
+  a.logos === b.logos && a.laws === b.laws && a.seed === b.seed && JSON.stringify(a.set ?? {}) === JSON.stringify(b.set ?? {});

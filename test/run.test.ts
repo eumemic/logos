@@ -16,8 +16,8 @@ test("one step after the other, or many at once: the same", async () => {
   a.step(37);
   for (let k = 0; k < 37; k++) b.step(1);
   assert.deepEqual([a.time, b.time], [37, 37]);
-  assert.equal(await mark(await a.state()), await mark(await b.state()));
-  assert.equal(await a.count(), (await a.state()).cells);
+  assert.equal(await mark(await a.state({ genes: true })), await mark(await b.state({ genes: true })));
+  assert.equal(await a.count(), (await a.state({ genes: true })).cells);
 });
 test("there are never more cells than room, except for a few by chance", async () => {
   const compiled = compile(world({ top: "world\n  room = 0.5", place: "  -> grass at 1", step: "    grass -> energy" }), {
@@ -53,7 +53,7 @@ cell
     w = await openSlowly({ compiled, state: start(compiled, { cells: 900, cell: { energy: 1 } }) });
   w.step(14);
   await assert.rejects(w.count(), /found no place in memory/);
-  await assert.rejects(w.state(), /found no place in memory/);
+  await assert.rejects(w.state({ genes: true }), /found no place in memory/);
 });
 test("without mutations genes stay as they are, whatever the laws say", async () => {
   const compiled = compile(world({ top: "world\n  mutation = 90%", cell: "  inherits often changes 90%" }), { side: 32 }),
@@ -63,7 +63,7 @@ test("without mutations genes stay as they are, whatever the laws say", async ()
   for (const mutations of [false, true]) {
     const w = await openSlowly({ compiled, state, mutations });
     w.step(4);
-    const { lists, cells } = await w.state();
+    const { lists, cells } = await w.state({ genes: true });
     assert.ok(cells > 200);
     for (const name of genes) assert.equal(new Set(lists[name].data).size === 1, !mutations, name);
   }
@@ -81,7 +81,7 @@ test("genes change as often as the laws say", async () => {
     first = { teeth: 0.5, often: 0.25, never: 0.75, legs: 5, lock: 0, door: 0, skin: 0.5 },
     w = await openSlowly({ compiled, state: start(compiled, { cells: 4000, cell: { energy: 1.5, ...first } }) });
   w.step(1);
-  const { lists, cells } = await w.state(),
+  const { lists, cells } = await w.state({ genes: true }),
     age = lists["cell.age"].data,
     born = Array.from(age.keys()).filter((i) => age[i] === 0),
     changed = (name: string) =>
@@ -120,7 +120,7 @@ test("rows trade places in all genes that belong to them", async () => {
       }),
     });
   w.step(1);
-  const { lists, cells } = await w.state(),
+  const { lists, cells } = await w.state({ genes: true }),
     of = (name: string, i: number) => Array.from(lists[name].data.subarray(4 * i, 4 * i + 4));
   let traded = 0;
   for (let i = 0; i < cells; i++) {
@@ -162,7 +162,7 @@ test("with less memory a world is the same, as long as its cells find room", asy
   for (const compiled of [usual, small]) {
     const w = await openSlowly({ compiled, state, seed: 3 });
     w.step(60);
-    marks.push(await mark(await w.state()));
+    marks.push(await mark(await w.state({ genes: true })));
   }
   assert.equal(marks[0], marks[1]);
   assert.equal(compile(laws, { side: 32, memory: 1e9 }).about.cells, usual.about.cells);
@@ -223,9 +223,9 @@ cell
   for (const still of [false, true]) {
     const compiled = compile(laws, { side: 32, still }),
       w = await openSlowly({ compiled, state: start(compiled, { cells: MANY, cell: { energy: 1 } }) }),
-      first = await w.state(); // as the card has it, with genes rounded
+      first = await w.state({ genes: true }); // as the card has it, with genes rounded
     w.step(1);
-    const now = await w.state(),
+    const now = await w.state({ genes: true }),
       mothers = new Set(Array.from({ length: MANY }, (_, i) => genesOf(first, i))),
       traded = new Set(
         [0, 1, 2, 3].flatMap((a) =>

@@ -156,7 +156,7 @@ export async function tryOut({
         await world.go(Math.min(Math.ceil(steps / 200), moment - step()));
         counted.push([await world.count(), step()]);
       }
-      const now = await world.state(),
+      const now = await world.state({ genes: true }),
         lost = misfits(compiled, now);
       if (lost.length) problems.push(`after ${step()} steps this is no state any more: ${lost.join(" ")}`);
       life.push({ step: step(), cells: now.cells, numbers: averages(compiled, now) });

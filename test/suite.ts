@@ -109,7 +109,7 @@ export async function suite({
     let odd: number | null = null; // the first step after which something is different
     for (const [k, step] of STEPS.entries()) {
       await w.go(step - w.world.time);
-      const got = await mark(await w.world.state()),
+      const got = await mark(await w.world.state({ genes: true })),
         right = marks.worlds[one.name]?.[k];
       if (got === right) same++;
       else {
@@ -127,7 +127,7 @@ export async function suite({
       for (let step = 1, found = false; step <= odd && !found; step++) {
         await again.go(1);
         slow.step(1);
-        const lines = apart(await again.world.state(), await slow.state());
+        const lines = apart(await again.world.state({ genes: true }), await slow.state({ genes: true }));
         found = lines.length > 0;
         if (found) say(`${one.name}, step ${step}: ${lines.join("; ")}`);
         else if (step === odd) say(`${one.name}: this time it was the same as on the processor`);
@@ -160,7 +160,7 @@ export async function noted(worlds: Known[], device: Suite["device"], steps = ST
     out[name] = [];
     for (const step of steps) {
       world.step(step - world.time);
-      out[name].push(await mark(await world.state()));
+      out[name].push(await mark(await world.state({ genes: true })));
     }
     d.destroy();
   }

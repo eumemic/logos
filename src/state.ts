@@ -3,9 +3,14 @@
 // Here a state is { side, cells: how many, time, seed, lists: { name: { kind, shape, data } } }. Which lists there are follows from the laws (`form`, from compile). `data` is a typed array, one number after the other, the last place in `shape` first.
 // Numbers of 16 bits (F16) are Float32Arrays here, and rounded when they are written.
 import { nearest } from "./parse.ts";
+import { keysOf, plan } from "./births.ts";
+import type { Births, Family, Past, Round } from "./births.ts";
+import { hash } from "./math.ts";
+import { compiledPast } from "./past.ts";
 import { connectionAt, geneAt, roundUp } from "./places.ts";
 import type { Carried, Gene, Net, Soup, Water } from "./graph.ts";
 import type { Compiled, NetPlaces } from "./compile.ts";
+import { VERSION as LAWS } from "./version.ts";
 
 /** The kinds of numbers in a state: with a point, 32 or 16 bits; whole ones; true or false. */
 export type Kind = "F32" | "F16" | "U32" | "U16" | "I16" | "BOOL";
@@ -28,12 +33,14 @@ export interface State {
   time: number;
   seed: number | null;
   lists: Record<string, List>;
+  /** If the state holds births instead of the genes of all cells (births.ts): under what they have happened, one after the other. Then there are lists `first.…` instead of `cell.…` for all that cells inherit, and `birth.…`. */
+  past?: Past[];
 }
 /** One of the lists that a state has to have, as it follows from the laws. */
 export interface Field {
   name: string;
   kind: Kind;
-  shape: ("side" | "cells" | number)[];
+  shape: ("side" | "cells" | "first" | "births" | number)[];
   /** What the places of a row are called, if they have names. */
   names?: string[];
   low?: number;
@@ -51,8 +58,9 @@ type Lies =
   | { cell: keyof typeof CELL }
   | { gene: Gene }
   | { carried: Carried; second?: Carried }
-  | { net: Net; of: "units" | "senses" | "loops" | "says" | "bias" };
-/** A state in the memory of a card. */
+  | { net: Net; of: "units" | "senses" | "loops" | "says" | "bias" }
+  | { births: keyof Births };
+/** A state in the memory of a card. If some places are empty, their cells are 0. */
 export interface Memory {
   cells: Uint32Array<ArrayBuffer>;
   state: Float32Array<ArrayBuffer>;
@@ -68,9 +76,11 @@ const ARRAYS = { F32: Float32Array, F16: Float32Array, U32: Uint32Array, U16: Ui
 export const empty = (kind: Kind, many: number): Data => new ARRAYS[kind](many);
 /** How many numbers a list has. */
 export const size = (shape: number[]): number => shape.reduce((a, b) => a * b, 1);
-/** What stands in a form ("side", "cells") as numbers. */
-export const shaped = (shape: Field["shape"], { side, cells }: { side: number; cells: number }): number[] =>
-  shape.map((n) => (n === "side" ? side : n === "cells" ? cells : n));
+/** What stands in a form ("side", "cells", "first", "births") as numbers. */
+export const shaped = (
+  shape: Field["shape"],
+  { first = 0, births = 0, ...of }: { side: number; cells: number; first?: number; births?: number },
+): number[] => shape.map((n) => (typeof n === "number" ? n : { first, births, ...of }[n]));
 
 /** How many bytes the numbers of such a state take in a file. */
 export const bytesOf = (form: Field[], of: { side: number; cells: number }): number =>
@@ -157,7 +167,12 @@ function headOf(state: State): { bytes: Uint8Array<ArrayBuffer>; from: Record<st
       (a, b) => BYTES[state.lists[b].kind] - BYTES[state.lists[a].kind] || (a < b ? -1 : 1), // large numbers first, so that each begins where it may
     ),
     head: Record<string, unknown> = {
-      __metadata__: { logos: VERSION, time: String(state.time), ...(state.seed == null ? {} : { seed: String(state.seed) }) },
+      __metadata__: {
+        logos: VERSION,
+        time: String(state.time),
+        ...(state.seed == null ? {} : { seed: String(state.seed) }),
+        ...(state.past ? { past: JSON.stringify(state.past) } : {}),
+      },
     };
   const from: Record<string, number> = {};
   let at = 0;
@@ -263,6 +278,8 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
   };
   const time = number("time", 2 ** 32 - 1) ?? 0,
     seed = number("seed", 2 ** 32 - 1);
+  const past = about.past === undefined ? undefined : readPast(about.past);
+  if (past === null) wrong.push("What it says about its births (`past`) can't be read.");
   if (wrong.length) throw new Misfits(wrong);
   for (const { name, kind, shape, from, to } of found) {
     // A lazy list only takes its numbers out when somebody asks for them: whoever goes through one after the other never needs all at once
@@ -286,10 +303,112 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
       : { kind, shape, data: take() };
   }
   const place = Object.entries(lists).find(([n]) => n.startsWith("place."))?.[1];
-  return { side: place?.shape[0] ?? 0, cells: lists["cell.place"]?.shape[0] ?? 0, time, seed, lists };
+  return { side: place?.shape[0] ?? 0, cells: lists["cell.place"]?.shape[0] ?? 0, time, seed, lists, ...(past ? { past } : {}) };
+}
+function readPast(text: unknown): Past[] | null {
+  const whole = (n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < 2 ** 32;
+  try {
+    const all = JSON.parse(String(text));
+    if (!Array.isArray(all)) return null;
+    return all.map(({ logos, laws, set, seed, births }) => {
+      if (![logos, seed, births].every(whole) || typeof laws !== "string") throw new Error();
+      if (
+        set !== undefined &&
+        (typeof set !== "object" || !set || Object.values(set).some((v) => !["number", "string"].includes(typeof v)))
+      )
+        throw new Error();
+      return { logos, laws, ...(set ? { set } : {}), seed, births };
+    });
+  } catch {
+    return null;
+  }
 }
 
 // ---------- does a state fit to the laws?
+
+/** Whether a state holds births instead of the genes of all cells. */
+export const hasBirths = ({ lists }: State): boolean => "cell.birth" in lists;
+const isInherited = ({ lies }: Field) => "gene" in lies || ("net" in lies && lies.of !== "units"),
+  ofFirst = (name: string) => name.replace(/^cell\./, "first.");
+/** Which lists this state has to have: with births it is others. */
+function formFor({ form }: Compiled, state: State): Field[] {
+  if (!hasBirths(state)) return form;
+  const whole = (name: string, shape: Field["shape"], births: keyof Births, low = 0): Field => ({
+    ...{ name, kind: "U32", shape, low, lies: { births } },
+  });
+  return [
+    ...form.map(({ usual, ...f }): Field =>
+      isInherited({ ...f })
+        ? { ...f, name: ofFirst(f.name), shape: ["first", ...f.shape.slice(1)] }
+        : f.name === "cell.key"
+          ? f
+          : { ...f, usual },
+    ),
+    whole("first.key", ["first"], "first", 1),
+    whole("birth.mother", ["births"], "mother"),
+    whole("birth.step", ["births"], "step"),
+    whole("cell.birth", ["cells"], "who"),
+  ];
+}
+/** The births that a state holds. */
+export const birthsOf = ({ lists, past = [] }: State): Births => ({
+  first: lists["first.key"].data,
+  mother: lists["birth.mother"].data,
+  step: lists["birth.step"].data,
+  who: lists["cell.birth"].data,
+  past,
+});
+/** What is wrong with births, as far as one can say without working out any genes: do they lead to these cells, and have they happened under laws that fit? */
+function wrongBirths(compiled: Compiled, state: State): string[] {
+  const births = birthsOf(state),
+    { first, mother, who, past } = births,
+    F = first.length,
+    all = F + mother.length;
+  if (past.reduce((sum, p) => sum + p.births, 0) !== mother.length)
+    return [`There are ${mother.length} births, and \`past\` speaks of ${past.reduce((sum, p) => sum + p.births, 0)}.`];
+  for (let b = 0; b < mother.length; b++)
+    if (mother[b] >= F + b) return [`\`birth.mother\`: birth ${b} has a mother who wasn't born yet.`];
+  const seen = new Uint8Array(all);
+  for (let i = 0; i < who.length; i++) {
+    if (who[i] >= all || seen[who[i]])
+      return [
+        `\`cell.birth\`: cell ${i} is said to be number ${who[i]}, and ${who[i] >= all ? "there is no such one" : "another cell is that already"}.`,
+      ];
+    seen[who[i]] = 1;
+  }
+  const wrong: string[] = [],
+    inherited = (c: Compiled) => new Map(c.form.filter(isInherited).map((f) => [f.name, f])),
+    now = inherited(compiled);
+  for (const p of past) {
+    const about = "The laws under which births have happened";
+    if (p.logos !== LAWS) return [`${about} are for version ${p.logos} of Logos, and this is version ${LAWS}.`];
+    let then: Compiled;
+    try {
+      then = compiledPast(p, compiled);
+    } catch (e) {
+      return [`${about} are wrong: ${(e as Error).message}`];
+    }
+    if (then === compiled) continue;
+    if (!then.about.births) return [`${about} set genes from something else than genes and chance, so births don't say enough.`];
+    const old = inherited(then);
+    for (const name of new Set([...now.keys(), ...old.keys()])) {
+      const [a, b] = [now.get(name), old.get(name)];
+      if (!a || !b || a.kind !== b.kind || String(a.shape) !== String(b.shape))
+        wrong.push(`${about} have another \`${name}\` than these. Only with all genes in the state can one go on.`);
+      else if ((b.low ?? 0) < (a.low ?? -Infinity) || (b.high ?? 0) > (a.high ?? Infinity))
+        wrong.push(
+          `\`${name}\` could lie within ${b.low} to ${b.high} when births have happened, and has to lie within ${a.low} to ${a.high} now. Only with all genes in the state can one go on.`,
+        );
+    }
+    if (wrong.length) return wrong;
+  }
+  const keys = keysOf(births),
+    own = state.lists["cell.key"].data,
+    odd = Array.from(who).findIndex((n, i) => keys[n] !== own[i]);
+  return odd < 0
+    ? []
+    : [`The births don't lead to these cells: cell ${odd} should have the key ${keys[who[odd]]}, and has ${own[odd]}.`];
+}
 
 const said = (shape: number[]) => (shape.length ? shape.join(" x ") : "1"),
   isOptional = (f: Field) => f.usual !== undefined;
@@ -329,8 +448,11 @@ export const isSide = (side: number): boolean => side >= 32 && side <= 4096 && N
 export function misfits(compiled: Compiled, state: State): string[] {
   return allMisfits(compiled, state).slice(0, 40);
 }
-function allMisfits({ form, about }: Compiled, state: State): string[] {
-  const wrong: string[] = [],
+function allMisfits(compiled: Compiled, state: State): string[] {
+  const { about } = compiled,
+    form = formFor(compiled, state),
+    counts = { ...state, first: state.lists["first.key"]?.shape[0], births: state.lists["birth.mother"]?.shape[0] },
+    wrong: string[] = [],
     { lists } = state,
     known = form.map((f) => f.name);
   if (state.side !== about.side)
@@ -343,9 +465,9 @@ function allMisfits({ form, about }: Compiled, state: State): string[] {
     wrong.push(
       `There are ${state.cells.toLocaleString("en")} cells, and in a world of this size the laws have room for ${about.room.toLocaleString("en")}.`,
     );
-  else if (state.cells > about.cells)
+  else if (state.cells > about.fits)
     wrong.push(
-      `There are ${state.cells.toLocaleString("en")} cells, and on this device there is memory for ${about.cells.toLocaleString("en")} of this world.`,
+      `There are ${state.cells.toLocaleString("en")} cells, and on this device there is memory for ${about.fits.toLocaleString("en")} of this world.`,
     );
   for (const name of Object.keys(lists))
     if (!known.includes(name)) {
@@ -357,7 +479,7 @@ function allMisfits({ form, about }: Compiled, state: State): string[] {
     }
   for (const f of form) {
     const l = lists[f.name],
-      shape = shaped(f.shape, state);
+      shape = shaped(f.shape, counts);
     if (!l) {
       if (!isOptional(f) && f.name !== "cell.place") wrong.push(`\`${f.name}\` is missing: ${f.kind}, ${f.shape.join(" x ")}.`);
       continue;
@@ -386,7 +508,7 @@ function allMisfits({ form, about }: Compiled, state: State): string[] {
       );
     }
   }
-  return wrong;
+  return wrong.length || !hasBirths(state) ? wrong : wrongBirths(compiled, state);
 }
 /** Refuses a state that doesn't fit, with all that is wrong. */
 export function check(compiled: Compiled, state: State): State {
@@ -397,12 +519,6 @@ export function check(compiled: Compiled, state: State): State {
 
 // ---------- from a state to the memory of a card, and back
 
-/** The same numbers by chance as on the card. */
-export const hash = (x: number): number => {
-  const s = (Math.imul(x, 747796405) + 2891336453) >>> 0,
-    w = Math.imul(((s >>> ((s >>> 28) + 4)) ^ s) >>> 0, 277803737) >>> 0;
-  return ((w >>> 22) ^ w) >>> 0;
-};
 /** What stands in lists that somebody has left out: cells that stand still, are new, and get the rest by chance. */
 function usual(f: Field, state: State, seed: number): Data {
   const data = empty(f.kind, size(shaped(f.shape, state)));
@@ -447,18 +563,38 @@ function placesOf(
     at = carried.get(lies.carried)!;
   return second ? { carried: row(at, n / 2).flatMap((x, k) => [x, carried.get(second)! + k]) } : { carried: row(at, n) };
 }
-/** A state as it lies in the memory of a card: { cells, state, genes, water, soup }. */
-export function toCard({ form, about, places }: Compiled, state: State, seed: number): Memory {
-  const n = state.cells,
-    cells = new Uint32Array(8 * n),
+/** What becomes of numbers when they are put into the memory of a card: tiny ones are nothing, and genes are rounded. */
+const kept = (v: number) => (Math.abs(v) < TINY ? 0 : v),
+  gene = (v: number) => (Math.abs(v) < SMALL ? 0 : half(v)),
+  /** A gene of this kind, in 16 bits. (An angle of 1 is a full turn, and that is 0.) */
+  packed = ({ kind, lies }: Field, v: number) =>
+    kind === "U16" ? v : "gene" in lies && lies.gene.kind === "angle" && v >= 1 - 2 ** -12 ? 0 : gene(v);
+/** A state as it goes to a card. `at`: at which place each cell lies, `top`: from which one on there are none any more. If the state holds births, only the genes of the first cells are there, at the first places, and `rounds` says how the others are worked out. */
+export interface Arrival extends Memory {
+  at: Uint32Array;
+  top: number;
+  births: Births;
+  rounds: Round[];
+}
+export function toCard(compiled: Compiled, state: State, seed: number): Arrival {
+  const { about, places } = compiled,
+    form = formFor(compiled, state),
+    n = state.cells,
+    known = hasBirths(state) ? birthsOf(state) : null,
+    its = known && plan(known, about.cells),
+    at = its?.places ?? Uint32Array.from({ length: n }, (_, i) => i),
+    top = at.reduce((most, p) => Math.max(most, p + 1), 0),
+    genomes = known ? known.first.length : n,
+    cells = new Uint32Array(8 * top),
     cellsF = new Float32Array(cells.buffer),
-    carried = new Float32Array(Math.max(about.state, 1) * n),
-    genes = new Uint32Array(about.words * (about.still ? roundUp(n, 64) : n)),
+    carried = new Float32Array(Math.max(about.state, 1) * top),
+    genes = new Uint32Array(about.words * (about.still ? roundUp(genomes, 64) : genomes)),
     halves = new Uint16Array(genes.buffer),
     water = new Float32Array(about.floats),
     squares = state.side ** 2,
     soup = about.soup ? new Uint32Array(squares * about.soup.each) : null;
   for (const f of form) {
+    if ("births" in f.lies) continue;
     const data = state.lists[f.name]?.data ?? usual(f, state, seed),
       { lies } = f;
     if ("water" in lies) {
@@ -474,35 +610,40 @@ export function toCard({ form, about, places }: Compiled, state: State, seed: nu
         for (let k = 0; k < many; k++) soup![s * about.soup!.each + 1 + k] |= data[s * many + k] << shift;
       continue;
     }
-    const where = placesOf(f, places),
-      angle = "gene" in lies && lies.gene.kind === "angle",
-      [at, many] =
-        "genes" in where ? [where.genes, 2 * about.words] : "carried" in where ? [where.carried, about.state] : [where.cell, 8],
-      row = at.length;
+    const where = placesOf(f, places);
+    if ("genes" in where) {
+      const row = where.genes.length;
+      for (let i = 0; i < genomes; i++)
+        for (let k = 0; k < row; k++) halves[geneAt(about, i, where.genes[k])] = packed(f, data[i * row + k]);
+      continue;
+    }
+    const [own, many] = "carried" in where ? [where.carried, about.state] : [where.cell, 8],
+      row = own.length;
     for (let i = 0; i < n; i++)
       for (let k = 0; k < row; k++) {
         const v = data[i * row + k],
-          to = "genes" in where ? geneAt(about, i, at[k]) : i * many + at[k];
-        if ("genes" in where)
-          halves[to] = f.kind === "U16" ? v : angle && v >= 1 - 2 ** -12 ? 0 : gene(v); // (an angle of 1 is a full turn)
-        else if ("carried" in where) carried[to] = f.kind === "F32" ? kept(v) : v;
+          to = at[i] * many + own[k];
+        if ("carried" in where) carried[to] = f.kind === "F32" ? kept(v) : v;
         else if (f.kind === "U32") cells[to] = v;
         else cellsF[to] = kept(v);
       }
   }
-  return { cells, state: carried, genes, water, soup };
+  const births = known ?? {
+    ...{ first: Uint32Array.from(at, (p) => cells[8 * p + CELL.key[0]]), mother: [], step: [] },
+    ...{ who: at, past: [] },
+  };
+  return { cells, state: carried, genes, water, soup, at, top, births, rounds: its?.rounds ?? [] };
 }
-const kept = (v: number) => (Math.abs(v) < TINY ? 0 : v),
-  gene = (v: number) => (Math.abs(v) < SMALL ? 0 : half(v));
 
-/** The state in the memory of a card. Cells come in the order of their keys, so that the same state is always written in the same way. `end`: from this place on there are no cells. */
+/** The state in the memory of a card. Cells come in the order of their keys, so that the same state is always written in the same way. `end`: from this place on there are no cells.
+ *  `since`: what is known about births, and the state from which the world has gone on: then the genes of all cells aren't needed, only those of the first ones. */
 export function fromCard(
-  { form, about, places }: Compiled,
-  { cells, state: carried, genes, water, soup }: Memory,
-  { end, time, seed }: { end: number; time: number; seed: number },
+  compiled: Compiled,
+  { cells, state: carried, genes, water, soup }: Omit<Memory, "genes"> & { genes?: Memory["genes"] },
+  { end, time, seed, since }: { end: number; time: number; seed: number; since?: { family: Family; first: State; seed: number } },
 ): State {
-  const cellsF = new Float32Array(cells.buffer, cells.byteOffset, cells.length),
-    halves = new Uint16Array(genes.buffer, genes.byteOffset, 2 * genes.length),
+  const { form, about, places } = compiled,
+    cellsF = new Float32Array(cells.buffer, cells.byteOffset, cells.length),
     squares = about.side ** 2,
     live: number[] = [];
   for (let i = 0; i < end; i++) if (cells[8 * i + 6]) live.push(i);
@@ -511,7 +652,17 @@ export function fromCard(
     return 0;
   });
   const out: State = { side: about.side, cells: live.length, time, seed, lists: {} };
+  if (since) {
+    const { from, first, mother, step, who, past } = since.family.of(live),
+      list = (data: ArrayLike<number>): List => ({ kind: "U32", shape: [data.length], data: Uint32Array.from(data) });
+    Object.assign(out.lists, firstGenes(compiled, since.first, since.seed, from));
+    Object.assign(out.lists, {
+      ...{ "first.key": list(first), "birth.mother": list(mother), "birth.step": list(step), "cell.birth": list(who) },
+    });
+    out.past = past;
+  }
   for (const f of form) {
+    if (since && isInherited(f)) continue;
     const shape = shaped(f.shape, out),
       data = empty(f.kind, size(shape)),
       { lies } = f;
@@ -531,23 +682,41 @@ export function fromCard(
         }
       continue;
     }
-    const where = placesOf(f, places),
-      [at, many] =
-        "genes" in where ? [where.genes, 2 * about.words] : "carried" in where ? [where.carried, about.state] : [where.cell, 8],
-      row = at.length;
+    if ("births" in lies) continue;
+    const where = placesOf(f, places);
+    let to = 0;
     if ("genes" in where) {
-      const worth = worths();
-      let to = 0;
+      const worth = worths(),
+        halves = new Uint16Array(genes!.buffer, genes!.byteOffset, 2 * genes!.length);
       for (const w of live)
-        for (let k = 0; k < row; k++) {
-          const v = halves[geneAt(about, w, at[k])];
+        for (const h of where.genes) {
+          const v = halves[geneAt(about, w, h)];
           data[to++] = f.kind === "U16" ? v : worth[v];
         }
     } else {
-      const from = "carried" in where ? carried : f.kind === "U32" ? cells : cellsF;
-      let to = 0;
-      for (const w of live) for (let k = 0; k < row; k++) data[to++] = from[w * many + at[k]];
+      const from = "carried" in where ? carried : f.kind === "U32" ? cells : cellsF,
+        [own, many] = "carried" in where ? [where.carried, about.state] : [where.cell, 8];
+      for (const w of live) for (const k of own) data[to++] = from[w * many + k];
     }
+  }
+  return out;
+}
+/** The genes of some of the first cells, as a card has had them. `state`: the one from which the world has gone on, `from`: which of its first cells. */
+function firstGenes({ form }: Compiled, state: State, seed: number, from: number[]): Record<string, List> {
+  const out: Record<string, List> = {},
+    births = hasBirths(state);
+  for (const f of form.filter(isInherited)) {
+    const all = state.lists[births ? ofFirst(f.name) : f.name]?.data ?? usual(f, state, seed),
+      shape = [from.length, ...(f.shape.slice(1) as number[])],
+      row = size(shape.slice(1)),
+      data = empty(f.kind, size(shape));
+    let to = 0;
+    for (const i of from)
+      for (let k = i * row; k < (i + 1) * row; k++) {
+        const v = packed(f, all[k]);
+        data[to++] = f.kind === "U16" ? v : wide(v);
+      }
+    out[ofFirst(f.name)] = { kind: f.kind, shape, data };
   }
   return out;
 }

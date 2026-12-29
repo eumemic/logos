@@ -485,11 +485,15 @@ export const whoDivides = ({ lines, when, row }: { lines: string; when: string; 
 ${lines}
     if (${when}) { atomicStore(&list[${row}u + atomicAdd(&list[0], 1u)], i); } }`;
 
-/** Where it stands in `list` which places are free (list[6] says how many), if cells stay where they are, and where the new cells of a step are. */
+/** If cells stay where they are, two more things stand in `list`: which places are free (list[6] says how many), and what is known about the births of the last steps, four numbers for each (see ENTRY in births.ts). Those of this step begin at the number
+ *  that list[7] says. `logs`: so many births fit in there, beside those of the present step. If there were more, before somebody has read them, list[8] is 1. */
 export interface Still {
   free: number;
-  born: number;
+  log: number;
+  logs: number;
 }
+/** So many places stay empty: whoever works out genes again needs a few more places than there are cells (see births.ts). */
+export const SPARE = 64;
 /** A cell has died: its place is free. */
 export const leave = ({ free }: Still): string => `atomicStore(&list[${free}u + atomicAdd(&list[6], 1u)], i); `;
 
@@ -514,13 +518,16 @@ export const splitAlone = ({
 /// A cell divides. ${still ? "The new one takes a place that is free." : "The new one comes behind all others, until they are sorted the next time."}
 @compute @workgroup_size(64) fn split(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= atomicLoad(&list[0])) { return; } let i = atomicLoad(&list[${row}u + id.x]); var pt = cells[i]; let genome = genome_of(i); \
-let here = pt.place; let own = square_of(here); luck = hash(pt.alive ^ hash(p.tick ^ hash(p.seed ^ 77u)));${still ? ` atomicStore(&list[${still.born}u + id.x], 0u);` : ""}
+let here = pt.place; let own = square_of(here); luck = hash(pt.alive ^ hash(p.tick ^ hash(p.seed ^ 77u)));${
+  still ? ` let entry = ${still.log}u + 4u * (atomicLoad(&list[7]) + id.x); atomicStore(&list[entry + 1u], 0u);` : ""
+}
 ${lines}
   if (chance(9000u) * f32(atomicLoad(&list[0])) >= f32(atomicLoad(&list[4]))) { return; }      // when there isn't room for all, luck decides
 ${
   still
-    ? `  let free = atomicSub(&list[6], 1u); if (free == 0u || free > N || id.x > 65534u) { atomicAdd(&list[6], 1u); atomicAdd(&list[5], 1u); return; }
-  let child = atomicLoad(&list[${still.free}u + free - 1u]); atomicMax(&list[1], child + 1u); atomicStore(&list[${still.born}u + id.x], child + 1u);`
+    ? `  let free = atomicSub(&list[6], 1u); if (free <= ${SPARE}u || free > N || id.x > 65534u) { atomicAdd(&list[6], 1u); atomicAdd(&list[5], 1u); return; }
+  let child = atomicLoad(&list[${still.free}u + free - 1u]); atomicMax(&list[1], child + 1u); \
+atomicStore(&list[entry], i); atomicStore(&list[entry + 1u], child + 1u); atomicStore(&list[entry + 2u], pt.alive); atomicStore(&list[entry + 3u], p.tick);`
     : `  let child = atomicAdd(&list[1], 1u); if (child >= N) { atomicAdd(&list[5], 1u); return; }`
 }
   atomicAdd(&list[2], 1u); let born = genome_of(child); \
@@ -532,25 +539,14 @@ ${gets}
   cells[i] = pt; cells[child] = c;
 }
 `;
-/** Copies the genes of a new cell if cells stay where they are, because then they are many: 256 lanes do one cell, each of them so many words. `lines`: what has to be known of the mother, `gene`: what becomes of the gene h (its bits are in b, as the mother has them). */
-export const copy = ({
-  row,
-  words,
-  still,
-  lines,
-  gene,
-}: {
-  row: number;
-  words: number;
-  still: Still;
-  lines: string;
-  gene: string;
-}): string => `\
+/** Copies the genes of new cells if cells stay where they are, because then they are many: 256 lanes do one cell, each of them so many words. All that it has to know about a birth stands in the log, so the same births can happen again later (births.ts).
+ *  `lines`: what has to be known of the mother, `gene`: what becomes of the gene h (its bits are in b, as the mother has them). */
+export const copy = ({ words, still, lines, gene }: { words: number; still: Still; lines: string; gene: string }): string => `\
 /// The genes of the new cells, with some mistakes.
 @compute @workgroup_size(256) fn copy(@builtin(global_invocation_id) id: vec3u) {
-  let child = atomicLoad(&list[${still.born}u + (id.x >> 8u)]); if (child == 0u) { return; } \
-let i = atomicLoad(&list[${row}u + (id.x >> 8u)]); let pt = cells[i]; let genome = genome_of(i); let born = genome_of(child - 1u); \
-let here = pt.place; let own = square_of(here); luck = hash(pt.alive ^ hash(p.tick ^ hash(p.seed ^ 77u)));
+  let entry = ${still.log}u + 4u * (atomicLoad(&list[7]) + (id.x >> 8u)); let child = atomicLoad(&list[entry + 1u]); if (child == 0u) { return; } \
+let genome = genome_of(atomicLoad(&list[entry])); let born = genome_of(child - 1u); let when = atomicLoad(&list[entry + 3u]); \
+luck = hash(atomicLoad(&list[entry + 2u]) ^ hash(when ^ hash(p.seed ^ 77u)));
 ${lines}
   for (var w = id.x & 255u; w < ${words}u; w += 256u) { var both = 0u; for (var half_ = 0u; half_ < 2u; half_++) { let h = 2u * w + half_; var b = any_bits(genome, h);
 ${gene}
@@ -594,18 +590,30 @@ export const otherPlace = `fn other_place(e: u32, a: u32, b: u32) -> u32 { retur
 export const traded = (swap: string, moved: string): string => `select(e, ${moved}, r_ < ${swap})`;
 
 /** Keeps count of the cells. `row`: where in `list` it stands who divides. */
-export const counting = ({ cells, room, row }: { cells: number; room: number; row: number }): string => `\
+export const counting = ({
+  cells,
+  room,
+  row,
+  still,
+}: {
+  cells: number;
+  room: number;
+  row: number;
+  still: Still | null;
+}): string => `\
 @group(0) @binding(1) var<storage, read_write> list: array<atomic<u32>>;
 @group(0) @binding(2) var<storage, read_write> drawn: array<u32>;             // for the picture: how many places are to be looked at
 const N = ${cells}u; const ROOM = ${room}u; const ROW = ${row}u;
 // The list: how many cells divide in this step, how many places are in use, how many cells live, how many there are after sorting, \
-for how many more there is room, how many births have failed because all places were in use (that should never happen), how many places are free (if cells stay where they are); \
+for how many more there is room, how many births have failed because all places were in use (that should never happen); if cells stay where they are (see Still), how many places are free, where the births of this step begin in the log, and whether some were lost; \
 and from ROW on who divides.
 // And how many groups of 64 lanes the passes over cells need (from drawn[4] on), and that over births (from drawn[8] on): so nobody goes through places that are empty. From drawn[12] on: a group for each birth.
 fn lead(top: u32) { atomicStore(&list[0], 0u); atomicStore(&list[1], top); drawn[0] = 4u; drawn[1] = top; drawn[2] = 0u; drawn[3] = 0u; drawn[4] = (top + 63u) / 64u; drawn[5] = 1u; drawn[6] = 1u; }
-@compute @workgroup_size(1) fn plan() { atomicStore(&list[4], ROOM - min(atomicLoad(&list[2]), ROOM)); drawn[8] = (atomicLoad(&list[0]) + 63u) / 64u; drawn[9] = 1u; drawn[10] = 1u; \
+@compute @workgroup_size(1) fn plan() { ${
+  still ? `if (atomicLoad(&list[7]) > ${still.logs}u) { atomicStore(&list[7], 0u); atomicStore(&list[8], 1u); } ` : ""
+}atomicStore(&list[4], ROOM - min(atomicLoad(&list[2]), ROOM)); drawn[8] = (atomicLoad(&list[0]) + 63u) / 64u; drawn[9] = 1u; drawn[10] = 1u; \
 drawn[12] = min(atomicLoad(&list[0]), 65535u); drawn[13] = 1u; drawn[14] = 1u; }
-@compute @workgroup_size(1) fn close() { lead(min(atomicLoad(&list[1]), N)); }
+@compute @workgroup_size(1) fn close() { ${still ? "atomicAdd(&list[7], min(atomicLoad(&list[0]), 65535u)); " : ""}lead(min(atomicLoad(&list[1]), N)); }
 `;
 /** Sorts the cells, behind what counts them. While they are sorted it stands from ROW on how many there are on each square. `blocks`: where the sums of these are. */
 export const sorting = ({

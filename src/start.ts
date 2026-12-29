@@ -1,7 +1,8 @@
 // Makes a first state for a world, for the usual case: cells at random places, with genes by chance. No law knows about this; whoever wants something else makes a state in another way.
 import type { Compiled } from "./compile.ts";
 import { nearest } from "./parse.ts";
-import { check, empty, hash, Misfits, shaped, size } from "./state.ts";
+import { hash } from "./math.ts";
+import { check, empty, Misfits, shaped, size } from "./state.ts";
 import type { Field, List, State } from "./state.ts";
 
 /** One number: always the same, or by chance anything in between. */

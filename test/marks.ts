@@ -53,7 +53,7 @@ export async function marksOf(
     out: string[] = [];
   for (const step of steps) {
     await w.go(step - w.time);
-    out.push(await mark(await w.state()));
+    out.push(await mark(await w.state({ genes: true })));
   }
   if (w.errors.length) throw new Error(w.errors[0]);
   w.close();

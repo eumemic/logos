@@ -18,8 +18,12 @@ export interface About {
   room: number;
   most: number;
   cells: number;
-  /** If cells stay where they are, because they have very many genes: where it stands which places are free. Otherwise they are sorted now and then. */
+  /** For how many cells there is memory. */
+  fits: number;
+  /** If cells stay where they are, because they have many genes: where it stands which places are free, and what births there were. Otherwise they are sorted now and then. */
   still?: Still;
+  /** Whether the genes of a new cell follow from those of its mother, so that births say enough about them (births.ts). */
+  births: boolean;
   /** How many words of 32 bits the genes of a cell take, and how many numbers it carries. */
   words: number;
   state: number;
@@ -72,6 +76,9 @@ export interface Thing {
 }
 export interface Compiled {
   name: string;
+  /** What this was compiled from. */
+  laws: string;
+  set: Record<string, number | string>;
   side: number;
   /** The programs, in WGSL. */
   files: Record<string, string>;
@@ -128,5 +135,5 @@ export function compile(
       "",
     );
   }
-  return { name, side, ...written, form, notes, remarks, things, facts };
+  return { name, laws: text, set, side, ...written, form, notes, remarks, things, facts };
 }

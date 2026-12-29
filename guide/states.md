@@ -46,6 +46,21 @@ In the head, `__metadata__` can say three things, as texts: `logos` (the version
 
 `cell.speed`, `cell.age`, `cell.key`, `cell.kin` and `cell.net.units` may be left out: then cells stand still, are new, and keys and kin are drawn from the seed. Everything else has to be there.
 
+## If cells have many genes
+
+The genes of all cells can take very much: in a world with a large net each cell has thousands of them, and ten thousands of cells make hundreds of megabytes. But what a cell inherits follows from its mother's genes, the step and the seed. So the states that Logos writes of such worlds hold births instead (from 128 genes on, and if genes come from nothing but genes and chance). Whoever opens one doesn't notice: the graphics card works out all genes again, in less than a second.
+
+| list                                 |                                 |                                                                                                                                                                                             |
+| ------------------------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `first.size`, `first.net.senses` ... | as `cell.size` ..., first x ... | the genes of those cells from which all others come                                                                                                                                         |
+| `first.key`                          | U32, first                      | their keys                                                                                                                                                                                  |
+| `birth.mother`, `birth.step`         | U32, births                     | all births that lead to living cells: who was the mother, and in which step it was. The first cells have the numbers 0, 1, 2 ..., and the others go on from there in the order of this list |
+| `cell.birth`                         | U32, cells                      | which number each living cell has                                                                                                                                                           |
+
+These come instead of `cell.size` and all other lists of genes. In `__metadata__` stands `past`: a list, as JSON, of `{ "logos": 1, "laws": "...", "seed": 1, "births": 1000 }`, for all laws and seeds under which these births have happened, one after the other. So such a file can stand by itself, also if somebody has changed the laws on the way. One can go on under other laws as long as cells inherit the same, within the same bounds or wider ones.
+
+If you want to look at genes or change them: `logos run LAWS STATE 0 ALL --genes` writes a state with all of them, and `world.state({ genes: true })` does the same in a program. Every world takes such a state, too.
+
 ## What doesn't fit is refused
 
 A state is checked against the laws before a world begins. If a list is missing, if there is one that the laws don't know, if numbers have another kind or shape, lie outside of their bounds or are no numbers at all, or if there are more cells than there can be, the world isn't opened, and all that is wrong is told at once. Nothing is guessed, and nothing is left out silently.

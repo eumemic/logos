@@ -5,10 +5,14 @@
 //
 // One lane of the card does a whole cell. The cells lie one behind the other, new ones at the end, and every SORT steps they are sorted by where they are, so that those close to each other also lie close in memory: then a card has to fetch much
 // less. Neither the order of cells nor when they are sorted changes anything in the world.
+import { compile } from "./compile.ts";
 import type { Compiled } from "./compile.ts";
+import { ENTRY, Family } from "./births.ts";
+import { compiledPast } from "./past.ts";
 import { roundUp } from "./places.ts";
-import { check, fromCard, toCard } from "./state.ts";
+import { check, fromCard, hasBirths, toCard } from "./state.ts";
 import type { State } from "./state.ts";
+import { VERSION } from "./version.ts";
 
 const SORT = 16,
   AHEAD = 16; // so many steps go to the card at once
@@ -31,8 +35,8 @@ export interface World {
   step(many: number): void;
   /** How many cells live. */
   count(): Promise<number>;
-  /** Everything that is there now. */
-  state(): Promise<State>;
+  /** Everything that is there now. If it can, the state holds births instead of the genes of all cells (births.ts), which makes it much smaller. `genes`: all genes in any case. */
+  state(options?: { genes?: boolean }): Promise<State>;
   /** Draws the world. Only if it was opened with a `format`. */
   draw(view: View): void;
   /** How many milliseconds each part of a step takes on the average, if the card can tell. */
@@ -54,6 +58,8 @@ export interface Options {
 
 export async function open({ device, compiled, state, seed, mutations = true, format = null }: Options): Promise<World> {
   check(compiled, state);
+  // Cells that are sorted now and then need all their genes. (No such state comes from here, but another version may have drawn the line elsewhere)
+  if (hasBirths(state) && !compiled.about.still) state = await allGenes(device, compiled, state);
   const U = GPUBufferUsage,
     q = device.queue,
     { about, files } = compiled,
@@ -82,23 +88,23 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     sent = 0;
   const cellsIn = (r: 0 | 1, name: string) => B[r && !still ? name + "_" : name],
     waterIn = (s: 0 | 1) => (s ? B.next : B.water);
+  const arrival = toCard(compiled, state, luck);
   {
-    const m = toCard(compiled, state, luck);
-    q.writeBuffer(B.cells, 0, m.cells);
-    q.writeBuffer(B.state, 0, m.state);
-    q.writeBuffer(B.genes, 0, m.genes);
-    q.writeBuffer(B.water, 0, m.water);
-    q.writeBuffer(B.next, 0, m.water);
-    if (m.soup) q.writeBuffer(B.soup, 0, m.soup);
-    const many = state.cells;
-    q.writeBuffer(B.list, 0, new Uint32Array([0, many, many, 0, 0, 0, n - many]));
-    if (still)
-      q.writeBuffer(
-        B.list,
-        4 * still.free,
-        Uint32Array.from({ length: n - many }, (_, k) => n - 1 - k),
-      ); // those at the end of the list are used first
-    q.writeBuffer(drawn, 0, new Uint32Array([4, many, 0, 0, Math.ceil(many / 64), 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0]));
+    const { cells, state: carried, genes, water, soup, at, top } = arrival,
+      many = at.length;
+    q.writeBuffer(B.cells, 0, cells);
+    q.writeBuffer(B.state, 0, carried);
+    q.writeBuffer(B.genes, 0, genes);
+    q.writeBuffer(B.water, 0, water);
+    q.writeBuffer(B.next, 0, water);
+    if (soup) q.writeBuffer(B.soup, 0, soup);
+    q.writeBuffer(B.list, 0, new Uint32Array([0, top, many, 0, 0, 0, n - many]));
+    if (still) {
+      const free: number[] = []; // the lowest are at the end of the list, because that is where one begins to take them
+      for (let p = n - 1; p >= 0; p--) if (p >= top || !cells[8 * p + 6]) free.push(p);
+      q.writeBuffer(B.list, 4 * still.free, Uint32Array.from(free));
+    }
+    q.writeBuffer(drawn, 0, new Uint32Array([4, top, 0, 0, Math.ceil(top / 64), 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0]));
   }
 
   // --- programs
@@ -163,6 +169,82 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       });
     }),
   );
+
+  // --- births: what cells inherit follows from them, so whoever wants to keep a state doesn't need all genes (births.ts)
+  const family =
+    still && about.births && mutations
+      ? new Family(arrival.births, arrival.at, { logos: VERSION, ...told(compiled), seed: luck }, n)
+      : null;
+  if (arrival.rounds.length) await workOut();
+  /** Works out the genes of all cells again, birth after birth. */
+  async function workOut(): Promise<void> {
+    const pasts = await Promise.all(
+      arrival.births.past.map(async (past) => {
+        const { files, about: its } = compiledPast(past, compiled),
+          values = Uint32Array.from(its.settings),
+          settings = buffer(values.byteLength, U.UNIFORM | U.COPY_DST);
+        values[1] = past.seed;
+        q.writeBuffer(settings, 0, values);
+        return {
+          settings,
+          pipeline: await device.createComputePipelineAsync({
+            layout: plain,
+            compute: { module: device.createShaderModule({ code: files.births }), entryPoint: "copy" },
+          }),
+          group: bound(
+            living,
+            about.buffers.map((name) =>
+              name === "settings" ? settings : name === "water" ? waterIn(0) : name === "next" ? waterIn(1) : cellsIn(0, name),
+            ),
+          ),
+        };
+      }),
+    );
+    for (const { past, births } of arrival.rounds) {
+      q.writeBuffer(B.list, 4 * still!.log, births);
+      const enc = device.createCommandEncoder(),
+        c = enc.beginComputePass();
+      c.setPipeline(pasts[past].pipeline);
+      c.setBindGroup(0, pasts[past].group, [0]);
+      c.dispatchWorkgroups(births.length / ENTRY);
+      c.end();
+      q.submit([enc.finish()]);
+    }
+    for (const { settings } of pasts) settings.destroy();
+  }
+  const pool: GPUBuffer[] = [];
+  let since = 0, // so many steps have gone since births were read
+    often = 16, // and after so many they are read again
+    reading: Promise<unknown> = Promise.resolve();
+  /** Copies what the card has noted about births, behind all steps so far. Gives back what is to be done once that has been sent: to read it, one after the other. */
+  function note(enc: GPUCommandEncoder): () => void {
+    const { log, logs } = still!,
+      head = about.row,
+      b = pool.pop() ?? buffer(4 * (head + ENTRY * logs), U.MAP_READ | U.COPY_DST),
+      steps = Math.max(since, 1);
+    enc.copyBufferToBuffer(B.list, 0, b, 0, 4 * head);
+    enc.copyBufferToBuffer(B.list, 4 * log, b, 4 * head, 4 * ENTRY * logs);
+    enc.clearBuffer(B.list, 4 * 7, 4); // the next ones begin at the front again
+    since = 0;
+    return () => {
+      const there = b.mapAsync(GPUMapMode.READ);
+      then(there, () => {
+        const all = new Uint32Array(b.getMappedRange()),
+          many = all[7];
+        if (all[8] || many > logs) family!.lost = true;
+        if (!family!.lost) family!.take(all.subarray(head), many);
+        often = Math.min(Math.max(Math.floor(logs / 2 / (many / steps + 1)), 1), 64);
+        b.unmap();
+        pool.push(b);
+      });
+    };
+  }
+  /** Does something as soon as this is there and all that was asked for before is done. */
+  function then<T>(there: Promise<T>, what: (x: T) => void): Promise<void> {
+    const done = Promise.all([there, reading]).then(([x]) => what(x));
+    reading = done.catch(() => {}); // somebody may have closed the world in the meantime
+    return done;
+  }
 
   // --- a step
   const watch = await stopwatch(device),
@@ -235,7 +317,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   function step(many: number) {
     while (many > 0) {
       const enc = device.createCommandEncoder(),
-        some = Math.min(many, AHEAD);
+        some = Math.min(many, AHEAD, family ? often : AHEAD);
       for (let k = 0; k <= some; k++) put(k, time + k);
       watch.begin();
       for (let k = 0; k < some; k++) {
@@ -244,8 +326,11 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       }
       time += some;
       many -= some;
+      since += some;
       sent++;
+      const read = family && !family.lost && since >= often ? note(enc) : null;
       q.submit([enc.finish()]);
+      read?.();
       watch.read();
     }
   }
@@ -255,29 +340,35 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   };
 
   // --- what is there
+  /** Copies these to where the processor can read them. Gives back what waits for that, once it has been sent. */
+  function copied(enc: GPUCommandEncoder, all: [GPUBuffer, number][]): () => Promise<ArrayBuffer[]> {
+    const to = all.map(([from, bytes]) => {
+      const b = buffer(Math.max(bytes, 4), U.MAP_READ | U.COPY_DST);
+      if (bytes) enc.copyBufferToBuffer(from, 0, b, 0, bytes);
+      return b;
+    });
+    return () =>
+      Promise.all(
+        to.map(async (b, k) => {
+          await b.mapAsync(GPUMapMode.READ);
+          const out = b.getMappedRange().slice(0, all[k][1]);
+          b.destroy();
+          return out;
+        }),
+      );
+  }
   async function fetched(all: [GPUBuffer, number][]): Promise<ArrayBuffer[]> {
     const enc = device.createCommandEncoder(),
-      to = all.map(([from, bytes]) => {
-        const b = buffer(Math.max(bytes, 4), U.MAP_READ | U.COPY_DST);
-        if (bytes) enc.copyBufferToBuffer(from, 0, b, 0, bytes);
-        return b;
-      });
+      read = copied(enc, all);
     q.submit([enc.finish()]);
-    return Promise.all(
-      to.map(async (b, k) => {
-        await b.mapAsync(GPUMapMode.READ);
-        const out = b.getMappedRange().slice(0, all[k][1]);
-        b.destroy();
-        return out;
-      }),
-    );
+    return read();
   }
-  /** How many divide, how many places are in use, how many cells live ... (see `order` in texts.ts). */
-  async function counts() {
-    const all = new Uint32Array((await fetched([[B.list, 24]]))[0]);
-    if (all[5] && n < (still ? about.most : 1.4 * about.room))
+  /** How many divide, how many places are in use, how many cells live ... (see `counting` in texts.ts). */
+  const counts = async () => right(new Uint32Array((await fetched([[B.list, 24]]))[0]));
+  function right(all: Uint32Array): Uint32Array {
+    if (all[5] && (still ? about.fits < about.most : n < 1.4 * about.room))
       throw new Error(
-        `On this device there is memory for ${n.toLocaleString("en")} cells of this world, and now there are more. So it can't go on here: from now on it would be another world.`,
+        `On this device there is memory for ${about.fits.toLocaleString("en")} cells of this world, and now there are more. So it can't go on here: from now on it would be another world.`,
       );
     if (all[5])
       throw new Error(
@@ -285,30 +376,48 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       );
     return all;
   }
-  async function now(): Promise<State> {
+  /** `end`: from which place on there are no cells. */
+  const all = (names: ("cells" | "state" | "genes")[], end: number): [GPUBuffer, number][] => [
+    ...names.map((name): [GPUBuffer, number] => [
+      cellsIn(room, name),
+      (about.sizes[name] / n) * (name === "genes" && still ? roundUp(end, 64) : end),
+    ]),
+    [waterIn(side), about.sizes.water],
+    ...(about.soup ? [[B.soup, about.sizes.soup] as [GPUBuffer, number]] : []),
+  ];
+  const inMemory = ([cells, carried, water, soup]: ArrayBuffer[], genes?: ArrayBuffer) => ({
+    cells: new Uint32Array(cells),
+    state: new Float32Array(carried),
+    ...(genes ? { genes: new Uint32Array(genes) } : {}),
+    water: new Float32Array(water),
+    soup: soup ? new Uint32Array(soup) : null,
+  });
+  async function now({ genes = false }: { genes?: boolean } = {}): Promise<State> {
+    if (family && !family.lost && !genes) {
+      const enc = device.createCommandEncoder(),
+        read = note(enc),
+        parts = copied(enc, [[B.list, 24], ...all(["cells", "state"], n)]),
+        at = time;
+      let made: State | null = null;
+      q.submit([enc.finish()]);
+      read();
+      // Births that come later must not be taken over before this is done
+      await then(parts(), ([list, ...rest]) => {
+        right(new Uint32Array(list));
+        if (family.lost) return;
+        made = fromCard(compiled, inMemory(rest), {
+          ...{ end: n, time: at, seed: luck },
+          since: { family, first: state, seed: luck },
+        });
+      });
+      if (made) return made;
+    }
     const before = sent;
     let end = (await counts())[1];
     if (sent !== before) end = n; // the world has gone on in the meantime, so all places have to be looked at
     const at = time,
-      lies = (name: string): [GPUBuffer, number] => [cellsIn(room, name), (about.sizes[name] / n) * end];
-    const [cells, carried, genes, water, soup] = await fetched([
-      lies("cells"),
-      lies("state"),
-      still ? [B.genes, 4 * about.words * roundUp(end, 64)] : lies("genes"),
-      [waterIn(side), about.sizes.water],
-      ...(about.soup ? [[B.soup, about.sizes.soup] as [GPUBuffer, number]] : []),
-    ]);
-    return fromCard(
-      compiled,
-      {
-        cells: new Uint32Array(cells),
-        state: new Float32Array(carried),
-        genes: new Uint32Array(genes),
-        water: new Float32Array(water),
-        soup: soup ? new Uint32Array(soup) : null,
-      },
-      { end, time: at, seed: luck },
-    );
+      [cells, carried, its, ...rest] = await fetched(all(["cells", "state", "genes"], end));
+    return fromCard(compiled, inMemory([cells, carried, ...rest], its), { end, time: at, seed: luck });
   }
 
   const painter = format ? await pictures(format) : null;
@@ -438,6 +547,15 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
       for (const b of [...Object.values(B), drawn]) b.destroy();
     },
   };
+}
+
+const told = ({ laws, set }: Compiled) => ({ laws, ...(Object.keys(set).length ? { set } : {}) });
+/** The same state with the genes of all cells: a card works them out. */
+async function allGenes(device: GPUDevice, { laws, set, side }: Compiled, state: State): Promise<State> {
+  const world = await open({ device, compiled: compile(laws, { set, side, still: true }), state }),
+    whole = await world.state({ genes: true });
+  world.close();
+  return whole;
 }
 
 /** While a world runs, the card times one step in half a second, each part by itself, if it can do that. For this the step is made in more passes than usual; nothing else is different. */

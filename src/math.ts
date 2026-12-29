@@ -81,3 +81,10 @@ export function tanh(x: number): number {
   return e / (e + 2);
 }
 export const sigmoid = (x: number): number => 1 / (1 + exp(-x));
+
+/** The same numbers by chance as on the card. */
+export const hash = (x: number): number => {
+  const s = (Math.imul(x, 747796405) + 2891336453) >>> 0,
+    w = Math.imul(((s >>> ((s >>> 28) + 4)) ^ s) >>> 0, 277803737) >>> 0;
+  return ((w >>> 22) ^ w) >>> 0;
+};

@@ -30,11 +30,11 @@ async function meaning(name: string, laws: string): Promise<void> {
     programs = await openSlowly({ compiled, state: await first(name, compiled, 400), seed: 5, mutations: false });
   for (const many of [0, 1, 5]) {
     programs.step(many);
-    const before = check(compiled, await programs.state()), // what comes out of a world has to be a state of it
+    const before = check(compiled, await programs.state({ genes: true })), // what comes out of a world has to be a state of it
       step = new Step(world, moment(form, before)),
       meant = step.go();
     programs.step(1);
-    const odd = differences(meant, moment(form, await programs.state()));
+    const odd = differences(meant, moment(form, await programs.state({ genes: true })));
     assert.deepEqual(odd, [], `${name}, step ${meant.time}: the programs don't do what the laws mean`);
   }
 }
@@ -47,7 +47,7 @@ async function card(name: string, laws: string): Promise<void> {
   for (const many of [1, 2, 7, 20]) {
     await here.go(many);
     processor.step(many);
-    const [a, b] = [await here.state(), await processor.state()];
+    const [a, b] = [await here.state({ genes: true }), await processor.state({ genes: true })];
     if ((await mark(a)) !== (await mark(b)))
       assert.deepEqual(apart(a, b), [], `${name}, after ${a.time} steps: the card computes something else than the processor`);
   }
@@ -63,9 +63,9 @@ async function books(name: string): Promise<void> {
   const { laws, worth } = CLOSED[name],
     compiled = compile(laws, { side: 32 }),
     world = await openSlowly({ compiled, state: anything(compiled, 200), seed: 3 }),
-    before = all(await world.state(), worth);
+    before = all(await world.state({ genes: true }), worth);
   world.step(60);
-  const after = all(await world.state(), worth);
+  const after = all(await world.state({ genes: true }), worth);
   // The amounts in memory have 24 bits, so their last digits get lost now and then, up as often as down
   assert.ok(Math.abs(after / before - 1) < 0.0005, `${name}: ${before} at the beginning, ${after} after 60 steps`);
 }

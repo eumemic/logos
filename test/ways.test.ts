@@ -18,7 +18,7 @@ for (const name of ["3289"])
       const compiled = compile(laws, { side: 256, memory }),
         w = await openHere({ compiled, state });
       await w.go(700);
-      marks.push(await mark(await w.state()));
+      marks.push(await mark(await w.state({ genes: true })));
       places.push(compiled.about.cells / 64);
       assert.deepEqual(w.errors, []);
       w.close();

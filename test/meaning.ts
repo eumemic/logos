@@ -3,7 +3,7 @@
 // It calculates with more digits than a card, so results are only nearly the same. How genes are copied with mistakes and how a soup is stirred, it doesn't know.
 import { Carried, node, num, Water } from "../src/graph.ts";
 import type { Gene, Net, Num, Rule, XY } from "../src/graph.ts";
-import { hash } from "../src/state.ts";
+import { hash } from "../src/math.ts";
 import type { Field, State } from "../src/state.ts";
 import type { WorldRule } from "../src/wgsl.ts";
 
@@ -70,11 +70,12 @@ export function moment(form: Field[], state: State): Moment {
         else if ("net" in lies) {
           if (!cell.nets.has(lies.net)) cell.nets.set(lies.net, { units: [], senses: [], loops: [], says: [], bias: [] });
           cell.nets.get(lies.net)![lies.of] = v;
-        } else if (!("cell" in lies)) {
+        } else if ("carried" in lies) {
           const half = (k: number) => v.filter((_, j) => j % 2 === k);
           cell.has.set(lies.carried, lies.second ? half(0) : v);
           if (lies.second) cell.has.set(lies.second, half(1));
-        } else if (lies.cell === "place") [cell.x, cell.y] = v;
+        } else if (!("cell" in lies)) return;
+        else if (lies.cell === "place") [cell.x, cell.y] = v;
         else if (lies.cell === "speed") [cell.speed.x, cell.speed.y] = v;
         else if (lies.cell === "age" || lies.cell === "key" || lies.cell === "energy") cell[lies.cell] = v[0];
       });

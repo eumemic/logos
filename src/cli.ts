@@ -18,8 +18,8 @@ const USAGE = `logos check LAWS [--side 512] [--set KNOB=VALUE] [--programs FOLD
     are the laws right? What can be said about them, and what does a state of this world need?
 logos start LAWS RECIPE STATE [--side 512] [--seed 1]
     makes a first state from a recipe (.json, or .js for one with functions)
-logos run LAWS STATE STEPS [STATE] [--seed 1] [--set KNOB=VALUE] [--picture FILE.png]
-    lets a world live for so many steps, and writes down the state that it is in then
+logos run LAWS STATE STEPS [STATE] [--seed 1] [--set KNOB=VALUE] [--picture FILE.png] [--genes]
+    lets a world live for so many steps, and writes down the state that it is in then. If cells have many genes, it holds births instead (guide/states.md); --genes: all genes in any case
 logos try LAWS RECIPE|STATE [--steps 20000 | --at 100,500,2000] [--side 256] [--seed 1] [--set KNOB=VALUE] [--out FOLDER] [--no-dark] [--json]
     lets a world live and says what becomes of it, with pictures; for those who write laws. In another size than that of the recipe there are as many cells on a square as there
 logos state STATE
@@ -42,6 +42,7 @@ const { values: said, positionals } = (() => {
         picture: { type: "string" },
         out: { type: "string" },
         "no-dark": { type: "boolean" },
+        genes: { type: "boolean" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
@@ -143,7 +144,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
     if (!to && !said.picture) fail("Where should the state go? Or --picture FILE.png");
     const world = await openHere({ compiled, state, seed: whole("--seed", said.seed, null), pictures: !!said.picture });
     await world.go(steps);
-    const now = await world.state();
+    const now = await world.state({ genes: said.genes });
     if (said.picture) writeFileSync(said.picture, png(await world.picture(1024), 1024, 1024));
     if (world.errors.length) throw new Error(`The graphics card reports an error: ${world.errors[0]}`);
     if (to) writeFileSync(to, write(now));
@@ -189,6 +190,10 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
     console.log(
       `${many(state.cells)} cells on ${state.side} x ${state.side} squares, step ${state.time}, ${state.seed === null ? "no seed" : `seed ${state.seed}`}, ${await mark(state)}`,
     );
+    if (state.past)
+      console.log(
+        `  instead of the genes of all cells: ${many(state.lists["birth.mother"].data.length)} births, from ${many(state.lists["first.key"].data.length)} first cells on, under ${state.past.length} kind(s) of laws`,
+      );
     for (const name of names) {
       const { kind, shape, data } = state.lists[name];
       let [low, high] = [Infinity, -Infinity];
