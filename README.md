@@ -35,7 +35,7 @@ What it promises:
 
 - **The same everywhere.** The same laws, the same state and the same seed make the same world on every device, bit by bit.
 - **Nothing comes out of nothing.** Only arrows change amounts, no arrow makes more than it takes, and what comes from outside needs a limit. Laws that break this don't compile.
-- **Fast on any size.** Cells know only what is near, and of others only sums. So the time that a step takes grows with the number of cells, never with the number of their pairs.
+- **Fast on any size.** Cells know only what is near, and of others only sums, or a few single ones. So the time that a step takes grows with the number of cells, never with the number of their pairs.
 - **What doesn't fit is refused.** Mistakes are told with their line and what to do about them; a state that doesn't belong to the laws isn't opened.
 
 ## How to use it

@@ -67,6 +67,7 @@ export type Statement = { at: At } & (
   | { t: "arrow"; label: { name: string; at: At } | null; from: SideText[]; to: SideText[]; much: Expr | null }
   | { t: "set"; name: string; nameAt: At; params: { name: string; at: At }[] | null; value: Expr }
   | { t: "set other"; target: Expr; value: Expr }
+  | { t: "deal"; share: Expr; who: Expr }
   | {
       t: "think";
       units: Expr;
@@ -632,6 +633,7 @@ const OWN: Record<string, Property> = { worth: AMOUNT.worth, kept: AMOUNT.kept }
     angle: { like: "angle" },
     flag: { like: "flag" },
     direction: { like: "direction" },
+    cell: { like: "cell" },
   };
 const GENE: Record<string, Property> = {
   angle: { like: "angle" },
@@ -762,6 +764,16 @@ function statement(line: Line, where: Where, mistakes: Mistake[]): Statement {
     return { t: "every", n, block: inside(body), at: first };
   }
   if (where === "step" && a === "think") return alone(think(r));
+  if (where === "step" && a === "child" && b === "inherits") {
+    r.k += 2;
+    const like = "child inherits 50% from met";
+    if (r.is("from")) r.fail("How many of her genes?", like);
+    const share = expression(r);
+    r.want("from", like);
+    const who = expression(r);
+    r.done(like);
+    return alone({ t: "deal", share, who, at: span(first, who.at) });
+  }
   if (a === "elif") r.fail("This language has no `elif`.", "Write `else if`.");
   if (
     ["for", "while", "def", "return", "let", "var", "const", "fn", "class", "import", "lambda"].includes(a) &&

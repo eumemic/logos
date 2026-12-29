@@ -100,6 +100,19 @@ add(
   ),
 );
 add(
+  "taking from the one that is met",
+  closed(
+    "    met.energy -> 70% energy + a at 40% * fit(p, met.q) * met.energy\n    met.store -> store at 2 * sigmoid(g)\n    a -> energy at 0.2 * a\n    energy -> store at 0.1 * energy",
+  ),
+);
+add(
+  "taking everything from one, and something from all others",
+  closed(
+    "    if not friend\n      friend = met\n    if g > friend.g\n      friend.energy -> energy\n    met.energy -> 50% energy + b at 0.5\n    other.energy -> energy at 40% * fit(p, other.q) * other.energy\n    friend.store -> store at 40% * friend.store\n    other(1.4 * unit(speed)).store[1] -> store[0] at 0.1\n    a -> store at 0.1 * share(sigmoid(g * (0..2)))",
+    { store: "[3]\n  remembers friend cell" },
+  ),
+);
+add(
   "between parts of rows",
   closed(
     "    row[0..3] -> 1 row[1..4] + energy at 0.1 * row[0..3]\n    row[4] + energy -> row[0] at 0.1 * row[4]\n    row[1..2] -> store at 0.01",

@@ -145,8 +145,16 @@ export function bounds(n: Num, seen: { get(n: Num): Bounds | undefined; set(n: N
       case "here":
       case "tick":
         return some;
+      case "wanted":
+        return some;
       case "total":
         return all;
+      case "seen": {
+        const [a, b] = bounds(n.data);
+        return [Math.min(a, 0), Math.max(b, 0)]; // (0, if there is nobody)
+      }
+      case "around":
+        return [-2048, 2048];
       default:
         return n.kind === "b" ? [0, 1] : n.kind === "i" ? some : all;
     }
@@ -201,7 +209,9 @@ const isWhole: (n: Num) => boolean = remembering((n) => {
     ? n.args.every(isWhole)
     : n.op === "where"
       ? isWhole(n.args[1]) && isWhole(n.args[2])
-      : ["real", "theirs", "whole"].includes(n.op) && isWhole(n.args[0]);
+      : n.op === "seen"
+        ? isWhole(n.data)
+        : ["real", "theirs", "whole"].includes(n.op) && isWhole(n.args[0]);
 });
 
 /** What this depends on: 1 on me, 2 on the others, 3 on both, 0 on neither. */
@@ -443,8 +453,8 @@ export function apart(n: Num, fail: (why: string) => never): Pair[] {
   }
 }
 const TANGLED =
-  "Cells never see each other one by one. So an amount that depends on others can only be made of what can be added up over all of them: sums and products of mine and theirs, angles (fit(teeth, other.skin), cos of a difference), and comparisons of whole numbers of which there are few (other.class < class, with class = floor(clamp(..., 0, 7))).";
+  "Of all others a cell only knows sums. So an amount that depends on them can only be made of what can be added up: sums and products of mine and theirs, angles (fit(teeth, other.skin), cos of a difference), and comparisons of whole numbers of which there are few (other.class < class, with class = floor(clamp(..., 0, 7))). Only of a single one it knows everything: `met`, whom it meets in this step.";
 /** How those who belong together find each other. */
 export const WORDS =
   "Those with the same mark find each other by a word: with `has purse[word]` in `place`, energy -> purse[mark] puts something down that only purse[mark] -> energy finds again.";
-const MARKS = `Whole numbers can only be compared with those of others if there are 17 of them at most, for example floor(clamp(mark, 0, 15)). ${WORDS}`;
+const MARKS = `Whole numbers can only be compared with those of others if there are 17 of them at most, for example floor(clamp(mark, 0, 15)). ${WORDS} And two who meet can compare anything: if met.mark = mark.`;

@@ -208,6 +208,144 @@ wrong("how many are near, too far away", { step: "    fear = near(9)" }, "Nobody
 wrong("how many are near, depending on something", { step: "    fear = near(fear)" }, "before the world runs", "near(fear)");
 wrong("how many are near when dividing", { divides: "    child.fear = near(2)" }, "only counted while a cell lives", "near(2)");
 
+// --- single other cells
+const BOSS = "  remembers boss cell";
+for (const [what, parts, words, at] of [
+  [
+    "whom a cell meets, at places",
+    { place: "  -> grass at if met then 0.1 else 0" },
+    "A place knows nothing about the cells",
+    "met",
+  ],
+  [
+    "whom one meets, before the world runs",
+    { top: "knob a = met from 0 to 1" },
+    "`met` isn't known before the world runs",
+    "met",
+  ],
+  [
+    "whom another one remembers",
+    { cell: BOSS, step: "    fear = met.boss" },
+    "Whom another cell remembers can't be known",
+    "met.boss",
+  ],
+  [
+    "whom all others remember",
+    { cell: BOSS, step: "    fear = sum(if other.boss then 1 else 0)" },
+    "Whom another cell remembers",
+    "other",
+  ],
+  [
+    "two cells compared",
+    { cell: BOSS, step: "    if met = boss\n      fear = 1" },
+    "remembers mark word, and then met.mark = mark",
+    "met =",
+  ],
+  [
+    "a cell compared with nobody",
+    { cell: BOSS, step: "    fear = if boss = nobody then 1 else 0" },
+    "`if not front` if there is none",
+    "nobody",
+  ],
+  ["a cell where a number is wanted", { cell: BOSS, step: "    fear = 1 + boss" }, "a number, and this is a cell", "1 + boss"],
+  [
+    "a cell as a sense of a net",
+    { cell: BOSS, step: "    think with 2 units about boss, 1 says a" },
+    "for example boss.energy",
+    "think",
+  ],
+  ["a cell in a memory for numbers", { step: "    fear = met" }, "To remember a cell: remembers fear cell", "fear = met"],
+  ["a number in a memory for a cell", { cell: BOSS, step: "    boss = 3" }, "`boss` is a cell, and this is a number", "boss = 3"],
+  [
+    "a cell in one case, a number in the other",
+    { cell: BOSS, step: "    boss = if energy > 1 then met else 0" },
+    "In one case this is a cell",
+    "else 0",
+  ],
+  ["a gift to the one that is met", { step: "    energy -> met.energy at 0.1" }, "The other one can take it", "-> met"],
+  ["an arrow that moves a cell", { step: "    met -> energy at 1" }, "met.energy -> energy at 10% * met.energy", "met ->"],
+  ["something inherited, taken from one", { step: "    met.teeth -> energy at 1" }, "`teeth` is inherited", "met.teeth"],
+  [
+    "something taken when dividing",
+    { divides: "    met.energy -> energy at 1" },
+    "a cell can only give away what it has",
+    "met.energy",
+  ],
+  ["what one takes can be below 0", { step: "    met.energy -> energy at met.fear" }, "can be below 0", "met.fear"],
+  ["what lies at places, of a cell", { step: "    fear = met.grass" }, "lies at places, cells don't have it", "met.grass"],
+  [
+    "what another one is just working out",
+    { step: "    meal = 1\n    fear = met.meal" },
+    "is worked out in this step",
+    "met.meal",
+  ],
+  [
+    "what another one has just lost",
+    { cell: "  hurt = lost(energy)", step: "    fear = met.hurt" },
+    "How much others have taken",
+    "hurt =",
+  ],
+  ["a misspelt amount of another one", { step: "    fear = met.enrgy" }, "Did you mean `energy`?", "enrgy"],
+  [
+    "a table of another one, without its row",
+    { cell: "  inherits jobs[4][3]", step: "    fear = sum(met.jobs)" },
+    "which one?",
+    "met.jobs",
+  ],
+  [
+    "more numbers of others than all can put down",
+    { cell: "  remembers long[100]", step: "    fear = sum(met.long)" },
+    "64 numbers at most",
+    "met.long",
+  ],
+  ["itself", { cell: BOSS, divides: "    boss = me" }, "A cell can't remember itself", "boss = me"],
+  [
+    "a daughter who remembers herself",
+    { cell: BOSS, divides: "    child.boss = child" },
+    "A cell can't remember itself",
+    "child.boss",
+  ],
+  ["me, while a cell lives", { cell: BOSS, step: "    boss = me" }, "`me` only has a meaning below `divides when`", "boss = me"],
+  [
+    "what a daughter is like",
+    { cell: BOSS, divides: "    boss = child\n    fear = boss.energy" },
+    "Nothing is known of the daughter yet",
+    "boss.energy",
+  ],
+  ["rows of cells", { cell: "  remembers hands[4] cell" }, "needs a name of its own", "hands"],
+  ["a cell and a flag", { cell: "  remembers boss cell flag" }, "one of these: flag or cell", "boss"],
+  [
+    "how far away something is that is no cell",
+    { step: "    fear = distance(speed)" },
+    "is for a single other cell, and this is a direction",
+    "speed)",
+  ],
+  ["how far two directions are apart", { step: "    fear = distance(speed, (1, 0))" }, "length(v - w)", "distance"],
+  [
+    "what one knows of others, to look at",
+    { cell: BOSS, show: "show\n  cells by distance(boss)" },
+    "only known while it lives",
+    "distance",
+  ],
+  [
+    "genes from another cell, while a cell lives",
+    { step: "    child inherits 50% from met" },
+    "only below `divides when`",
+    "child",
+  ],
+  ["genes from something else", { divides: "    child inherits 50% from energy" }, "Here should be another cell", "child"],
+  ["genes from the mother", { divides: "    child inherits 50% from me" }, "from her mother anyway", "child"],
+  [
+    "genes from two others",
+    { cell: BOSS, divides: "    child inherits 50% from met\n    child inherits 20% from boss" },
+    "from her mother and one other cell",
+    "20%",
+  ],
+  ["how many genes isn't said", { divides: "    child inherits from met" }, "child inherits 50% from met", "child"],
+  ["a single gene from another cell", { divides: "    child inherits teeth from met" }, "child.teeth = met.teeth", "child"],
+] as [string, Parts, string, string][])
+  wrong(what, parts, words, at);
+
 // --- rows: their names, parts of them, tables
 const ROWS = "  has matter[red, green]\n  has light[green, red, blue] worth 0";
 wrong(
@@ -547,6 +685,27 @@ for (const [what, parts, words] of [
       ).join("\n"),
     },
     /Too much has to be worked out/,
+  ],
+  [
+    "cells that are one of two, again and again",
+    {
+      cell: twice(60, "  ", "met", (a) => `if energy > 1 then ${a} else ${a}`),
+      step: "    speed = toward(a60)\n    a60.energy -> energy at 0.1",
+    },
+    /Too much has to be worked out/,
+  ],
+  [
+    "what others know of others who know others",
+    {
+      cell: `  remembers boss cell\n${twice(40, "  ", "energy", (a) => `${a} + boss.${a}`)}`,
+      step: "    fear = met.a40",
+    },
+    /Too much has to be worked out/,
+  ],
+  [
+    "many bites at one",
+    { step: Array.from({ length: 1000 }, (_, k) => `    met.energy -> energy at 0.0001 * ${k} * met.energy`).join("\n") },
+    null,
   ],
   [
     "thousands of names that there aren't",

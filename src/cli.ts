@@ -111,7 +111,10 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
       genes = numbers((f) => ("gene" in f.lies && f.name !== "cell.kin") || ("net" in f.lies && f.lies.of !== "units")),
       others = numbers(
         (f) =>
-          "carried" in f.lies || ("cell" in f.lies && f.lies.cell === "energy") || ("net" in f.lies && f.lies.of === "units"),
+          "carried" in f.lies ||
+          "tie" in f.lies ||
+          ("cell" in f.lies && f.lies.cell === "energy") ||
+          ("net" in f.lies && f.lies.of === "units"),
       );
     console.log(
       `${nameOf(file)}: with ${about.side} x ${about.side} squares there is room for ${many(about.room)} cells, ${Math.round(about.memory / 1e6)} MB in all. A cell inherits ${many(genes)} number${genes === 1 ? "" : "s"}, and has or remembers ${others}`,
@@ -123,11 +126,13 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
       const range =
         f.below === "side"
           ? "from 0 to below side"
-          : f.high !== undefined
-            ? `${f.low} to ${f.high}`
-            : f.low !== undefined
-              ? `at least ${f.low}`
-              : "";
+          : f.upTo
+            ? "one of the cells, counted from 1, or 0 for nobody"
+            : f.high !== undefined
+              ? `${f.low} to ${f.high}`
+              : f.low !== undefined
+                ? `at least ${f.low}`
+                : "";
       console.log(
         `  ${f.name.padEnd(long)}  ${f.kind.padEnd(4)}  ${f.shape.join(" x ").padEnd(16)}  ${[range, f.usual === undefined ? "" : "may be left out"].filter(Boolean).join(", ")}`.trimEnd(),
       );

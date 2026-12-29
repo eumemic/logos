@@ -114,6 +114,7 @@ cell
   remembers home direction                      # two numbers, home.x and home.y
   remembers guest word                          # 16 bits
   remembers coat angle                          # a number like any other; only `show` treats it as an angle
+  remembers front cell                          # one particular other cell
   hunter = sigmoid(4 * teeth)                   # a formula: can be used everywhere in `cell` and `show`
   nice(d) = sum(taste * food(d))                # a function
 
@@ -146,7 +147,7 @@ A gene can be set in the same way, `child.teeth = 0.5 * teeth`, and is then copi
 
 ## What happens in a step
 
-1. All cells look at the world as it is, and live: what stands below `each step` is worked out, and all arrows happen together. Then `dies when` is asked, with the amounts that a cell has now.
+1. Two of each square meet. All cells look at the world as it is, and live: what stands below `each step` is worked out, and all arrows happen together. Then `dies when` is asked, with the amounts that a cell has now.
 2. Those that go on living move by their `speed` and are one step older.
 3. `divides when` is asked, where they are now. New cells can't do anything before the next step.
 4. `time` goes on by one.
@@ -154,7 +155,7 @@ A gene can be set in the same way, `child.teeth = 0.5 * teeth`, and is then copi
 
 ## Others
 
-Cells never see each other one by one, only sums over all others on a square. They can take from each other, too:
+Of all others on a square a cell only knows sums. (A single one it can know better, see below.) They can take from each other, too:
 
 ```
 other.energy -> energy + 40% scraps   at 10% * bites * fit(teeth, other.skin) * other.energy
@@ -165,7 +166,35 @@ crowd = sum(other.energy)
 
 `other.x` is what each of the others has, inherits or remembers, `other.speed` and `other.age` too. How much is taken can depend on both sides as long as it can be added up: products and sums, angles (`fit(a, b)`: 1 if they are the same, 0 if opposite; `fit(a, b)^4` is choosier), rows (`sum(teeth * other.smell)`), and comparisons of few whole numbers (`if other.kind < kind then ...`). A maximum or an absolute value of something that depends on both can't, and no factor may be below 0. Nobody loses more than it has, and what one loses the others get.
 
-A number for each of the others can have a name, too: `bites = 10% * fit(teeth, other.skin)`, and then `other.energy -> energy at bites * other.energy`, or `sum(bites)`. `lost(energy)` says how much the others have taken from me. Nobody can give something to a single other cell, only put it down for all.
+A number for each of the others can have a name, too: `bites = 10% * fit(teeth, other.skin)`, and then `other.energy -> energy at bites * other.energy`, or `sum(bites)`. `lost(energy)` says how much the others have taken from me. Nobody can give something to a single other cell, only put it down for all, or let the other one take it.
+
+## One particular other cell
+
+In every step two cells of each square meet, drawn by lot: `met` is the one that I meet, if any. And a cell can remember others, each under a name of its own:
+
+```
+cell
+  remembers front cell                            # one other cell, or nobody
+  remembers back cell
+  remembers mark word
+  tie(who) = 0.3 * (distance(who) - 1) * toward(who)      # toward it, if it is more than one square away, or away from it
+
+  each step
+    if met and met.mark = mark                    # all is known of it: what it has, inherits and remembers, and its formulas
+      met.energy -> energy at 10% * met.energy    # and what it has can be taken
+    if front.energy < 0.1
+      front = nobody                              # it lets go. With front = met it would hold on to somebody else
+    speed = tie(front) + tie(back)
+
+  divides when energy > 1 and not back
+    child.front = me                              # mother and daughter hold on to each other
+    back = child
+    child inherits 50% from met                   # so many of her genes come from there, the others from her mother
+```
+
+It is only one cell, so amounts and conditions can be anything here. All that is known of it is as it was at the beginning of the step, and 0 if there is nobody. If several take from the same one, each gets its share; an arrow without `at` takes everything. Whoever has died or is more than 8 squares away is forgotten. Of a crowd only two meet in a step, so for what many do at once there is `other`.
+
+`child inherits` deals out whole genes, of a table each row by itself, of a net each unit with all that it hears; mistakes happen as always. From somebody who has died in this step nothing is inherited.
 
 ## Decisions
 
@@ -229,7 +258,7 @@ cell
 
 ## Who belongs together
 
-Nobody can ask others who they are. But those who belong together can have a word of their own, and put something down under it that nobody else finds:
+Two who meet can ask each other: `if met.mark = mark`. And those who belong together can have a word of their own, and put something down under it that nobody else finds:
 
 ```
 place
@@ -313,7 +342,8 @@ All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a
 | `angle(v)` | the angle of a direction, from 0 to 1 |
 | `turned(v, angle)` | a direction, turned by an angle (0.25: a quarter) |
 | `slope(grass)` | the direction in which there is more of it, the longer the steeper; for anything that depends on places. slope(grass, 3) compares places 3 squares away |
-| `toward(grass)` | the same with the length 1 |
+| `toward(grass)` | the same with the length 1; toward(front): the direction in which a single other cell is |
+| `distance(front)` | how far away a single other cell is, in squares; 0 if there is nobody. (Between two directions it is length(v - w).) |
 | `smooth(grass)` | what lies at places, worked out from the four nearest squares instead of only one; slope and toward do that by themselves |
 | `random()` | a number from 0 to 1, each time another one; random(4): a row of 4 |
 | `chance(10%)` | true in so many cases |
@@ -343,4 +373,7 @@ All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a
 | `y` | in `place`: how far below the middle, in squares |
 | `pi` | 3.14159 |
 | `mutation` | how often a gene changes when it is copied (0 in a run without mutations) |
+| `met` | the one other cell that a cell meets in this step, if any |
+| `nobody` | no cell: front = nobody |
+| `me` | the cell itself, for a daughter who is to remember her mother: child.front = me |
 <!-- end of words -->

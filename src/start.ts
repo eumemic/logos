@@ -18,7 +18,8 @@ export interface One {
   x: number;
   y: number;
   side: number;
-  /** For cells: what has been said before about this one, by the names of the laws. */
+  /** For cells: the how manyth it is, counted from 1 (so one can remember another one: `front: ({ number }) => number - 1`; 0 is nobody), and what has been said before about it, by the names of the laws. */
+  number: number;
   cell: Record<string, number | number[]>;
 }
 export interface Recipe {
@@ -223,6 +224,7 @@ export function start(
         x: (i % about.side) + 0.5 - about.side / 2,
         y: Math.floor(i / about.side) + 0.5 - about.side / 2,
         side: about.side,
+        number: i + 1,
         cell: isPlace(f) ? {} : known(i),
       });
       const v = Array.isArray(told) ? told.flat() : told;

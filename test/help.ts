@@ -42,6 +42,12 @@ export function anything(compiled: Compiled, cells: number, seed = 1): State {
     if ("cell" in lies && lies.cell === "energy") cell[own] = { from: 0.2, to: 2 };
     if ("carried" in lies)
       cell[own] = kind === "BOOL" ? { from: 0, to: 2 } : kind === "U16" ? { from: 0, to: 65535 } : { from: 0, to: 1 };
+    // Somebody or nobody, close by or far away, but never itself
+    if ("tie" in lies)
+      cell[own] = ({ random, number }) => {
+        const one = Math.floor(random() * (cells + 1));
+        return one === number ? 0 : one;
+      };
   }
   return start(compiled, { cells, seed, place, cell });
 }

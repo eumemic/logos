@@ -1,8 +1,8 @@
 // What laws mean: works out a step of a world without any program for a card, straight from what laws.ts makes of a text, one number after the other, as plainly as possible.
 // It knows nothing of how wgsl.ts writes programs, so a mistake there shows: then the two come to different results. A mistake in laws.ts doesn't.
 // It calculates with more digits than a card, so results are only nearly the same. How genes are copied with mistakes and how a soup is stirred, it doesn't know.
-import { Carried, node, num, Water } from "../src/graph.ts";
-import type { Gene, Net, Num, Rule, XY } from "../src/graph.ts";
+import { Carried, Gene, Net, node, num, Water } from "../src/graph.ts";
+import type { Num, Rule, XY } from "../src/graph.ts";
 import { hash } from "../src/math.ts";
 import type { Field, State } from "../src/state.ts";
 import type { WorldRule } from "../src/wgsl.ts";
@@ -15,6 +15,8 @@ interface Weights {
   bias: number[];
 }
 export interface Cell {
+  /** The how manyth it is, counted from 1: under this number others know it. */
+  n: number;
   key: number;
   age: number;
   x: number;
@@ -47,8 +49,8 @@ type Value = number | boolean | (number | boolean)[];
 export function moment(form: Field[], state: State): Moment {
   const { side, time, seed } = state,
     out: Moment = { side, time, seed: seed ?? 0, water: new Map(), soup: [], cells: [] };
-  out.cells = Array.from({ length: state.cells }, () => ({
-    ...{ key: 0, age: 0, x: 0, y: 0, speed: { x: 0, y: 0 }, energy: 0 },
+  out.cells = Array.from({ length: state.cells }, (_, i) => ({
+    ...{ n: i + 1, key: 0, age: 0, x: 0, y: 0, speed: { x: 0, y: 0 }, energy: 0 },
     has: new Map(),
     nets: new Map(),
   }));
@@ -74,7 +76,8 @@ export function moment(form: Field[], state: State): Moment {
           const half = (k: number) => v.filter((_, j) => j % 2 === k);
           cell.has.set(lies.carried, lies.second ? half(0) : v);
           if (lies.second) cell.has.set(lies.second, half(1));
-        } else if (!("cell" in lies)) return;
+        } else if ("tie" in lies) cell.has.set(lies.tie, v);
+        else if (!("cell" in lies)) return;
         else if (lies.cell === "place") [cell.x, cell.y] = v;
         else if (lies.cell === "speed") [cell.speed.x, cell.speed.y] = v;
         else if (lies.cell === "age" || lies.cell === "key" || lies.cell === "energy") cell[lies.cell] = v[0];
@@ -202,7 +205,14 @@ const SPECIAL: Record<string, (s: Step, n: Num) => Value> = {
   },
   // a cell
   cell: ({ cell }, n) =>
-    n.data === "speed.x" ? cell.speed.x : n.data === "speed.y" ? cell.speed.y : cell[n.data as "energy" | "age"],
+    ({
+      "speed.x": cell.speed.x,
+      "speed.y": cell.speed.y,
+      "place.x": cell.x,
+      "place.y": cell.y,
+      energy: cell.energy,
+      age: cell.age,
+    })[n.data as string]!,
   gene: (s, n) => row(n, (e) => s.cell.has.get(n.data)![e]),
   held: (s, n) => row(n, (e) => s.cell.has.get(n.data[1])![e]),
   net: (s, n) => s.think(n),
@@ -210,6 +220,18 @@ const SPECIAL: Record<string, (s: Step, n: Num) => Value> = {
     s.value(n.args[0]);
     return s.told.get(n.data[0])?.[n.data[1]] ?? row(n, () => 0);
   },
+  // single other cells: their numbers, or 0
+  met: (s) => s.met.get(s.cell.n) ?? 0,
+  tied: (s, n) => s.cell.has.get(n.data)![0],
+  me: (s) => s.cell.n,
+  born: (s) => s.daughter,
+  seen(s, n) {
+    const who = s.number(n.args[0]);
+    return who ? s.saysOf(who, n.data) : row(n, () => (n.kind === "b" ? false : 0));
+  },
+  wanted: (s, n) => s.wanted[n.data][s.cell.n - 1] / ONE,
+  stand: (s, n) => s.place[n.data as "x" | "y"],
+  around: (s, n) => s.around(s.number(n.args[0])),
   // places. here: what lies there when places follow their law
   spot: (s, n) => s.place[n.data as "x" | "y"] - s.side / 2,
   same: (s, n) => s.there(n.args) === s.own,
@@ -265,6 +287,13 @@ export class Step {
   wishes = new Map<Num, Float64Array>();
   eager = new Map<number, number>();
   lying = new Map<Water, Float64Array>();
+  /** All cells as they are at the beginning of the step, by their numbers, and what they have said about themselves; who meets whom; and how much others want of each of them alone. */
+  first: Cell[] = [];
+  said = new Map<number, Map<Num, Value>>();
+  met = new Map<number, number>();
+  wanted: Float64Array[] = [];
+  /** The number of the daughter who is just being born. */
+  daughter = 0;
   /** How far one may look. */
   limit: (v: number) => number = near;
   constructor(world: WorldRule, before: Moment) {
@@ -280,11 +309,19 @@ export class Step {
   /** What the world is like after it, except for the soup. */
   go(): Moment {
     const { side, seed, soup } = this,
-      cells = this.before.cells.map(copy);
+      cells = (this.first = this.before.cells.map(copy));
+    this.forget(cells);
+    this.meet(cells);
     this.ask(cells);
     const all = this.divide(this.live(cells));
     this.time++;
     this.flow();
+    // They are counted anew, and whoever has died is remembered by nobody
+    const now = new Map(all.map((cell, k) => [cell.n, k + 1]));
+    all.forEach((cell, k) => {
+      cell.n = k + 1;
+      for (const [part, v] of cell.has) if (isTie(part)) cell.has.set(part, [now.get(v[0]) ?? 0]);
+    });
     return { side, seed, soup, time: this.time, water: this.water, cells: all };
   }
 
@@ -431,10 +468,85 @@ export class Step {
     return all;
   }
 
+  // --- single others
+
+  /** How far it is around the world, the shorter way. */
+  around(d: number): number {
+    return d - Math.floor(d / this.side + 0.5) * this.side;
+  }
+  /** Whoever is more than 8 squares away is forgotten. */
+  forget(cells: Cell[]): void {
+    for (const { x, y, has } of cells)
+      for (const [part, [who]] of has) {
+        if (!isTie(part) || !who) continue;
+        const it = cells[who - 1];
+        if (Math.hypot(this.around(it.x - x), this.around(it.y - y)) > 8) has.set(part, [0]);
+      }
+  }
+  /** Two cells of each square meet, whoever has the highest lot and whoever has the lowest; nobody does if two of them have the same. */
+  meet(cells: Cell[]): void {
+    const shuffle = hash((this.time ^ hash((this.seed ^ 0x6d6574) >>> 0)) >>> 0);
+    for (const all of Map.groupBy(cells, ({ x, y }) => this.squareAt(x, y)).values()) {
+      const lots = all.map(({ key }) => hash((key ^ shuffle) >>> 0) >>> 1),
+        [high, low] = [Math.max(...lots), Math.min(...lots)].map((lot) => all.filter((_, k) => lots[k] === lot));
+      if (all.length < 2 || high.length > 1 || low.length > 1) continue;
+      this.met.set(high[0].n, low[0].n);
+      this.met.set(low[0].n, high[0].n);
+    }
+  }
+  /** What the cell with this number says about itself, as it is at the beginning of the step. */
+  saysOf(who: number, v: Num): Value {
+    const { cell, luck, place, own, known, told, thought } = this;
+    this.be(this.first[who - 1]);
+    if (!this.said.has(who)) this.said.set(who, this.known);
+    this.known = this.said.get(who)!;
+    const says = this.value(v);
+    Object.assign(this, { cell, luck, place, own, known, told, thought });
+    return says;
+  }
+  /** Some of a daughter's genes come from another cell, if that one is still alive: whole genes, of a table each row by itself, of a net each unit with all that it hears, and each number that it says. */
+  deal(daughter: Cell, from: Cell, share: number): void {
+    const { parts } = this.world,
+      nets = parts.filter((p) => p instanceof Net),
+      genes = parts.filter((p) => p instanceof Gene),
+      base = hash((this.luck ^ 0x6465616c) >>> 0);
+    let k = 0;
+    const comes = () => (hash((base ^ Math.imul(k++, 0x9e3779b1)) >>> 0) >>> 8) / 2 ** 24 < share,
+      swap = (to: number[], its: number[], row: number, wide: number) =>
+        to.splice(row * wide, wide, ...its.slice(row * wide, (row + 1) * wide));
+    for (const net of nets) {
+      const its = from.nets.get(net)!,
+        old = daughter.nets.get(net)!,
+        to = { units: old.units, senses: [...old.senses], loops: [...old.loops], says: [...old.says], bias: [...old.bias] };
+      daughter.nets.set(net, to);
+      for (let u = 0; u < net.units; u++)
+        if (comes()) {
+          swap(to.senses, its.senses, u, net.senses);
+          swap(to.loops, its.loops, u, net.units);
+        }
+      for (let r = 0; r < its.bias.length; r++)
+        if (comes()) {
+          swap(to.says, its.says, r, net.units);
+          swap(to.bias, its.bias, r, 1);
+        }
+    }
+    for (const gene of [...genes.filter((g) => g.n > 1), ...genes.filter((g) => g.n === 1)])
+      for (let r = 0; r < gene.n / gene.row; r++) if (comes()) swap(daughter.has.get(gene)!, from.has.get(gene)!, r, gene.row);
+  }
+
   // --- asking: in the first round what depends on nobody else, then what depends on what others have put down in the round before
 
   roundOf(ends: Num[]): number {
-    return Math.max(0, ...everything(ends).map((n) => (n.op === "total" ? 1 + this.roundOfTotal(n.data) : 0)));
+    const { wants } = this.world.lives.rule,
+      from = (n: Num): number =>
+        n.op === "total"
+          ? 1 + this.roundOfTotal(n.data)
+          : n.op === "wanted"
+            ? 1 + Math.max(...wants.filter(([what]) => what === n.data).map(([, ...of]) => this.roundOf(of)))
+            : n.op === "seen"
+              ? this.roundOf([n.data])
+              : 0;
+    return Math.max(0, ...everything(ends).map(from));
   }
   roundOfTotal(k: number): number {
     const [much, off] = this.world.lives.rule.totals[k];
@@ -442,9 +554,11 @@ export class Step {
     return this.rounds.get(k)!;
   }
   ask(cells: Cell[]): void {
-    const { totals, takes, scoops } = this.world.lives.rule,
+    const { totals, takes, scoops, wants, singles } = this.world.lives.rule,
       wanted = [...takes, ...scoops].map((t): [Num, number] => [t, this.roundOf(t.args)]),
-      last = Math.max(0, ...totals.map((_, k) => this.roundOfTotal(k)), ...wanted.map(([, round]) => round));
+      single = wants.map(([, ...of]) => this.roundOf(of)),
+      last = Math.max(0, ...totals.map((_, k) => this.roundOfTotal(k)), ...wanted.map(([, round]) => round), ...single);
+    this.wanted = Array.from({ length: singles }, () => new Float64Array(cells.length));
     this.totals = totals.map(() => new Float64Array(this.side ** 2));
     this.wishes = new Map(takes.map((t) => [t, new Float64Array(this.side ** 2 * t.shape)]));
     for (let round = 0; round <= last; round++)
@@ -454,6 +568,10 @@ export class Step {
           if (this.roundOfTotal(k) === round) this.totals[k][this.there(pair(off))] += Math.round(this.number(much) * ONE);
         });
         for (const [t, when] of wanted) if (when === round) this.wish(t);
+        wants.forEach(([what, who, much], k) => {
+          if (single[k] === round && this.value(who))
+            this.wanted[what][this.number(who) - 1] += Math.round(this.number(much) * ONE);
+        });
       }
   }
   /** How eagerly the cell wants something from a square. */
@@ -561,19 +679,23 @@ export class Step {
   // --- births, from what cells carry once they have lived, and where they have gone
 
   divide(cells: Cell[]): Cell[] {
-    const { rule, when, away, mine, child } = this.world.splits,
+    const { rule, when, away, mine, child, from } = this.world.splits,
       ready = cells.filter((cell) => (this.be(cell, true), this.value(when))),
       free = this.world.cells - Math.min(cells.length, this.world.cells),
       born: Cell[] = [];
-    const mothers = new Map<Cell, Cell>();
+    const mothers = new Map<Cell, Cell>(),
+      alive = new Set(cells.map((cell) => cell.n));
     for (const mother of ready) {
       this.be(mother, true);
       if (chance(this.luck, 9000) * ready.length >= free) continue; // no room
       this.give(rule.gives);
       const daughter = this.moved(copy(mother), { x: this.number(away.x), y: this.number(away.y) }),
         after = copy(mother);
+      daughter.n = this.daughter = this.first.length + born.length + 1;
       daughter.age = 0;
       daughter.key = Math.max(hash((this.luck ^ 0x6b6579) >>> 0), 1);
+      const other = from ? this.number(from.who) : 0;
+      if (alive.has(other)) this.deal(daughter, this.first[other - 1], this.number(from!.share));
       this.put(after, mine);
       this.put(daughter, child);
       mothers.set(mother, after);
@@ -588,6 +710,8 @@ const copy = (cell: Cell): Cell => ({
   has: new Map([...cell.has].map(([k, v]) => [k, [...v]])),
   nets: new Map([...cell.nets].map(([k, v]) => [k, { ...v, units: [...v.units] }])),
 });
+/** Does it hold whom a cell remembers? */
+const isTie = (part: Carried | Gene): boolean => part instanceof Carried && part.cell;
 
 /** What is different, and how often: ["energy of 12 of 600 cells"]. A few always are, and aren't told: where a number lies close to a limit, rounding decides on which side. */
 export function differences(a: Moment, b: Moment): string[] {
@@ -614,11 +738,22 @@ export function differences(a: Moment, b: Moment): string[] {
   cells("place", (x, y) => Math.max(round(x.x - y.x), round(x.y - y.y)) < 2e-3);
   cells("speed", (x, y) => Math.max(Math.abs(x.speed.x - y.speed.x), Math.abs(x.speed.y - y.speed.y)) < 2e-3);
   for (const part of a.cells[0]?.has.keys() ?? []) {
+    if (isTie(part)) {
+      const key = ({ cells }: Moment, cell: Cell) => cells[cell.has.get(part)![0] - 1]?.key;
+      cells(part.name, (x, y) => key(a, x) === key(b, y));
+      continue;
+    }
     const [least, much] = part instanceof Carried ? [0.1, 0.01] : [1, 0.002];
     cells(part.name, (x, y) => x.has.get(part)!.every((v, k) => close(v, y.has.get(part)![k], least, much)));
   }
-  for (const net of a.cells[0]?.nets.keys() ?? [])
+  for (const net of a.cells[0]?.nets.keys() ?? []) {
     cells(net.name, (x, y) => x.nets.get(net)!.units.every((v, k) => close(v, y.nets.get(net)!.units[k], 1, 1e-3)));
+    cells(`${net.name}, its weights`, (x, y) =>
+      (["senses", "loops", "says", "bias"] as const).every((of) =>
+        x.nets.get(net)![of].every((v, k) => close(v, y.nets.get(net)![of][k], 1, 0.002)),
+      ),
+    );
+  }
   for (const [water, all] of a.water) {
     const other = b.water.get(water)!;
     tell(`place ${water.name}`, all.filter((v, k) => !close(v, other[k], 0.01, 2e-3)).length, all.length, 0.001 * all.length);

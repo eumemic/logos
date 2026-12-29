@@ -7,7 +7,7 @@ import { keysOf, PASTS, plan } from "./births.ts";
 import type { Births, Family, Past, Round } from "./births.ts";
 import { hash } from "./math.ts";
 import { compiledPast } from "./past.ts";
-import { connectionAt, geneAt, roundUp } from "./places.ts";
+import { connectionAt, FRESH, geneAt, roundUp } from "./places.ts";
 import type { Carried, Gene, Net, Soup, Water } from "./graph.ts";
 import type { Compiled, NetPlaces } from "./compile.ts";
 import { VERSION as LAWS } from "./version.ts";
@@ -48,6 +48,8 @@ export interface Field {
   high?: number;
   /** Has to be smaller than this. */
   below?: "side";
+  /** Says which cell of this state somebody remembers: 1 is the first one, 0 nobody. */
+  upTo?: "cells";
   /** What stands there if somebody leaves the list out. Without this it can't be left out. */
   usual?: "0" | "chance";
   /** Where the numbers are while the world runs. */
@@ -59,6 +61,7 @@ type Lies =
   | { cell: keyof typeof CELL }
   | { gene: Gene }
   | { carried: Carried; second?: Carried }
+  | { tie: Carried }
   | { net: Net; of: "units" | "senses" | "loops" | "says" | "bias" }
   | { births: keyof Births };
 /** A state in the memory of a card. If some places are empty, their cells are 0. */
@@ -513,6 +516,14 @@ function allMisfits(compiled: Compiled, state: State): string[] {
       wrong.push(`\`${f.name}\` should be ${f.kind}, ${said(shape)}, and is ${l.kind}, ${said(l.shape)}.`);
       continue;
     }
+    if (f.upTo) {
+      const odd = l.data.findIndex((v: number, i: number) => v > state.cells || v === i + 1);
+      if (odd >= 0)
+        wrong.push(
+          `\`${f.name}\`: cell ${odd} remembers ${l.data[odd] === odd + 1 ? "itself" : `the cell with the number ${l.data[odd]}, and there are ${state.cells}`}. (They are counted from 1 there, and 0 is nobody.)`,
+        );
+      continue;
+    }
     const [first, many] = outside(l, f, state.side),
       row = size(shape.slice(f.name.startsWith("place.") ? 2 : 1)) || 1;
     if (many) {
@@ -583,6 +594,7 @@ function placesOf(
     return lies.of === "units"
       ? { carried: row(carried.get(lies.net)!, n) }
       : { genes: weights(lies.net, nets.get(lies.net)!, lies.of) };
+  if ("tie" in lies) return { carried: row(carried.get(lies.tie)!, 1) };
   if (!("carried" in lies)) throw new Error("These don't belong to cells.");
   const { second } = lies,
     at = carried.get(lies.carried)!;
@@ -644,6 +656,10 @@ export function toCard(compiled: Compiled, state: State, seed: number): Arrival 
     }
     const [own, many] = "carried" in where ? [where.carried, about.state] : [where.cell, 8],
       row = own.length;
+    if ("tie" in lies) {
+      for (let i = 0; i < n; i++) carried[at[i] * many + own[0]] = data[i] ? (at[data[i] - 1] + 1) | FRESH : 0;
+      continue;
+    }
     for (let i = 0; i < n; i++)
       for (let k = 0; k < row; k++) {
         const v = data[i * row + k],
@@ -685,6 +701,7 @@ export function fromCard(
       return 0;
     });
   const out: State = { side: about.side, cells: live.length, time, seed, lists: {} };
+  let numbers: Uint32Array | null = null; // which number the cell at a place has in this state, counted from 1
   if (since) {
     const { from, first, mother, step, who, past } = since.family.of(live),
       list = (data: ArrayLike<number>): List => ({ kind: "U32", shape: [data.length], data: Uint32Array.from(data) });
@@ -718,6 +735,19 @@ export function fromCard(
     if ("births" in lies) continue;
     const where = placesOf(f, places);
     let to = 0;
+    if ("tie" in lies) {
+      if (!numbers) {
+        numbers = new Uint32Array(end);
+        for (let k = 0; k < live.length; k++) numbers[live[k]] = k + 1;
+      }
+      // Whoever has died in the last step is remembered by nobody any more, and neither is somebody who has taken its place since
+      for (const w of live) {
+        const v = carried[w * about.state + places.carried.get(lies.tie)!],
+          p = (v & (FRESH - 1)) - 1;
+        data[to++] = v && cells[8 * p + 6] && (v >= FRESH || cells[8 * p + 5]) ? numbers[p] : 0;
+      }
+      continue;
+    }
     if ("genes" in where) {
       const worth = worths(),
         halves = new Uint16Array(genes!.buffer, genes!.byteOffset, 2 * genes!.length);

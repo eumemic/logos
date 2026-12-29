@@ -27,3 +27,6 @@ export function placesInNet(net: Net, from: number): NetPlaces {
   }
   return { from, wide, bias, each, out, many: first, outputs, end: out + roundUp(first, TILE) * each };
 }
+/** A cell remembers another one by its place in memory plus one; 0: nobody. FRESH is added if that one has just been born, or comes from a state: then nobody has to look whether somebody else has taken its place in the meantime.
+ *  (So a place lies below that. There are 4,194,240 at most. And both together are a number that an f32 can hold.) */
+export const FRESH = 0x800000;

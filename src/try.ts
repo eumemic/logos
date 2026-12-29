@@ -70,7 +70,9 @@ export function averages({ form }: Compiled, { lists, cells, side }: State): Mea
         }
         return { mean: mean / (places ? 1 : at.length), spread: places ? null : spread / at.length };
       };
-    if ("water" in f.lies && f.lies.water.turns) out.push({ name: own, mean: (2 / 3) * of([0, 1, 2]).mean, spread: null });
+    if ("tie" in f.lies)
+      out.push({ name: `${own} (somebody)`, mean: Array.from(data).filter(Boolean).length / many, spread: null });
+    else if ("water" in f.lies && f.lies.water.turns) out.push({ name: own, mean: (2 / 3) * of([0, 1, 2]).mean, spread: null });
     else if (f.kind === "U16") out.push({ name: `${own} (different ones)`, mean: new Set(data).size, spread: null });
     else if (row === 1) out.push({ name: own, ...of([0]) });
     else if (row <= 6) for (let k = 0; k < row; k++) out.push({ name: `${own}[${f.names?.[k] ?? k}]`, ...of([k]) });

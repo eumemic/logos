@@ -1,0 +1,24 @@
+# Mouths. Whoever has the larger mouth swallows the one it meets, with everything that it has.
+place
+  has grass  spreads 10%
+  has scent  worth 0, fades 5%, spreads 80%
+  -> grass   at 0.06 * max(grass, 0.01) * (1 - grass)
+
+cell
+  has energy
+  inherits mouth within 0 to 1
+  inherits to_grass, to_scent
+
+  each step
+    grass -> energy           at 25% * (1 - mouth)^1.5 * grass
+    met.energy -> 80% energy  at if mouth > met.mouth + 0.2 then met.energy else 0
+    energy -> nothing         at 0.012
+    -> scent                  at 0.1
+    speed = 0.5 * unit(to_grass * toward(grass) + to_scent * toward(scent) + jitter())
+
+  divides when energy > 1
+  dies when energy = 0 or lost(energy) > 0
+
+show
+  cells by mouth
+  places by grass, scent / 4

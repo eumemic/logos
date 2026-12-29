@@ -52,8 +52,9 @@ export interface Word {
   soup?: boolean;
   loses?: boolean;
   counts?: boolean;
-  /** It is about what lies at places with an angle. */
+  /** It is about what lies at places with an angle, or about another cell. */
   turns?: boolean;
+  knows?: boolean;
   /** It came later than others, so something in the laws may have the same name, and goes first. */
   later?: boolean;
 }
@@ -96,7 +97,6 @@ export const ELSEWHERE: Record<string, string> = {
   relu: "max(x, 0)",
   step: "if x > 0 then 1 else 0",
   heaviside: "if x > 0 then 1 else 0",
-  distance: "length(v - w)",
   neighbors: "`others` says how many other cells are on the square, and near(2) how many there are within 2 squares.",
   neighbours: "`others` says how many other cells are on the square, and near(2) how many there are within 2 squares.",
 };
@@ -283,7 +283,19 @@ export const functions: Record<string, Word> = {
     like: "slope(grass)",
     says: "the direction in which there is more of it, the longer the steeper; for anything that depends on places. slope(grass, 3) compares places 3 squares away",
   },
-  toward: { args: [1, 2], lies: true, like: "toward(grass)", says: "the same with the length 1" },
+  toward: {
+    args: [1, 2],
+    lies: true,
+    like: "toward(grass)",
+    says: "the same with the length 1; toward(front): the direction in which a single other cell is",
+  },
+  distance: {
+    args: [1, 1],
+    knows: true,
+    later: true,
+    like: "distance(front)",
+    says: "how far away a single other cell is, in squares; 0 if there is nobody. (Between two directions it is length(v - w).)",
+  },
   smooth: {
     args: [1, 1],
     lies: true,
@@ -399,4 +411,9 @@ export const values: Record<string, string> = {
   y: "in `place`: how far below the middle, in squares",
   pi: "3.14159",
   mutation: "how often a gene changes when it is copied (0 in a run without mutations)",
+  met: "the one other cell that a cell meets in this step, if any",
+  nobody: "no cell: front = nobody",
+  me: "the cell itself, for a daughter who is to remember her mother: child.front = me",
 };
+/** Those that came later than others, so something in the laws may have the same name, and goes first. */
+export const LATER = ["met", "nobody", "me"];

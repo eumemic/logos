@@ -7,6 +7,8 @@ import { mark } from "../src/state.ts";
 import type { List, State } from "../src/state.ts";
 import { anything, lawsOf } from "./help.ts";
 
+/** The lists that say whom a cell remembers, in the texts that are used here. */
+const TIES = ["cell.front", "cell.back"];
 /** Puts small worlds of the same laws side by side, row by row. */
 export function beside(all: State[], across: number): State {
   const D = all[0].side,
@@ -37,6 +39,7 @@ export function beside(all: State[], across: number): State {
             data[at + 2 * i] += (k % across) * D;
             data[at + 2 * i + 1] += Math.floor(k / across) * D;
           }
+        if (TIES.includes(name)) for (let i = at; i < at + s.cells; i++) if (data[i]) data[i] += at;
         at += of(s).length;
       });
       out.lists[name] = { ...first, shape: [out.cells, ...first.shape.slice(1)], data };
@@ -68,13 +71,29 @@ export function dishOf(state: State, D: number, dx: number, dy: number): State {
         data = new Numbers(who.length * row);
       who.forEach((i, k) => data.set(from.subarray(i * row, (i + 1) * row), k * row));
       if (name === "cell.place") for (let i = 0; i < data.length; i++) data[i] -= (i % 2 ? dy : dx) * D;
+      if (TIES.includes(name)) for (let i = 0; i < data.length; i++) data[i] = data[i] && who.indexOf(data[i] - 1) + 1;
       lists[name] = { ...l, shape: [who.length, ...l.shape.slice(1)], data };
     }
   }
   return { side: D, cells: who.length, time: state.time, seed: null, lists };
 }
 const D = 32;
-for (const name of ["genesnet", "trade2", "nets", "river", "winds", "bite", "far", "law2", "large", "3289", "3286", "3267"])
+for (const name of [
+  "genesnet",
+  "trade2",
+  "nets",
+  "river",
+  "winds",
+  "bite",
+  "far",
+  "law2",
+  "large",
+  "threads",
+  "mouths",
+  "3289",
+  "3286",
+  "3267",
+])
   test(`${name}: a small world is the same alone and as one of 16 side by side`, async () => {
     const laws = lawsOf(name),
       alone = compile(laws, { side: D }),

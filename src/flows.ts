@@ -1,6 +1,6 @@
 // Arrows. All arrows of a step happen together at its end: their amounts are worked out from what there was at its beginning. Nobody gets more than there is. If several cells want something from the
 // same square, it is as if they came one after the other: each takes its part of what is left, and in the end all get the same for the same wish. What a cell has itself, and what it gets in this step, is paid out in the order in which the arrows are written.
-import { add, calc, div, each, listed, max, min, mul, node, num, shifted, sub, sum, where, whole, XY } from "./graph.ts";
+import { add, calc, div, each, listed, max, min, mul, node, num, seen, shifted, sub, sum, where, whole, XY } from "./graph.ts";
 import type { Num, Rule, Soup, Water } from "./graph.ts";
 import { fixed } from "./facts.ts";
 import type { At } from "./parse.ts";
@@ -21,8 +21,8 @@ export interface Amount {
 }
 /** One side of an arrow. */
 export interface Side {
-  /** own: what the cell has, or in the law of a place what lies there. */
-  kind: "own" | "water" | "soup" | "other" | "child" | "nothing";
+  /** own: what the cell has, or in the law of a place what lies there. other: what all others on a square have. known: what a single other cell has (`who`). */
+  kind: "own" | "water" | "soup" | "other" | "known" | "child" | "nothing";
   at: At;
   /** How much of it for each unit that the arrow moves; null on the right side: what is left over. */
   share: Num | null;
@@ -33,6 +33,8 @@ export interface Side {
   off?: XY | null;
   /** Which word of a soup. */
   word?: Num | null;
+  /** Which other cell. */
+  who?: Num;
   /** If it has an angle: how much of it goes to each of the three numbers (Water, `turns`). */
   turn?: Num | null;
 }
@@ -84,6 +86,7 @@ export function itself(off?: XY | null): Num | false | null {
 }
 /** A number as it is rounded in sums over a square. Whoever takes and whoever loses have to count with the same one, or energy would come out of nothing. */
 const grain = (v: Num): Num => mul(calc("floor", add(mul(v, 65536), 0.5)), 1 / 65536);
+const upwards = (v: Num): Num => mul(calc("floor", mul(v, -65536)), -1 / 65536);
 /** My own part of a sum over a square, if that is my square. */
 export const myPart = (v: Num, off?: XY | null): Num => {
   const s = itself(off);
@@ -153,7 +156,7 @@ export function settle(
     arrivals: [Side, Num, Arrow][] = []; // in the law of places: what goes to other squares, and so comes from others
   for (const a of arrows) a.amount = a.much === null ? null : a.guard ? where(a.guard, a.much, 0) : a.much;
 
-  // --- 1. what cells on a square take from each other, each place of a row by itself
+  // --- 1. what cells take from each other, each place of a row by itself: from all others on a square, or from a single one
   /** What the cells of a square put down together. Whoever needs the same sum once more gets that one. */
   const sums = new Map(rule.totals.map(([v, off], k) => [`${v.id} ${off?.x.id} ${off?.y.id}`, k])),
     total = (v: Num, off?: XY | null) => {
@@ -161,15 +164,17 @@ export function settle(
       if (!sums.has(key)) sums.set(key, rule.totals.push([v, off ?? null]) - 1);
       return (at?: XY | null) => node("total", place(at), 1, "f", sums.get(key));
     },
-    hunts = arrows.filter((a) => a.from.some((f) => f.kind === "other")),
-    prey = new Map<Amount, { a: Arrow; pairs: Pair[]; lost: Num }[][]>(),
+    hunts = arrows.filter((a) => a.from.some((f) => f.kind === "other" || f.kind === "known")),
+    /** Who takes something: with `pairs` from all others, and `lost` is what they all take from me; or `wish` from a single cell. */
+    prey = new Map<Amount, { a: Arrow; pairs?: Pair[]; lost?: Num; wish?: Num }[][]>(),
     caught = new Map<Arrow, Num[]>();
   for (const a of hunts) {
     if (a.from.length > 1) fail("Only one thing can be taken from others in one arrow.", a.at, "Write an arrow for each.");
     const f = a.from[0],
-      { amount } = a,
       from = f.entry!,
-      k = f.pick?.k;
+      k = f.pick?.k,
+      all_ = f.who && div(seen(f.who, element(start.get(from)!, f.pick)), f.share!), // without `at`: everything that a single one has
+      amount = a.amount ?? (all_ && a.guard ? where(a.guard, all_, 0) : all_);
     if (!amount)
       return fail(
         `How much is taken from the others?`,
@@ -186,7 +191,7 @@ export function settle(
       fail(
         "This amount can be below 0, and then it would flow the other way.",
         a.muchAt ?? a.at,
-        "Make sure that no factor can: fit(teeth, other.skin) lies between 0 and 1, sigmoid(taste) too, max(taste, 0) is never below 0. (A maximum of something that depends on both sides can't be added up.)",
+        `Make sure that no factor can: fit(teeth, other.skin) lies between 0 and 1, sigmoid(taste) too, max(taste, 0) is never below 0.${f.who ? "" : " (A maximum of something that depends on both sides can't be added up.)"}`,
       );
     const wish = mul(k && !k.constant ? where(calc("==", each(from.n), k), amount, 0) : amount, f.share!);
     if (!prey.has(from))
@@ -196,6 +201,12 @@ export function settle(
       );
     prey.get(from)!.forEach((hunts, e) => {
       if (k?.constant && Number(k.data) !== e) return;
+      if (f.who) {
+        // Whoever wants everything gets it to the last crumb: otherwise something would be left when the amount is rounded
+        const all = seen(f.who, picked(start.get(from)!, e)),
+          some = picked(wish, e);
+        return void hunts.push({ a, wish: where(calc(">=", some, all), upwards(all), grain(some)) });
+      }
       const pairs = apart(picked(wish, e), (why) => fail("This amount can't be worked out.", a.muchAt ?? a.at, why));
       if (pairs.length > MOST)
         fail(
@@ -212,9 +223,16 @@ export function settle(
   for (const [entry, places] of prey) {
     const have = start.get(entry)!,
       gone = places.map((hunts, e) => {
-        const lost = positive(hunts.reduce<Num>((s, h) => add(s, h.lost), ZERO)),
-          part = min(1, div(picked(have, e), max(lost, 1e-9))); // nobody loses more than it has
+        const single = hunts.flatMap(({ a, wish }) => (wish ? [{ a, wish, who: a.from[0].who! }] : [])),
+          bitten = positive(hunts.reduce<Num>((s, h) => (h.lost ? add(s, h.lost) : s), ZERO)),
+          wanted = single.length ? node("wanted", [], 1, "f", rule.singles++) : null, // what those want of me who know me
+          its = picked(have, e),
+          both = (a: Num, b: Num) => (constant(bitten) === 0 ? b : add(a, b)),
+          /** Nobody loses more than it has. Whoever takes something from a single cell works that out for it, from the same numbers. */
+          partOf = (of: (v: Num) => Num) => min(1, div(of(its), max(wanted ? both(of(bitten), of(wanted)) : of(bitten), 1e-9))),
+          part = partOf((v) => v);
         for (const { a, pairs } of hunts) {
+          if (!pairs) continue;
           const { off } = a.from[0],
             got = pairs.reduce<Num>((s, [x, y]) => {
               const v = mul(y, part);
@@ -223,7 +241,20 @@ export function settle(
           if (!caught.has(a)) caught.set(a, []);
           caught.get(a)!.push(div(positive(got), a.from[0].share!));
         }
-        return mul(lost, part);
+        for (const { a, wish, who } of single) {
+          rule.wants.push([wanted!.data, who, wish]);
+          if (!caught.has(a)) caught.set(a, []);
+          caught.get(a)!.push(
+            div(
+              mul(
+                wish,
+                partOf((v) => seen(who, v)),
+              ),
+              a.from[0].share!,
+            ),
+          );
+        }
+        return wanted ? min(both(bitten, wanted), its) : mul(bitten, part);
       }),
       lost = entry.n > 1 ? listed(gone) : gone[0];
     after.set(entry, max(sub(have, lost), 0));

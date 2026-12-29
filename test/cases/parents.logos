@@ -1,0 +1,22 @@
+# Two parents. Whoever divides has to have met somebody, and half of the daughter's genes come from there.
+place
+  has grass  spreads 10%
+  -> grass   at 0.01 * (1 - grass)
+
+cell
+  has energy
+  inherits one within 0 to 1
+  inherits two within 0 to 1
+
+  each step
+    grass -> energy    at 25% * grass
+    energy -> nothing  at 0.012
+    speed = 0.3 * jitter()
+
+  divides when energy > 1 and met
+    child inherits 50% from met
+  dies when energy = 0
+
+show
+  cells by one, two
+  places by grass

@@ -130,6 +130,62 @@ const PARTS: Record<string, Parts> = {
     cell: "  remembers way direction\n  close = near(1.5)",
     step: "    fear = near(2) - near(1) + close(2 * unit(speed)) / 8 + near(5) / 100\n    way = slope(near(2), 3)\n    speed = 0.3 * unit(way + jitter())",
   },
+  // --- single other cells
+  "the one that is met": {
+    cell: "  remembers awake flag\n  remembers way direction\n  inherits legs whole within 0 to 5\n  wet = grass > 0.5\n  crowded = others + sum(other.energy)\n  strong(x_) = x_ * sigmoid(teeth)",
+    step: "    awake = energy > 0.5\n    way = speed\n    if met and met.door = door and met.legs < legs\n      fear = 5\n    else if met.awake and not met.wet\n      fear = met.age + met.fear / 2 + met.energy + met.crowded / 10 + met.legs + (if met.door & 3 = 2 then 1 else 0)\n    else if met\n      fear = fit(skin, met.skin) + sum(taste * met.taste) + met.taste[2] + met.taste[floor(4 * skin)] + met.speed.x + met.way.y\n    speed = 0.3 * jitter() + 0.1 * toward(met)",
+    dies: "energy = 0 or met.energy > 3",
+  },
+  "a cell that is remembered": {
+    cell: "  remembers boss cell\n  remembers rival cell\n  rich = energy / (1 + others)\n  pull(who, far) = (distance(who) - far) * toward(who)\n  chief = if boss then boss else rival",
+    step: "    if not boss\n      boss = met\n    else if boss.rich < 0.2 or chance(2%)\n      boss = nobody\n    if met and chance(30%)\n      rival = if met.teeth > teeth then met else nobody\n    fear = distance(boss) + chief.energy + (if rival then rival.age else 0) + boss.speed.y\n    speed = 0.3 * pull(boss, 1) - 0.1 * pull(rival, 0) + 0.2 * jitter()",
+    show: "show\n  cells by if boss then (if rival then 1 else 0.6) else 0",
+  },
+  "something from the one that is met": {
+    cell: "  has store[red, blue, green]\n  gives = 0.2 * sigmoid(teeth)",
+    step: "    food[0..2] -> store at 0.2 * food[0..2]\n    meal: met.energy -> 60% energy + grass at met.gives * met.energy\n    met.store -> store at 10% * fit(skin, met.skin) * met.store\n    met.store[red] -> energy at 0.05\n    met.store[best(taste[0..2])] -> 50% store[blue] at 0.1 * met.store[green]\n    met.store[0..1] -> store[1..2] at 5% * met.store[0..1]\n    fear = meal + lost(energy) + sum(lost(store))",
+    dies: "energy = 0 or lost(energy) > 0.5",
+  },
+  "something from all, from one, and from another one at once": {
+    cell: "  remembers boss cell",
+    step: "    if not boss\n      boss = met\n    other.energy -> energy at 30% * sigmoid(other.teeth) * other.energy\n    met.energy -> energy at 0.5\n    if boss and energy < 1\n      boss.energy -> energy at 40% * boss.energy\n    fear = lost(energy)",
+  },
+  "everything that one has": {
+    cell: "  has hoard",
+    step: "    grass -> hoard at 0.05 * grass\n    if teeth > met.teeth + 0.5\n      met.energy -> 80% energy\n      2 met.hoard -> 2 hoard\n    met.hoard -> grass at 0.01",
+    dies: "energy = 0 or lost(energy) > 0.1\n    hoard -> grass",
+  },
+  "what others know of others": {
+    cell: "  remembers boss cell\n  wealth = energy + 0.1 * boss.energy + sigmoid(met.fear)\n  tied = if boss then 1 else 0",
+    step: "    if not boss\n      boss = met\n    other.energy -> energy at 0.05 * sigmoid(boss.wealth) * other.energy\n    boss.energy -> energy at 0.05 * met.wealth\n    grass -> energy at 0.01 * met.wealth * grass\n    fear = 0.5 * tanh(sum(other.tied) + boss.tied + sum(other.wealth))",
+  },
+  "a net that senses another one": {
+    cell: "  remembers boss cell",
+    step: "    if not boss\n      boss = met\n    think with 6 units\n      about boss.energy, distance(boss), toward(boss), boss.taste, met.age, energy, 1\n      says push, turn\n    speed = 0.3 * sigmoid(push) * toward(boss) + 0.1 * tanh(turn) * direction(skin)",
+  },
+  "daughters and mothers who know each other": {
+    cell: "  remembers front cell\n  remembers back cell\n  remembers third cell",
+    step: "    speed = 0.2 * (distance(front) - 1) * toward(front) + 0.1 * jitter()",
+    divides:
+      "    if not back\n      child.front = me\n      back = if chance(80%) then child else met\n    else\n      child.front = back\n      child.back = nobody\n    child.third = if met then met else me\n    child.fear = distance(front) + met.energy\n    child.teeth = mix(teeth, met.teeth, 50%)\n    away = -0.5 * toward(front) + 0.1 * jitter()",
+    show: "show\n  cells by front",
+  },
+  "genes from two parents": {
+    top: "world\n  mutation = 20% by 0.5\n  swap = 5%",
+    cell: "  inherits jobs[4][food] within -2 to 2\n  inherits legs whole within 0 to 5\n  inherits signs[3] word",
+    step: "    fear = jobs[1][2] + legs + ones(signs[1])",
+    divides: "    child inherits 50% from met\n    child.skin = 0.5 * skin",
+  },
+  "genes from one who is remembered, now and then": {
+    cell: "  remembers mate cell",
+    step: "    if met.teeth > mate.teeth\n      mate = met\n    think with 4 units about grass, mate.energy, 1 says push, tone[2]\n    speed = 0.3 * tanh(push) * direction(skin)\n    mate.energy -> energy at 20% * mate.energy",
+    divides: "    if mate.energy > 0.2\n      child inherits sigmoid(mate.teeth) from mate\n    child.mate = nobody",
+    dies: "energy = 0 or chance(1%)",
+  },
+  "names like those for single others": {
+    cell: "  remembers met\n  distance(v) = length(v) / 2",
+    step: "    nobody = 0.1 * grass\n    me: grass -> energy at nobody\n    met = mix(met, me + nobody, 10%)\n    fear = distance(speed) + met",
+  },
   // --- calculating
   "a condition with everything": {
     step: "    if energy > 1 and not (grass < 0.1 or 0 < fear < 1)\n      speed = (0, 0)\n    else if grass = 0\n      speed = 0.1 * jitter()\n    else\n      fear = 1",

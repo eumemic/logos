@@ -1,0 +1,26 @@
+# Threads. Mother and daughter hold on to each other, all of a thread share what they eat, and it grows at its end.
+place
+  has food   spreads 10%
+  -> food    at 0.006 * (1 - food)
+
+cell
+  has energy
+  remembers front cell                                    # who is before me, and who behind me
+  remembers back cell
+  tie(who) = 0.3 * (distance(who) - 1) * toward(who)      # pulls from more than one square away, and pushes from less
+
+  each step
+    food -> energy          at 20% * food
+    front.energy -> energy  at 10% * front.energy
+    back.energy -> energy   at 10% * back.energy
+    energy -> nothing       at 0.012
+    speed = tie(front) + tie(back) + 0.1 * jitter()
+
+  divides when energy > 1 and not back
+    child.front = me
+    back = child
+  dies when energy = 0
+
+show
+  cells by if front then (if back then 0.5 else 1) else 0
+  places by food

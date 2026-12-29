@@ -9,14 +9,18 @@ import {
   does,
   each,
   Gene,
+  isThere,
+  length,
   listed,
   max,
   mul,
   Net,
+  nobody,
   node,
   num,
   Num,
   Rule,
+  seen,
   shifted,
   Soup,
   sub,
@@ -24,6 +28,7 @@ import {
   TURNED,
   unit,
   Water,
+  wayTo,
   where,
   whole,
   XY,
@@ -36,7 +41,7 @@ import type { Divided, WorldRule } from "./wgsl.ts";
 import type { Field, Kind } from "./state.ts";
 import type { CompileOptions, Thing } from "./compile.ts";
 import { apart, bounds, depends, picked, rebuilt } from "./pairs.ts";
-import { ELSEWHERE, functions, power, TURN, values } from "./words.ts";
+import { ELSEWHERE, functions, LATER, power, TURN, values } from "./words.ts";
 import { cellColour, placeColour } from "./look.ts";
 import { facts, fixed } from "./facts.ts";
 
@@ -53,6 +58,8 @@ export class Mistakes extends Error {
 const ENOUGH = 200_000;
 /** So many mistakes are told at once. */
 const MANY = 40;
+/** So many numbers can be known of a single other cell, and so many different amounts can be taken from it. All cells have to put them down in every step. */
+const KNOWN = 64;
 class Skip extends Error {} // something that depends on a mistake that has been reported already
 const COUNT = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
   amount = (n: number, what: string) => `${COUNT[n] ?? n} ${what}${n === 1 ? "" : "s"}`;
@@ -151,7 +158,7 @@ interface Remembered extends Base {
   what: "memory";
   n: number;
   names?: string[];
-  type: "number" | "word" | "truth" | "pair";
+  type: "number" | "word" | "truth" | "pair" | "cell";
   angle: boolean;
   carried: Carried;
   /** The second number of a direction. */
@@ -214,6 +221,8 @@ interface Env {
   smooth?: boolean;
   /** Whether other.x may stand here. */
   other: false | "sum" | "arrow";
+  /** Whether it is known here whom a cell has met, and what those are like whom it remembers. */
+  knows?: boolean;
   path: string;
   under: Formula[];
   show?: boolean;
@@ -230,6 +239,8 @@ interface Env {
   extra?: Map<string, Num>;
   child?: Map<string, Num | XY>;
   away?: XY | null;
+  /** From which other cell so many of the daughter's genes come. */
+  dealt?: { who: Num; share: Num }[];
 }
 /** `declare` says what these are. */
 const NAMED = { name: "", at: { line: 0, from: 0, to: 1 } };
@@ -314,10 +325,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
 
   // --- names
   /** Is there a function with this name that can't have another meaning in a world? */
-  const taken = (n: string): boolean => !!functions[n] && !functions[n].later;
+  const taken = (n: string): boolean => !!functions[n] && !functions[n].later,
+    /** Is there a value with this name? */
+    given_ = (n: string): boolean => !!values[n] && !LATER.includes(n);
   /** Gives a name to something. */
   function declare(n: string, at: At, entry: Entry): void {
-    if ((taken(n) && !UNCALLED.includes(entry.what)) || (values[n] && !(AT_PLACES.includes(n) && entry.inside === "cell")))
+    if ((taken(n) && !UNCALLED.includes(entry.what)) || (given_(n) && !(AT_PLACES.includes(n) && entry.inside === "cell")))
       fail(
         `\`${n}\` is ${functions[n] ? "a function" : "a word"} of the language, take another name.`,
         at,
@@ -418,25 +431,35 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
 
   // --- kinds of values
   const kind = (v: Num | XY): string =>
-    v instanceof XY
-      ? v.x.shape > 1
-        ? `a row of ${v.x.shape} directions`
-        : "a direction"
-      : v.shape > 1
-        ? `a row of ${v.shape} ${v.kind === "b" ? "times true or false" : "numbers"}`
-        : v.kind === "b"
-          ? "true or false"
-          : "a number";
+      v instanceof XY
+        ? v.x.shape > 1
+          ? `a row of ${v.x.shape} directions`
+          : "a direction"
+        : v.shape > 1
+          ? `a row of ${v.shape} ${v.kind === "b" ? "times true or false" : "numbers"}`
+          : v.kind === "b"
+            ? "true or false"
+            : v.kind === "c"
+              ? "a cell"
+              : "a number",
+    /** The same, if it is a cell. */
+    asCell = (v: Num | XY): Num | null => (v instanceof Num && v.kind === "c" ? v : null);
   const number = (v: Num | XY, at?: At, what = "a number"): Num =>
-    v instanceof Num
-      ? v.kind === "b"
-        ? where(v, 1, 0)
-        : v
-      : fail(
-          `Here should be ${what}, and this is ${kind(v)}.`,
+    asCell(v)
+      ? fail(
+          `Here should be ${what}, and this is a cell.`,
           at,
-          "length(v) says how long a direction is, v.x and v.y are its two numbers.",
-        );
+          `What is known of it are its numbers, for example ${at && /^\w+$/.test(src(at)) ? src(at) : "front"}.energy, and \`if ${at && /^\w+$/.test(src(at)) ? src(at) : "front"}\` is true if there is one.`,
+        )
+      : v instanceof Num
+        ? v.kind === "b"
+          ? where(v, 1, 0)
+          : v
+        : fail(
+            `Here should be ${what}, and this is ${kind(v)}.`,
+            at,
+            "length(v) says how long a direction is, v.x and v.y are its two numbers.",
+          );
   const single = (v: Num | XY, at: At, what?: string): Num =>
     number(v, at, what).shape === 1
       ? number(v, at)
@@ -445,8 +468,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           at,
           "sum(row) adds a row up, row[2] is one of its numbers.",
         );
-  const truth = (v: Num | XY, at: At): Num =>
-    v instanceof Num && v.kind === "b"
+  const truth = (v: Num | XY, at: At): Num => {
+    const who = asCell(v);
+    if (who) return isThere(who);
+    return v instanceof Num && v.kind === "b"
       ? v
       : fail(
           `Here should be a condition, and this is ${kind(v)}.`,
@@ -455,6 +480,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             ? `If it is to be true or false, say so where it is declared: remembers ${src(at)} flag. Or compare it: ${src(at)} > 0`
             : "For example: energy > 1",
         );
+  };
   const constant = (n: Expr, what = "This"): number => {
     const v = ev(n, base("top", {}));
     if (!(v instanceof Num) || !v.constant)
@@ -550,7 +576,13 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           [a, n.a],
           [b, n.b],
         ] as const)
-          if (v instanceof XY)
+          if (asCell(v))
+            fail(
+              "Cells can't be compared, and this is one.",
+              m.at,
+              "`if front` is true if there is one, and `if not front` if there is none. To recognize each other they need something that can be compared: remembers mark word, and then met.mark = mark",
+            );
+          else if (v instanceof XY)
             fail(
               `Directions can't be compared, and this is one.`,
               m.at,
@@ -608,6 +640,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       else if (zero(b)) b = new XY(0, 0);
       else fail(`In one case this is ${kind(a)}, in the other ${kind(b)}.`, nb.at);
     }
+    if (!asCell(a) !== !asCell(b)) fail(`In one case this is ${kind(a)}, in the other ${kind(b)}.`, nb.at);
     if (a instanceof Num && b instanceof Num && (a.kind === "b") !== (b.kind === "b")) {
       a = number(a, na.at);
       b = number(b, nb.at);
@@ -770,11 +803,119 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       case "other":
         return fail("`other` stands for the other cells on the square: other.energy", n.at);
       case "child":
-        return fail("`child` stands for the daughter: child.energy", n.at);
+        return env.child ? node("born", [], 1, "c") : fail("`child` stands for the daughter: child.energy", n.at);
+      case "nobody":
+        return nobody();
+      case "me":
+        return env.child
+          ? node("me", [], 1, "c")
+          : fail(
+              "`me` only has a meaning below `divides when`, for a daughter who is to remember her mother: child.front = me",
+              n.at,
+            );
+      case "met":
+        if (inside === "place") fail("A place knows nothing about the cells on it.", n.at);
+        if (inside === "top") fail("`met` isn't known before the world runs.", n.at);
+        if (!env.knows) unknownHere(n.at);
+        return node("met", [], 1, "c");
     }
     if (functions[n.name]) fail(`\`${n.name}\` is a function: ${functions[n.name].like}`, n.at);
     return unknown(n.name, n.at, env);
   }
+  const unknownHere = (at: At): never =>
+    fail(
+      "What a cell knows of a single other one is only known while it lives: below `each step`, and in `dies when` and `divides when`.",
+      at,
+      "To use it elsewhere, remember it.",
+    );
+  const foreign = (at: At): never =>
+    fail(
+      "Whom another cell remembers can't be known.",
+      at,
+      "What that one is like can be told, though, by a formula of the cell: far = distance(front), and then met.far",
+    );
+  /** Does this stand for a cell? That is asked where something else would be done with places or amounts; it isn't worked out. */
+  const aCell = (n: Expr, env: Env, under: Entry[] = []): boolean => {
+    charge(1, n.at);
+    if (n.t === "if") return aCell(n.yes, env, under) || aCell(n.no, env, under);
+    if (n.t !== "name") return false;
+    const p = env.params?.get(n.name),
+      v = env.vars.get(n.name),
+      e = names.get(n.name);
+    if (p) return p.value ? !!asCell(p.value) : aCell(p.ast!, p.env!, under);
+    if (v) return !!v.value && !!asCell(v.value);
+    if (e?.what === "memory") return e.type === "cell";
+    if (e?.what === "formula")
+      return !e.params && !under.includes(e) && aCell(e.value, { ...env, vars: new Map(), params: null }, [...under, e]);
+    return !e && ["met", "me", "child", "nobody"].includes(n.name);
+  };
+  let atFirst: State = {}; // what every cell has at the beginning of a step
+  const numbers = new Set<Num>(); // what is known of single others
+  /** Something that a single other cell has, inherits or remembers: what it says about itself. */
+  function known(who: Num, n: Extract<Expr, { t: "dot" }>, env: Env, all = false): Num | XY {
+    const e = names.get(n.name),
+      whose = src(n.of.at);
+    if (!env.knows) unknownHere(n.at);
+    if (has(who, "born"))
+      fail(
+        "Nothing is known of the daughter yet: she begins to live in the next step.",
+        n.at,
+        `What she gets can be said: child.${n.name} = ...`,
+      );
+    if (has(who, "me")) fail(`\`${whose}\` is the cell itself.`, n.at, `Its own is just \`${n.name}\`.`);
+    if (n.name !== "speed" && n.name !== "age") {
+      if (!e) {
+        if (env.vars.has(n.name))
+          fail(
+            `\`${n.name}\` is worked out in this step, and the others are just doing the same.`,
+            n.nameAt,
+            "Make it a formula of the cell (outside of `each step`), or let cells remember it.",
+          );
+        return unknown(n.name, n.nameAt, env);
+      }
+      if (e.what === "broken") throw new Skip();
+      if (e.what === "water" || e.what === "soup") fail(`\`${n.name}\` lies at places, cells don't have it.`, n.nameAt);
+      used.add(n.name);
+    }
+    const v =
+      all && e?.what === "gene"
+        ? atFirst.gene!(e)
+        : ev(
+            { t: "name", name: n.name, at: n.nameAt },
+            {
+              ...env,
+              vars: new Map(),
+              params: null,
+              other: false,
+              shift: null,
+              smooth: false,
+              losses: false,
+              child: undefined,
+              state: atFirst,
+            },
+          );
+    if (asCell(v)) return foreign(n.at);
+    const note = (x: Num) => {
+      if (x.op !== "gene" && x.args[0]?.op !== "gene") numbers.add(x);
+      if ([...numbers].reduce((sum, x) => sum + x.shape, 0) > KNOWN)
+        fail(
+          `Of each cell others can know ${KNOWN} numbers at most, beside what it inherits.`,
+          n.at,
+          "All cells have to put them down for others in every step. Of a row take what is needed: front.store[red].",
+        );
+      return seen(who, x);
+    };
+    return v instanceof XY ? new XY(note(v.x), note(v.y)) : note(v);
+  }
+  /** Is this somewhere in it? */
+  const has = (v: Num, op: string): boolean => {
+    let there = false;
+    rebuilt(v, (x) => {
+      if (x.op === op) there = true;
+      return null;
+    });
+    return there;
+  };
   // --- what lies at places with an angle: nest[angle]. Of each square three numbers are known: how much of what lies there fits to no turn, to a third of one, and to two thirds.
   // That is enough to say how much there is that fits to any angle, how much there is in all, and where it points
   const whichAngle = (n: string, at: At): never =>
@@ -914,6 +1055,15 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       if (v === ev(n.args[0], env))
         fail(`smooth() is for something that lies at places, and \`${src(n.args[0].at)}\` doesn't depend on any.`, n.args[0].at);
       return v;
+    }
+    if (w.knows || (f === "toward" && n.args.length === 1 && aCell(n.args[0], env))) {
+      const v = ev(n.args[0], env),
+        who = asCell(v);
+      if (!who) return fail(`${f}() is for a single other cell, and this is ${kind(v)}.`, n.args[0].at, w.like);
+      if (!env.knows) unknownHere(n.at);
+      if (has(who, "born") || has(who, "me"))
+        fail("The daughter begins where `away` says, seen from her mother.", n.args[0].at, "away = 0.5 * direction(random())");
+      return f === "toward" ? unit(wayTo(who), 1e-9) : length(wayTo(who));
     }
     if (w.lies) {
       const far = n.args[1] ? single(ev(n.args[1], env), n.args[1].at) : num(1),
@@ -1085,7 +1235,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           ? (env.state.gene?.(table) ?? fail("Genes aren't known here.", n.at))
           : who_(n.of) === "other"
             ? (theirs(n.of, env, true) as Num)
-            : (ev(n.of, env) as Num); // (that says why it can't be done)
+            : aCell(n.of.of, env)
+              ? (known(ev(n.of.of, env) as Num, n.of, env, true) as Num)
+              : (ev(n.of, env) as Num); // (that says why it can't be done)
     used.add(table.name);
     if (k.constant && !(Number.isInteger(k.data) && k.data >= 0 && k.data < table.rows.n))
       fail(`\`${src(n.of.at)}\` has the rows 0 to ${table.rows.n - 1}, not ${k.data}.`, n.k.at);
@@ -1120,6 +1272,8 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       );
     }
     const v = ev(n.of, env);
+    const one = asCell(v);
+    if (one) return known(one, n, env);
     if (v instanceof XY) {
       if (n.name === "x" || n.name === "y") return v[n.name];
       return fail(`A direction has no \`.${n.name}\`, only .x and .y.`, n.nameAt);
@@ -1170,7 +1324,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
               { t: "name", name: n.name, at: n.nameAt },
               { ...env, vars: new Map(), params: null, other: false, shift: null, state },
             ),
-      key = off ? offsets.push(off) - 1 : null,
+      key = (asCell(v) && foreign(n.at)) || (off ? offsets.push(off) - 1 : null),
       wrap = (x: Num) => node("theirs", [x], x.shape, x.kind, key);
     return v instanceof XY ? new XY(wrap(v.x), wrap(v.y)) : v.constant ? v : wrap(v);
   }
@@ -1451,12 +1605,19 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             { props: p } = s;
           if (word) fail("To remember a word: remembers guest word", d.at);
           if (angle) fail("To remember an angle: remembers coat angle", d.at);
-          const kinds = ["word", "angle", "flag", "direction"].filter((k) => p[k]);
+          const kinds = ["word", "angle", "flag", "direction", "cell"].filter((k) => p[k]);
           if (kinds.length > 1) fail(`What a cell remembers is one of these: ${kinds.join(" or ")}.`, p[kinds[1]].at);
-          const type = p.word ? "word" : p.direction ? "pair" : p.flag ? "truth" : "number",
+          if (p.cell && n > 1)
+            fail(
+              "Each cell that is remembered needs a name of its own.",
+              d.at,
+              `For example: remembers left cell, and below it: remembers right cell`,
+            );
+          const type = p.word ? "word" : p.direction ? "pair" : p.flag ? "truth" : p.cell ? "cell" : "number",
             make = (name: string) => {
               const c = new Carried({ name, n });
               c.truth = type === "truth";
+              c.cell = type === "cell";
               parts.push(c);
               return c;
             };
@@ -1502,7 +1663,9 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           ? calc(">", stored(e.carried), 0.5)
           : e.type === "word"
             ? whole(stored(e.carried))
-            : stored(e.carried),
+            : e.type === "cell"
+              ? node("tied", [], 1, "c", e.carried)
+              : stored(e.carried),
     cell = (what: string): Num =>
       what === "age" ? node("real", [node("cell", [], null, "i", "age")]) : node("cell", [], null, "f", what);
   const gene = (e: Inherited): Num => {
@@ -1558,6 +1721,28 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       n = n.of;
     }
     const who = n.t === "dot" ? who_(n) : null;
+    if (n.t === "dot" && !(who === "other" || who === "child") && aCell(n.of, env)) {
+      const e = names.get(n.name),
+        its = src(n.of.at);
+      if (!e) unknown(n.name, n.nameAt, env);
+      if (e.what === "broken") throw new Skip();
+      if (e.what !== "own")
+        fail(
+          `Arrows move amounts, and \`${n.name}\` is ${ARTICLE[e.what]}.`,
+          n.nameAt,
+          "Amounts of a cell are declared with `has`.",
+        );
+      if (right)
+        fail(
+          "A cell can't give anything to a single other one.",
+          n.at,
+          `The other one can take it, as much as this one lets it: ${its}.${n.name} -> ${n.name} at ${its}.gives * ${its}.${n.name}. Or something is put down for all: energy -> food at 0.1`,
+        );
+      if (pick) placed(pick, e);
+      const from = ev(n.of, env) as Num;
+      known(from, n, env); // (says so if nothing is known of it here)
+      return { kind: "known", entry: e, pick, share, who: from, at: n.at };
+    }
     if (n.t === "dot" && (who === "other" || who === "child")) {
       const e = names.get(n.name);
       if (!e) unknown(n.name, n.nameAt, env);
@@ -1600,6 +1785,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       );
     const e = names.get(n.name);
     if (!e) {
+      if (aCell(n, env))
+        fail(
+          `Arrows move amounts, and \`${n.name}\` is a cell.`,
+          n.at,
+          `Something can be taken from it: ${n.name}.energy -> energy at 10% * ${n.name}.energy`,
+        );
       if (env.vars.has(n.name) || values[n.name])
         fail(`Arrows move amounts, and \`${n.name}\` is a number.`, n.at, "It is set with `=`.");
       if (functions[n.name]) fail(`\`${n.name}\` is a function.`, n.at);
@@ -1696,7 +1887,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       label = s.label?.name ?? null,
       part = [...from, ...to].find((x) => x.pick?.part);
     if (much instanceof XY) fail("How much an arrow moves is a number, and this is a direction.", s.much?.at);
-    if (label && (names.has(label) || taken(label) || values[label]))
+    if (label && (names.has(label) || taken(label) || given_(label)))
       fail(`There is already something called \`${label}\`.`, s.label!.at);
     let flow: Num;
     if (!part) flow = moves(s, { from, to, much, label }, env);
@@ -1813,7 +2004,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           "How much goes there may depend on everything around. So write one arrow for each direction: water -> water(1, 0) at 10% * max(height - height(1, 0), 0)",
         );
     }
-    if (env.closed && from.some((f) => f.kind === "water" || f.kind === "soup" || f.kind === "other"))
+    if (env.closed && from.some((f) => ["water", "soup", "other", "known"].includes(f.kind)))
       fail(`Below \`${env.closed}\` a cell can only give away what it has.`, s.at, "What it takes stands below `each step`.");
     env.arrows.push({
       at: s.at,
@@ -1954,7 +2145,30 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         );
       if (e.what !== "gene" && e.what !== "memory") fail(`\`${n.name}\` is ${ARTICLE[e.what]}, a daughter has no own one.`, n.at);
       if (e.what === "gene" && e.rows) fail("A table is always copied, with mistakes. It can't be set.", n.at);
-      env.child.set(n.name, fitting(e, v, s.value.at));
+      const now = fitting(e, v, s.value.at),
+        its = asCell(now);
+      if (its && has(its, "born")) fail("A cell can't remember itself.", s.value.at, `Her mother: child.${n.name} = me`);
+      env.child.set(n.name, now);
+      return;
+    }
+    if (s.t === "deal") {
+      if (!env.child || !env.dealt) return fail("There is a daughter only below `divides when`.", s.at);
+      const v = ev(s.who, env),
+        who = asCell(v),
+        share = single(ev(s.share, env), s.share.at),
+        like = "child inherits 50% from met";
+      if (!who) return fail(`Here should be another cell, and this is ${kind(v)}.`, s.who.at, like);
+      if (has(who, "born") || has(who, "me"))
+        fail("What isn't from somebody else she inherits from her mother anyway.", s.who.at, like);
+      if (env.dealt.length) fail("She can inherit from her mother and one other cell.", s.at);
+      const [low, high] = bounds(share);
+      if (!(low >= 0 && high <= 1))
+        fail(
+          "How many of her genes? That is a share from 0% to 100%, and this can be something else.",
+          s.share.at,
+          `${like}. A single gene is set in another way: child.teeth = met.teeth`,
+        );
+      env.dealt.push({ who, share: env.guard ? where(env.guard, share, 0) : share });
       return;
     }
     if (s.t === "every") {
@@ -1980,6 +2194,20 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           ? new XY(0, 0)
           : fail(`\`${e.name}\` is a direction, and this is ${kind(v)}.`, at);
     if (type === "truth") return truth(v, at);
+    if (type === "cell")
+      return asCell(v)
+        ? v
+        : fail(
+            `\`${e.name}\` is a cell, and this is ${kind(v)}.`,
+            at,
+            `${e.name} = met remembers whom one meets, and ${e.name} = nobody lets go.`,
+          );
+    if (asCell(v))
+      fail(
+        `\`${e.name}\` is ${e.n > 1 ? "a row" : "a number"}, and this is a cell.`,
+        at,
+        e.what === "memory" ? `To remember a cell: remembers ${e.name} cell` : "",
+      );
     if (v instanceof XY)
       fail(
         `\`${e.name}\` is ${e.n > 1 ? "a row" : "a number"}, and this is a direction.`,
@@ -2031,7 +2259,10 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       used.add(s.name);
       if (e.what === "memory") {
         if (s.params) fail(`\`${s.name}\` is a number that cells remember.`, s.at);
-        env.state.mem?.set(s.name, fitting(e, v, s.value.at));
+        const now = fitting(e, v, s.value.at),
+          its = asCell(now);
+        if (its && has(its, "me")) fail("A cell can't remember itself.", s.value.at, `For the daughter: child.${s.name} = me`);
+        env.state.mem?.set(s.name, now);
         return;
       }
       fail(
@@ -2048,7 +2279,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             : "Take another name.",
       );
     }
-    if ((s.params && taken(s.name)) || (values[s.name] && !AT_PLACES.includes(s.name)))
+    if ((s.params && taken(s.name)) || (given_(s.name) && !AT_PLACES.includes(s.name)))
       fail(
         `\`${s.name}\` is a word of the language, take another name.`,
         s.nameAt,
@@ -2122,7 +2353,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             o.at,
             `Declare it with: remembers ${o.name}${many > 1 ? `[${many}]` : ""}`,
           );
-      } else if (m || (values[o.name] && !AT_PLACES.includes(o.name)))
+      } else if (m || (given_(o.name) && !AT_PLACES.includes(o.name)))
         fail(
           `There is already something called \`${o.name}\`.`,
           o.at,
@@ -2233,8 +2464,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       const t = node("total", at(off), 1, "f", sums.get(y));
       return add(s, mul(x, sub(t, myPart(y, off))));
     }, num(0));
-  begin.begin = begin;
-  const env = base("cell", { ...begin, mem: new Map(begin.mem) }, { nets: true, losses: true, rule, extra: new Map() });
+  begin.begin = atFirst = begin;
+  const env = base(
+    "cell",
+    { ...begin, mem: new Map(begin.mem) },
+    { nets: true, losses: true, knows: true, rule, extra: new Map() },
+  );
   if (eachStep[0]) run((turn = eachStep[0].block), env);
   const sets = new Map<string, Num | XY>();
   attempt(() => {
@@ -2259,7 +2494,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         sum: null,
         begin: null,
       },
-      env2 = base("cell", state, { labels: env.labels, losses: true });
+      env2 = base("cell", state, { labels: env.labels, losses: true, knows: true });
     for (const t of rule.takes) {
       const w = finish(t.args[0]);
       let deep = false;
@@ -2293,6 +2528,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     rule.gives = rule.gives.map(([w, v, off]) => [w, finish(v), off && finish(off)]);
     rule.pours = rule.pours.map(([s, w, v]) => [s, finish(w), finish(v)]);
     rule.totals = rule.totals.map(([v, off]) => [finish(v), off && finish(off)]);
+    rule.wants = rule.wants.map(([k, who, v]) => [k, finish(who), finish(v)]);
     // What is different after the step
     const speed = finish(state.speed);
     if (speed.x !== begin.speed.x || speed.y !== begin.speed.y) sets.set("speed", speed);
@@ -2319,7 +2555,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     } else
       map.set(
         e.what === "gene" ? e.gene.name : e.carried.name,
-        v.kind === "b" ? where(v, 1, 0) : v.kind === "i" && e.what === "memory" ? node("real", [v]) : v,
+        v.kind === "b" ? where(v, 1, 0) : (v.kind === "i" && e.what === "memory") || v.kind === "c" ? node("real", [v]) : v,
       );
   }
   /** When a cell divides, and what the daughter gets. */
@@ -2329,7 +2565,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       env = base(
         "cell",
         { ...state, mem: new Map(state.mem), sum: null },
-        { child: new Map(), away: null, closed: "divides when" },
+        { child: new Map(), away: null, closed: "divides when", knows: true, dealt: [] },
       ),
       when = truth(ev(when_.when, env), when_.when.at),
       kids = env.child!;
@@ -2364,8 +2600,12 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         return new XY(mul(0.5, calc("cos", a)), mul(0.5, calc("sin", a)));
       })();
     for (const map of [mine, kid]) for (const [k, v] of map) map.set(k, finish(v));
+    const [other] = env.dealt!;
     rule.gives = rule.gives.map(([w, v, off]) => [w, finish(v), off && finish(off)]);
-    return { rule, when: finish(when), away: finish(away), mine, child: kid };
+    return {
+      ...{ rule, when: finish(when), away: finish(away), mine, child: kid },
+      from: other ? { who: finish(other.who), share: finish(other.share) } : null,
+    };
   }
   const parted = divides[0] ? attempt(() => split(divides[0])) : null,
     byText = byAst as Expr | null;
@@ -2392,9 +2632,11 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       env = base("cell", state),
       seen = (n: Expr) => {
         const e = n.t === "name" ? names.get(n.name) : undefined,
-          marked = n.t === "name" && n.name === "kin" && !e;
+          marked = n.t === "name" && n.name === "kin" && !e,
+          v = marked ? node("gene", [], 1, "f", kin) : ev(n, env),
+          who = asCell(v);
         return {
-          value: marked ? node("gene", [], 1, "f", kin) : ev(n, env),
+          value: who ? isThere(who) : v,
           angle: marked || (e?.what === "gene" && e.gene.kind === "angle") || (e?.what === "memory" && e.angle),
           word: (e?.what === "gene" && e.gene.kind === "bits") || (e?.what === "memory" && e.type === "word"),
         };
@@ -2546,9 +2788,11 @@ function formOf(waters: (Water | Soup)[], parts: (Gene | Carried | Net)[], names
     if (e.what === "memory")
       put(
         `cell.${e.name}`,
-        e.type === "word" ? "U16" : e.type === "truth" ? "BOOL" : "F32",
+        e.type === "word" ? "U16" : e.type === "truth" ? "BOOL" : e.type === "cell" ? "U32" : "F32",
         ["cells", ...row(e.n), ...(e.second ? [2] : [])],
-        { ...called(e.name), lies: { carried: e.carried, second: e.second ?? undefined } },
+        e.type === "cell"
+          ? { low: 0, upTo: "cells", usual: "0", lies: { tie: e.carried } }
+          : { ...called(e.name), lies: { carried: e.carried, second: e.second ?? undefined } },
       );
   }
   // What a net has said last, if it doesn't think in every step

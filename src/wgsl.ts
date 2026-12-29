@@ -10,12 +10,12 @@
 //   square, and that is in a file of its own, law.wgsl.
 // - A pass writes down everything that it needs, line by line, and gives each number a name: v1, v2 and so on.
 // - How things look has no effect on anything, so it is in a file of its own, view.wgsl.
-import { Carried, Gene, Net, Soup, XY, mul, node, num, Water } from "./graph.ts";
+import { Carried, Gene, isStored, Net, Soup, XY, mul, node, num, Water } from "./graph.ts";
 import type { Num, NumKind, Rule } from "./graph.ts";
 import { strict } from "./exact.ts";
 import { bounds } from "./pairs.ts";
 import { ENTRY } from "./births.ts";
-import { placesInNet, roundUp } from "./places.ts";
+import { FRESH, placesInNet, roundUp } from "./places.ts";
 import { isSide } from "./state.ts";
 import { inDishes } from "./dishes.ts";
 import * as texts from "./texts.ts";
@@ -33,6 +33,8 @@ export interface Divided {
   away: XY;
   mine: Map<string, Num>;
   child: Map<string, Num>;
+  /** Another cell from which some of the daughter's genes come, and how many of them. */
+  from: { who: Num; share: Num } | null;
 }
 /** What laws.ts makes of a text. */
 export interface WorldRule {
@@ -64,6 +66,25 @@ interface Round {
   takes: Num[];
   scoops: Num[];
   totals: number[];
+  /** What is wanted of single cells (their numbers in the rule), and what others may know of a cell. */
+  wants: number[];
+  tells: Num[];
+}
+/** What it takes if cells know single others (`seen` in graph.ts). */
+interface Singles {
+  /** Do two of each square meet? */
+  meets: boolean;
+  /** Whom cells remember. */
+  ties: Carried[];
+  /** How many amounts of a cell are wanted by those who know it. */
+  wanted: number;
+  /** What others may know of a cell: each has so many numbers for that, and here it stands where among them something begins. */
+  each: number;
+  told: Map<Num, number>;
+  /** The same for what a cell keeps for the time in which it divides: whom it has met, whether it has died in this step, and from whom so many of the daughter's genes come. */
+  met: number;
+  gone: number;
+  other: number;
 }
 interface Gift {
   at: XY | null;
@@ -114,7 +135,7 @@ function lit(v: number): string {
 
 function constant(n: Num): string {
   if (n.kind === "b") return n.data ? "true" : "false";
-  return n.kind === "i" ? `${n.data >>> 0}u` : lit(n.data);
+  return n.kind === "i" || n.kind === "c" ? `${n.data >>> 0}u` : lit(n.data);
 }
 
 // ---------- what can be said about a calculation
@@ -142,7 +163,7 @@ const WHERE: Record<string, number> = { square: 0, here: 0, much: 1, caught: 1 }
   whereOf = (n: Num): Num[] => n.args.slice(WHERE[n.op]);
 
 /** Never less than nothing, whatever they depend on. */
-const NEVER_LESS = ["abs", "luck", "index", "tick", "real", "rate", "much", "strange", "scoop", "caught"];
+const NEVER_LESS = ["abs", "luck", "index", "tick", "real", "rate", "much", "strange", "scoop", "caught", "wanted"];
 const lows = new WeakMap<Num, number | null>();
 /** What a number can't be below: 1 if it is surely more than nothing, 0 if it is surely not less than nothing, null if nobody knows. */
 function low(n: Num): number | null {
@@ -178,6 +199,8 @@ function findLow(n: Num): number | null {
       return of[1] === null || of[2] === null ? null : Math.min(of[1], of[2]);
     case "sum":
       return all ? 0 : null;
+    case "seen":
+      return low(n.data) === null ? null : 0;
     default:
       return NEVER_LESS.includes(n.op) ? 0 : null;
   }
@@ -185,7 +208,7 @@ function findLow(n: Num): number | null {
 
 const isNothing = (n: Num) => n.constant && n.data === 0;
 /** Rows of which one can read any number at any time. */
-const inMemory = (row: Num) => row.op === "gene" || row.op === "held";
+const inMemory = (row: Num) => ["gene", "held", "seen"].includes(row.op);
 /** The two numbers of a direction as a list, or an empty list if there is no direction. */
 const pair = (at?: XY | null): Num[] => (at ? [at.x, at.y] : []);
 
@@ -212,6 +235,7 @@ class Layout implements Places {
   wishes = new Map<Num, { at: number; roll: string; luck: string }>();
   totals: number[] = [];
   given = 0;
+  singles: Singles | null = null;
   constructor(world: WorldRule, rule: Rule) {
     this.side = world.side;
     this.squares = this.side ** 2;
@@ -223,8 +247,10 @@ class Layout implements Places {
     this.placeGenes(world.parts);
     this.placeCarried(world.parts);
     if (world.still ?? this.words >= LONG) this.stay(roundUp(mostOf(this.room), 64) + texts.SPARE);
-    this.rounds = askingRounds(rule);
+    const later = lookedAtLater(world);
+    this.rounds = askingRounds(rule, later, !!this.still);
     this.placeAsked(rule);
+    this.placeSingles(world, later);
     if (world.memory) this.fitInto(world.memory);
   }
   /** Leaves out so many places for cells that everything together takes no more than this. What happens in a world doesn't depend on how many there are, as long as they are enough; if they aren't, that is noticed. */
@@ -332,6 +358,42 @@ class Layout implements Places {
     this.given = at + totals.length * this.squares;
   }
 
+  /** If cells know single others: what each has to put down for them. */
+  placeSingles(world: WorldRule, { born }: Later) {
+    const ties = world.parts.filter((p): p is Carried => p instanceof Carried && p.cell),
+      { wants, singles } = world.lives.rule,
+      { from } = world.splits,
+      meets = meetsSomebody(world.lives.rule, lookedAtLater(world));
+    if (!meets && !ties.length) return;
+    const told = new Map<Num, number>();
+    let each = 0;
+    for (const { tells } of this.rounds)
+      for (const v of tells) {
+        told.set(v, each);
+        each += v.shape;
+      }
+    // (one after the other, as far as they are needed)
+    const next = (needed: boolean, many = 1) => (needed ? (each += many) - many : -1);
+    const met = next(dependsOn(born, ["met"])),
+      gone = next(!!from),
+      other = next(!!from && !!this.still, 2);
+    this.singles = { meets, ties, wanted: wants.length ? singles : 0, each, told, met, gone, other };
+  }
+  /** Where in `given` it stands who meets whom, four numbers for each square; and what is wanted of each cell, behind everything else. */
+  get seats(): number {
+    return this.given;
+  }
+  get wanted(): number {
+    return this.given + (this.singles?.meets ? 4 * this.squares : 0);
+  }
+  /** Where the list ends without what cells put down for others. Then comes, if cells are sorted and remember each other, for each place where its cell has gone. */
+  get listed(): number {
+    return this.still ? this.still.log + ENTRY * (LOGS + this.cells) : blocksOf(this) + Math.floor(this.squares / 256);
+  }
+  get known(): number {
+    return this.listed + (this.singles?.ties.length && !this.still ? this.cells : 0);
+  }
+
   /** Where in `water` and `given` the amount of a square lies; in a row it is the substance whose turn it is (e). */
   at(water: Water, square: string): string {
     const { at, wide } = this.waters.get(water)!;
@@ -345,27 +407,96 @@ class Layout implements Places {
 
 const placeIn = (at: number, square: string, wide: number) => `${at}u + ${square}${wide > 1 ? ` * ${wide}u + e` : ""}`;
 
+/** What is needed once all have said what they want: while cells live, and when they divide. */
+interface Later {
+  living: Num[];
+  born: Num[];
+}
+function lookedAtLater({ lives: { rule, sets }, splits }: WorldRule): Later {
+  const all = (map: Map<string, Num | XY>) => [...map.values()].flatMap((v) => (v instanceof XY ? pair(v) : [v])),
+    done = (rule: Rule) => [...given(rule), ...rule.pours.flatMap(([, word, much]) => [word, much])];
+  return {
+    living: [rule.dies, ...rule.takes, ...rule.scoops, ...rule.nets, ...done(rule), ...all(sets), splits.when],
+    born: [
+      ...[...pair(splits.away), ...all(splits.mine), ...all(splits.child), ...done(splits.rule)],
+      ...(splits.from ? [splits.from.who, splits.from.share] : []),
+    ],
+  };
+}
+/** Everything that these depend on, and what others say about themselves for that. */
+function needOfAll(ends: Num[]): Num[] {
+  const seen = new Set<Num>(),
+    go = (all: Num[]) => {
+      for (const n of need(all)) {
+        if (seen.has(n)) continue;
+        seen.add(n);
+        if (n.op === "seen") go([n.data]);
+      }
+    };
+  go(ends);
+  return [...seen];
+}
+/** Everything that has to be known in a step. */
+const allOf = ({ takes, scoops, totals, wants }: Rule, { living, born }: Later): Num[] =>
+  needOfAll([
+    ...[...takes, ...scoops].flatMap((t) => t.args),
+    ...totals.flatMap(([much, at]) => [much, ...pair(at)]),
+    ...wants.flatMap(([, who, much]) => [who, much]),
+    ...living,
+    ...born,
+  ]);
+const meetsSomebody = (rule: Rule, later: Later): boolean => allOf(rule, later).some((n) => n.op === "met");
 /** What cells ask for, in rounds. Something can depend on what others put down in the same step: then it has to wait until all have done that, and comes in the
- *  round after them. Gives back [{ takes, scoops, totals }, ...], with the numbers of the totals in the rule. */
-function askingRounds({ takes, scoops, totals }: Rule): Round[] {
-  const rounds: Round[] = [],
-    found: number[] = [];
-  const roundOf = (ends: Num[]): number =>
-    Math.max(
-      0,
-      ...need(ends)
-        .filter((n) => n.op === "total")
-        .map((n) => 1 + ofTotal(n.data)),
-    );
-  const ofTotal = (k: number): number => (found[k] ??= roundOf([totals[k][0], ...pair(totals[k][1])]));
+ *  round after them. `later`: what is needed after all of them, `still`: whether cells stay where they are. Gives back [{ takes, scoops, totals, wants, tells }, ...], with the numbers of totals and wants in the rule. */
+function askingRounds(rule: Rule, later: Later, still: boolean): Round[] {
+  const { takes, scoops, totals, wants } = rule,
+    rounds: Round[] = [],
+    found = new Map<string | Num, number>(),
+    /** Finds out something once. */
+    once = (key: string | Num, f: () => number): number => {
+      if (!found.has(key)) found.set(key, f());
+      return found.get(key)!;
+    };
+  /** From which round on this is known. In the first one lots are drawn, and in the second those who meet say who they are. */
+  const from = (n: Num): number => {
+    switch (n.op) {
+      case "total":
+        return 1 + ofTotal(n.data);
+      case "met":
+        return 2;
+      case "wanted":
+        return 1 + ofWanted(n.data);
+      case "seen": // as long as nobody lives yet, what is stored can be read where it lies
+        return isStored(n.data) ? 0 : ofTold(n.data) + (n.data.op === "wanted" ? 0 : 1);
+      default:
+        return 0;
+    }
+  };
+  const roundOf = (ends: Num[]): number => Math.max(0, ...need(ends).map(from)),
+    ofTotal = (k: number): number => once(`total ${k}`, () => roundOf([totals[k][0], ...pair(totals[k][1])])),
+    ofWanted = (k: number): number =>
+      once(`wanted ${k}`, () => Math.max(...wants.filter(([what]) => what === k).map(([, who, much]) => roundOf([who, much])))),
+    ofTold = (v: Num): number => once(v, () => roundOf([v]));
   const round = (k: number) => {
-    while (rounds.length <= k) rounds.push({ takes: [], scoops: [], totals: [] });
+    while (rounds.length <= k) rounds.push({ takes: [], scoops: [], totals: [], wants: [], tells: [] });
     return rounds[k];
   };
   round(0);
   for (const t of takes) round(roundOf(t.args)).takes.push(t);
   for (const n of scoops) round(roundOf(n.args)).scoops.push(n);
   totals.forEach((_, k) => round(ofTotal(k)).totals.push(k));
+  wants.forEach(([, who, much], k) => round(roundOf([who, much])).wants.push(k));
+  /** What others may know has to be put down, unless it can be read where it lies (`lies`). */
+  const tell = (all: Num[], lies: (v: Num) => boolean) => {
+    for (const { op, data: v } of all)
+      if (op === "seen" && v.op !== "wanted" && !lies(v) && !rounds.some(({ tells }) => tells.includes(v)))
+        round(isStored(v) ? 0 : ofTold(v)).tells.push(v);
+  };
+  const all = allOf(rule, later);
+  tell(all, isStored);
+  tell(need(later.living), (v) => v.op === "gene"); // while cells live everything changes but genes
+  tell(need(later.born), (v) => v.op === "gene" && !still); // and then somebody can be born where one has just died, if cells stay where they are
+  if (all.some((n) => n.op === "met")) round(1);
   return rounds;
 }
 /** In which round the word that a cell puts into the soup is known, or -1 if that depends on what the cell gets. */
@@ -502,6 +633,15 @@ const WRITTEN: Record<string, Written> = {
   },
   much: (p, n) => `much(${p.square(whereOf(n))}, ${first(p, n)})`,
   caught: (p, n) => p.caught(n),
+  // single other cells: a place in memory plus one, or 0
+  met: () => "met_",
+  me: () => "(i + 1u)",
+  born: () => `((child + 1u) | ${FRESH}u)`,
+  tied: (p, n) => `u32(state[${p.layout.own(n.data)}])`,
+  seen: (p, n) => p.seen(n, inTurn(n)),
+  wanted: (p, n) => texts.given(`${p.layout.wanted}u + i * ${p.layout.singles!.wanted}u + ${n.data}u`),
+  stand: (p, n) => `here.${n.data}`,
+  around: call("around"),
 };
 /** So large a number can become a whole one: beyond that cards may differ. */
 const LARGEST = 4294967040;
@@ -513,7 +653,7 @@ function within(n: Num, v: string, four: string): string {
   return high <= LARGEST ? above : `min(${above}, ${limit(lit(LARGEST))})`;
 }
 /** What is written for these is a name already, so they need no other. */
-const HAVE_NAMES = ["cell", "said", "caught", "spot"],
+const HAVE_NAMES = ["cell", "said", "caught", "spot", "met", "me", "stand"],
   hasName = (n: Num) => HAVE_NAMES.includes(n.op) || isOwnNow(n);
 
 /** What lies on a square when places follow their law: what hasn't faded, and what cells have given. For its own square each place works that out first. */
@@ -523,9 +663,12 @@ function lyingNow(pass: Pass, water: Water, square: string): string {
   const left = new Set(water.fade).size > 1 ? `${pass.shared.row(water.fade.map((f) => 1 - f))}[e]` : lit(1 - water.fade[0]);
   return `max(water[${place}] * ${left} + ${texts.given(place)}, 0.0)`;
 }
+/** Whether it depends on where in memory the daughter comes to lie: that is only known when all else has been worked out. */
+const isUnborn = (n: Num): boolean =>
+  n.kind !== "b" && (n.op === "born" || (["where", "real"].includes(n.op) && n.args.some(isUnborn)));
 const isOwnNow = (n: Num) => n.op === "here" && !n.args.length,
   nowName = (layout: Layout, water: Water) => `now_${layout.waters.get(water)!.index}`;
-const TYPES: Record<NumKind, string> = { f: "f32", i: "u32", b: "bool" };
+const TYPES: Record<NumKind, string> = { f: "f32", i: "u32", b: "bool", c: "u32" };
 
 /** Lines that belong somewhere else than where the pass is just now: what it says between begin() and end() is taken out again. */
 class Lines {
@@ -550,17 +693,29 @@ class Pass {
   from: string;
   /** What says which step it is. */
   clock: string;
+  /** asking: nothing has changed yet. living: all change at once, each its own cell. born: when they divide. */
+  when: "asking" | "living" | "born";
   lines: string[] = [];
   names = new Map<Num, string>();
   squares = new Map<string, string>();
   counts = { names: 0, takes: 0, gifts: 0 };
   /** `from`: the place from which one looks around. */
-  constructor(layout: Layout, shared: Shared, { indent = "  ", from = "pt.place", clock = "p.tick" } = {}) {
+  constructor(
+    layout: Layout,
+    shared: Shared,
+    {
+      indent = "  ",
+      from = "pt.place",
+      clock = "p.tick",
+      when = "living",
+    }: { indent?: string; from?: string; clock?: string; when?: Pass["when"] } = {},
+  ) {
     this.layout = layout;
     this.shared = shared;
     this.indent = indent;
     this.from = from;
     this.clock = clock;
+    this.when = when;
   }
   get text() {
     return this.lines.join("\n");
@@ -582,6 +737,7 @@ class Pass {
     if (n.constant) return constant(n);
     const name = this.names.get(n);
     if (name) return name;
+    if (isUnborn(n)) return this.written(n);
     if (n.shape > 1) throw new Error(`A row of ${n.shape} numbers (${n.op}) stands where only a single number can be used.`);
     throw new Error(`This can't be used here: ${n.op}.`);
   }
@@ -624,6 +780,23 @@ class Pass {
   gene(kind: NumKind, place: string): string {
     return `${kind === "i" ? "any_bits" : "any_gene"}(genome, ${place})`;
   }
+  /** What another cell says about itself. `place`: which number of a row, if it isn't the first. */
+  seen(n: Num, place = ""): string {
+    const v: Num = n.data,
+      who = this.value(n.args[0]),
+      { genes, carried, singles } = this.layout,
+      { told } = singles!;
+    if (v.op === "wanted") return `their_want(${who}, ${v.data}u)`;
+    if (v.op === "gene" && !(this.when === "born" && told.has(v)))
+      return `${v.kind === "i" ? "their_bits" : "their_gene"}(${who}, ${genes.get(v.data)}u${place})`;
+    if (this.when === "asking" && v.op === "held") return `their_state(${who}, ${carried.get(v.data[1])}u${place})`;
+    if (this.when === "asking" && v.op === "cell") {
+      const none = v.kind === "i" ? "0u" : "0.0";
+      return `select(${none}, cells[max(${who}, 1u) - 1u].${v.data}, ${who} != 0u)`;
+    }
+    const word = `told(${who}, ${told.get(v)}u${place})`;
+    return v.kind === "f" ? `bitcast<f32>(${word})` : v.kind === "b" ? `(${word} != 0u)` : word;
+  }
   /** So many squares away, REACH at most. For fixed numbers the front end makes sure of that. They stay as they are, because they may be sums: if a place looks
    *  around before it gives something away, then the place that gets it works out the same from its own square, and looks as far as both distances together. */
   away(x: Num, y: Num): string {
@@ -651,6 +824,7 @@ class Pass {
       at = chosen(k, this.value(k), row);
     if (row.op === "gene") return this.gene(row.kind, `${this.layout.genes.get(row.data)}u + ${at}`);
     if (row.op === "held") return `state[${this.layout.own(row.data[1])} + ${at}]`;
+    if (row.op === "seen") return this.seen(row, ` + ${at}`);
     return `${this.whole(row)}[${at}]`;
   }
 
@@ -716,6 +890,8 @@ function oftenLooked(ends: Num[]): Set<Num> {
 }
 /** Shorter rows are worked out anew: a list in memory isn't worth it. */
 const KEPT = 8;
+/** What is needed for something that can't be worked out before the daughter has her place. */
+const early = (n: Num): Num[] => (isUnborn(n) ? n.args.flatMap(early) : [n]);
 
 /** The place k in a row, as far as there is one. `v`: what is written for k. */
 const chosen = (k: Num, v: string, row: Num) => `min(${k.kind === "i" ? v : `u32(${v})`}, ${row.shape - 1}u)`;
@@ -743,7 +919,10 @@ class Alone extends Pass {
   constructor(
     layout: Layout,
     shared: Shared,
-    { remembers = false, ...more }: { remembers?: boolean; indent?: string; from?: string; clock?: string } = {},
+    {
+      remembers = false,
+      ...more
+    }: { remembers?: boolean; indent?: string; from?: string; clock?: string; when?: Pass["when"] } = {},
   ) {
     super(layout, shared, more);
     this.remembers = remembers;
@@ -752,7 +931,7 @@ class Alone extends Pass {
   /** Works out all single numbers that these need. */
   run(ends: Num[]) {
     this.wanted = oftenLooked(ends);
-    for (const n of need(ends, this.names)) {
+    for (const n of need(ends.flatMap(early), this.names)) {
       this.prepare(n);
       if (n.shape === 1) this.define(n);
     }
@@ -920,6 +1099,15 @@ class Alone extends Pass {
       ),
     );
   }
+  /** Puts down what others may know of this cell. */
+  tell(v: Num) {
+    const { known, singles } = this.layout,
+      { each, told } = singles!,
+      to = `atomicStore(&list[${known}u + i * ${each}u + ${told.get(v)}u${inTurn(v)}]`,
+      as = (x: string) => (v.kind === "f" ? `noted(${x})` : v.kind === "b" ? `select(0u, 1u, ${x})` : x);
+    if (v.shape > 1) this.loop("", v, (x) => `${to}, ${as(x)});`);
+    else this.say(`${to}, ${as(this.value(v))});`);
+  }
   /** What a cell carries from now on. */
   carry(part: Carried, v: Num) {
     const at = this.layout.own(part);
@@ -935,7 +1123,7 @@ const isThere = (e: string, n: Num) => (n.data < 0 ? `${e} > ${-n.data - 1}u` : 
 
 // ---------- water.wgsl: what floats fades, takes in what cells have given, gets its light, and spreads
 
-const FOUR: Record<NumKind, string> = { f: "vec4f", i: "vec4u", b: "vec4<bool>" };
+const FOUR: Record<NumKind, string> = { f: "vec4f", i: "vec4u", b: "vec4<bool>", c: "vec4u" };
 type Four = (...all: string[]) => string;
 const infixFour =
     (op: string): Four =>
@@ -1123,10 +1311,13 @@ const soupNumbers = ({ places }: Soup) => ({
 // ---------- cells.wgsl: a step in the life of all cells
 
 /** What has to be worked out in a round of asking: what cells want to take, and what they put down for others. */
-function asked({ totals }: Rule, { takes, scoops, totals: some }: Round): Num[] {
-  const down = some.map((k) => totals[k]),
+function asked(rule: Rule, { takes, scoops, totals, wants, tells }: Round): Num[] {
+  const down = totals.map((k) => rule.totals[k]),
     wishes = [...takes.map((t) => t.args[0]), ...takes.flatMap(whereOf)];
-  return [...wishes, ...down.map(([much]) => much), ...down.flatMap(([, at]) => pair(at)), ...scoops.flatMap((n) => n.args)];
+  return [
+    ...[...wishes, ...down.map(([much]) => much), ...down.flatMap(([, at]) => pair(at)), ...scoops.flatMap((n) => n.args)],
+    ...[...tells, ...wants.flatMap((k) => rule.wants[k].slice(1) as Num[])],
+  ];
 }
 const askName = (k: number) => (k ? `ask_${k + 1}` : "ask");
 
@@ -1181,18 +1372,35 @@ function cellsFile(world: WorldRule, layout: Layout, lived: Lived, heads: Heads)
   const read = texts.readAlone({ words, still: !!layout.still, looks: looksOf(layout) }),
     eager = texts.eager + texts.eagerly,
     pairs = nets.size ? texts.genePair : "";
-  return heads.whole("f32", true) + shared.text + soups + eager + read + pairs + [...asks, live, split].join("\n");
+  return (
+    heads.whole("f32", true) + shared.text + soups + eager + read + pairs + singlesOf(layout) + [...asks, live, split].join("\n")
+  );
 }
 /** The functions that say how much there is in the soup of everything but so many words. `least`: what there is if nobody asks. */
 const strangersOf = ({ strangers }: Shared, { places }: Soup, ...least: number[]) =>
   (strangers.length ? strangers : least)
     .map((known, k) => texts.strange({ name: strangeName(k, known), places, known }))
     .join("");
+/** The functions with which cells know single others. */
+const singlesOf = ({ singles, known, seats, wanted, state }: Layout): string =>
+  singles ? texts.singles({ ...singles, known, seats, wants: wanted, wanted: singles.wanted, state }) : "";
+/** Where in the list a number of the cell i lies that others may know, or that it keeps for a while. */
+const ofMine = ({ known, singles }: Layout, at: number): string => `list[${known}u + i * ${singles!.each}u + ${at}u]`;
+const MEETS = "let met_ = met_by(own, i);";
 function askAlone(layout: Layout, rule: Rule, round: Round, k: number, shared: Shared): string {
-  const ask = new Alone(layout, shared),
-    { takes, totals, scoops } = round,
-    words = rule.pours.map(([, word]) => word);
-  ask.run(asked(rule, round));
+  const ask = new Alone(layout, shared, { when: "asking" }),
+    { takes, totals, scoops, tells, wants } = round,
+    { singles } = layout,
+    words = rule.pours.map(([, word]) => word),
+    ends = asked(rule, round);
+  if (singles && !k) {
+    for (const tie of singles.ties) ask.say(`state[${layout.own(tie)}] = tended(u32(state[${layout.own(tie)}]), here);`);
+    if (singles.gone >= 0) ask.say(`atomicStore(&${ofMine(layout, singles.gone)}, 0u);`);
+    if (singles.meets) ask.say("draw(own, pt.alive);");
+  }
+  if (singles?.meets && k === 1) ask.say("claim(own, pt.alive, i);");
+  if (dependsOn(ends, ["met"])) ask.say(MEETS);
+  ask.run(ends);
   for (const t of takes) ask.wish(t);
   for (const {
     args: [word, chance],
@@ -1208,12 +1416,22 @@ function askAlone(layout: Layout, rule: Rule, round: Round, k: number, shared: S
     const [much, at] = rule.totals[k];
     ask.say(texts.putDown({ to: `${layout.totals[k]}u + ${ask.square(pair(at))}`, much: ask.value(much) }));
   }
+  for (const v of tells) ask.tell(v);
+  for (const k of wants) {
+    const [what, who, much] = rule.wants[k],
+      to = `${layout.wanted}u + (${ask.value(who)} - 1u) * ${singles!.wanted}u + ${what}u`;
+    ask.say(`if (${ask.value(who)} != 0u) { ${texts.putDown({ to, much: ask.value(much) })} }`);
+  }
   return texts.passAlone({ name: askName(k), lines: ask.text });
 }
 function liveAlone(world: WorldRule, layout: Layout, lived: Lived, shared: Shared): string {
   const live = new Alone(layout, shared, { remembers: true }),
     { rule, sets } = lived,
-    values = [...sets.values()];
+    { singles } = layout,
+    values = [...sets.values()],
+    later = lookedAtLater(world);
+  if (dependsOn(later.living, ["met"]) || (singles?.met ?? -1) >= 0) live.say(MEETS);
+  if (singles && singles.met >= 0) live.say(`atomicStore(&${ofMine(layout, singles.met)}, met_);`);
   live.run([
     rule.dies,
     ...rule.takes,
@@ -1229,7 +1447,8 @@ function liveAlone(world: WorldRule, layout: Layout, lived: Lived, shared: Share
     live.say(`pour(own, ${live.value(word)}, ${live.value(much)}, chance(${8000 + k}u));`),
   );
   carryAll(live, layout, sets);
-  live.end(lived, `atomicSub(&list[2], 1u); ${layout.still ? texts.leave(layout.still) : ""}`, divides);
+  const gone = singles && singles.gone >= 0 ? `atomicStore(&${ofMine(layout, singles.gone)}, 1u); ` : "";
+  live.end(lived, `atomicSub(&list[2], 1u); ${gone}${layout.still ? texts.leave(layout.still) : ""}`, divides);
   return texts.passAlone({ name: "live", lines: live.text });
 }
 /** Who divides comes on the list as soon as it has lived. It is looked at as `split` sees it: with what it carries now, and where it has gone. */
@@ -1242,15 +1461,23 @@ function whoDivides(layout: Layout, shared: Shared, when: Num): string {
 // ---------- births
 
 function splitAlone(world: WorldRule, layout: Layout, shared: Shared): string {
-  const pass = new Alone(layout, shared),
+  const pass = new Alone(layout, shared, { when: "born" }),
     born = divided(world),
-    { words, state, still } = layout,
-    later = still ? setByGenes(layout, born) : [], // (see birthsFile)
-    gets = birth(pass, layout, {
+    { words, state, still, singles } = layout,
+    later = still ? setByGenes(layout, born) : []; // (see birthsFile)
+  if (singles && singles.met >= 0) pass.say(`let met_ = told(i + 1u, ${singles.met}u);`);
+  const gets = birth(pass, layout, {
       ...born,
       child: new Map([...born.child].filter(([name]) => !later.some(([gene]) => gene.name === name))),
     }),
     rest = unsaid(layout, born);
+  if (born.from) {
+    // From whom else her genes come. If they are copied in a pass of their own, that has to find it
+    pass.run([born.from.who, born.from.share]);
+    const [who, share] = [`lives_on(${pass.value(born.from.who)})`, pass.value(born.from.share)],
+      keep = (k: number, x: string) => `atomicStore(&${ofMine(layout, singles!.other + k)}, ${x});`;
+    pass.say(still ? `${keep(0, who)} ${keep(1, `noted(${share})`)}` : `let other_ = ${who}; let share_ = ${share};`);
+  }
   if (rest.length && !still) gets.push(copies(world, layout, pass, shared, rest)); // (nets are among them)
   const away = pair(born.away)
     .map((v) => pass.value(v))
@@ -1277,6 +1504,7 @@ const ELSEWHERE = [
   "same",
   "net",
   "said",
+  ...["met", "tied", "seen", "wanted", "stand"],
 ];
 /** Genes that the laws set when a cell divides, from nothing but the mother's genes and chance. */
 const setByGenes = (layout: Layout, { child }: Divided): [Gene, Num][] =>
@@ -1334,7 +1562,18 @@ class Copying {
   private among: number;
   private size: string;
   private nets: Map<Net, Num>;
+  /** If some genes come from another cell: how the parts are counted that are dealt out, all together. */
+  private from_: { units: Map<Gene | Net, number>; places: Places["nets"] } | null = null;
   constructor(world: WorldRule, layout: Layout, pass: Alone, shared: Shared, genes: [Gene | Net, number][]) {
+    if (world.splits.from) {
+      const units = new Map<Gene | Net, number>();
+      let many = 0;
+      for (const gene of layout.genes.keys()) {
+        units.set(gene, many);
+        many += gene instanceof Net ? gene.units + layout.nets.get(gene)!.many : gene.n / gene.row;
+      }
+      this.from_ = { units, places: layout.nets };
+    }
     const among = (this.among = amongOf(layout)),
       thinking = new Map(world.lives.rule.nets.map((n) => [n.data[0] as Net, n]));
     this.swap = world.swap > 0 && genes.some(([gene]) => gene instanceof Net || gene.of || gene.rowsOf) ? world.swap : 0;
@@ -1380,6 +1619,19 @@ class Copying {
     const net = [...this.nets.keys()].find((net) => net.held === gene);
     return net ? moved(`moved_sense_${net.name}`) : "e";
   }
+  /** In whose genes the gene e of these is looked up: in her mother's, or in those of another cell (`parent` in texts.ts). What is dealt out are whole genes; of a table each row by itself, and of a net each unit with all that it hears, and each number that it says. */
+  parent(gene: Gene | Net): string {
+    if (!this.from_) return "genome";
+    const { units, places } = this.from_,
+      first = units.get(gene)!;
+    let part = `${first}u`;
+    if (gene instanceof Net) {
+      const { wide, each } = places.get(gene)!,
+        own = gene.units * wide;
+      part += ` + select(${gene.units}u + (e - ${own}u) / ${each}u, e / ${wide}u, e < ${own}u)`;
+    } else if (gene.n > gene.row) part += ` + e / ${gene.row}u`;
+    return `parent(genome, other_, share_, ${part})`;
+  }
   /** What becomes of a gene v. `k`: which one of all it is, because each has chance of its own. */
   becomes(gene: Gene | Net, k: number): string {
     if (gene instanceof Net) return `select(v, ${this.changed(k)}, ${this.changes(k)})`;
@@ -1408,16 +1660,25 @@ const placed = (gene: Gene | Net, e: string) => (gene instanceof Net ? `placed_$
 /** The genes about which `split` says nothing. All have been copied already as the mother has them. */
 function copies(world: WorldRule, layout: Layout, pass: Alone, shared: Shared, genes: [Gene | Net, number][]): string {
   const copying = new Copying(world, layout, pass, shared, genes),
+    { from } = world.splits,
     lines = genes.map(([gene, at], k) => {
       const [read, set] = isBits(gene) ? ["any_bits", "set_bits"] : ["any_gene", "set_gene"];
       const { many } = longOf(layout, gene),
-        [from, to] = [placed(gene, copying.from(gene)), placed(gene, "e")];
+        [source, to] = [placed(gene, copying.from(gene)), placed(gene, "e")];
       // Of many connections only few change, and only those have to be written
-      if (gene instanceof Net && !copying.begin)
+      if (gene instanceof Net && !copying.begin && !from)
         return `    for (var e = 0u; e < ${many}u; e++) { if (${copying.changes(k)}) { let to = ${at}u + ${to}; let v = any_gene(genome, to); set_gene(born, to, ${copying.changed(k)}); } }`;
-      return `    for (var e = 0u; e < ${many}u; e++) { let v = ${read}(genome, ${at}u + ${from}); ${set}(born, ${at}u + ${to}, ${copying.becomes(gene, k)}); }`;
+      return `    for (var e = 0u; e < ${many}u; e++) { let v = ${read}(${copying.parent(gene)}, ${at}u + ${source}); ${set}(born, ${at}u + ${to}, ${copying.becomes(gene, k)}); }`;
+    }),
+    // Without mistakes only that is new to her which comes from somebody else
+    plain = genes.map(([gene, at]) => {
+      const to = `${at}u + ${placed(gene, "e")}`;
+      return `    for (var e = 0u; e < ${longOf(layout, gene).many}u; e++) { set_bits(born, ${to}, any_bits(${copying.parent(gene)}, ${to})); }`;
     });
-  return ["  if (p.rate >= 0.0) {", ...(copying.begin ? [copying.begin] : []), ...lines, "  }"].join("\n");
+  return [
+    ...["  if (p.rate >= 0.0) {", ...(copying.begin ? [copying.begin] : []), ...lines, "  }"],
+    ...(from ? ["  else {", ...plain, "  }"] : []),
+  ].join("\n");
 }
 /** births.wgsl, if cells stay where they are: how their genes are copied, whichever gene h it is. It is a file of its own, because whoever wants to work out genes again needs nothing else of a world (births.ts). What `split` has set stays. */
 function birthsFile(world: WorldRule, layout: Layout, heads: Heads): string {
@@ -1426,11 +1687,17 @@ function birthsFile(world: WorldRule, layout: Layout, heads: Heads): string {
     born = divided(world),
     genes = unsaid(layout, born),
     set = new Map<Gene | Net, Num>(setByGenes(layout, born)),
-    { words, still } = layout;
+    { words, still, singles } = layout;
   if (dependsOn([world.size], ELSEWHERE.concat("luck")))
     throw new Error("If a cell inherits so much, `mutation ... by` may only depend on what it inherits.");
   const copying = new Copying(world, layout, pass, shared, genes),
     asBits = (gene: Gene | Net, x: string) => (isBits(gene) ? `${x} & 0xffffu` : `pack2x16float(vec2f(${x}, 0.0)) & 0xffffu`);
+  if (born.from) {
+    const k = singles!.other;
+    pass.say(
+      `let mother_ = atomicLoad(&list[entry]) + 1u; let other_ = told(mother_, ${k}u); let share_ = bitcast<f32>(told(mother_, ${k + 1}u));`,
+    );
+  }
   pass.run([...set.values()]);
   const lines = [...layout.genes]
     .sort((a, b) => a[1] - b[1])
@@ -1445,13 +1712,21 @@ function birthsFile(world: WorldRule, layout: Layout, heads: Heads): string {
         const x = pass.one(value);
         line = `let e = h - ${at}u; ${inside.end().join(" ")} b = ${asBits(gene, x)};`;
       } else if (k >= 0) {
-        const now = `let v = ${read}(genome, ${at}u + ${placed(gene, copying.from(gene))}); b = ${asBits(gene, copying.becomes(gene, k))};`;
-        line = `if (p.rate >= 0.0) { ${gene instanceof Net ? `let e = counted_${gene.name}(h - ${at}u); if (e != 0xffffffffu) { ${now} }` : `let e = h - ${at}u; ${now}`} }`;
+        const now = (genome: string) =>
+            `let v = ${read}(${genome}, ${at}u + ${placed(gene, copying.from(gene))}); b = ${asBits(gene, copying.becomes(gene, k))};`,
+          each = (line: string) =>
+            gene instanceof Net
+              ? `let e = counted_${gene.name}(h - ${at}u); if (e != 0xffffffffu) { ${line} }`
+              : `let e = h - ${at}u; ${line}`;
+        line = born.from
+          ? each(`let from_ = ${copying.parent(gene)}; b = any_bits(from_, h); if (p.rate >= 0.0) { ${now("from_")} }`)
+          : `if (p.rate >= 0.0) { ${each(now("genome"))} }`;
       }
       return `      ${at ? "else " : ""}if (h < ${at + longOf(layout, gene).places}u) { ${line} }`;
     });
   const copy = texts.copy({ words, still: still!, lines: `${pass.text}\n${copying.begin}`, gene: lines.join("\n") });
-  return heads.whole("f32", true) + shared.text + texts.readAlone({ words, still: true, looks: "" }) + copy;
+  const singles_ = born.from ? singlesOf(layout) : "";
+  return heads.whole("f32", true) + shared.text + texts.readAlone({ words, still: true, looks: "" }) + singles_ + copy;
 }
 /** What becomes of a gene v when it is copied. `by`: by how much it changes, `roll`: luck, another one for each j. */
 function mistake(gene: Gene, by: string, roll: (j: number) => string): string {
@@ -1473,8 +1748,9 @@ const amongOf = (layout: Layout) => Math.max(...[...layout.waters.keys()].map((w
 
 /** Cells are counted, and sorted unless they stay where they are. */
 function orderFile(layout: Layout, heads: Heads): string {
-  const { side, cells, room, state, words, still } = layout,
-    sorting = still ? "" : texts.sorting({ side, blocks: blocksOf(layout), state, words });
+  const { side, cells, room, state, words, still, singles, listed: moved } = layout,
+    ties = (singles?.ties ?? []).map((tie) => layout.carried.get(tie)!),
+    sorting = still ? "" : texts.sorting({ side, blocks: blocksOf(layout), state, words, ties, moved });
   return heads.start + texts.counting({ cells, room, row: ROW, still }) + sorting;
 }
 /** Where in `list` the sums lie that are needed for sorting: behind the numbers for each cell or square. */
@@ -1531,7 +1807,7 @@ function aboutOf(world: WorldRule, layout: Layout, law: boolean): Omit<About, "d
     most: mostOf(room),
     fits: cells - (layout.still ? texts.SPARE : 0),
     ...(layout.still ? { still: layout.still } : {}),
-    births: !!layout.still && followsFromGenes(layout, world.splits),
+    births: !!layout.still && !world.splits.from && followsFromGenes(layout, world.splits),
     words,
     state,
     rounds: spreadRounds(layout),
@@ -1559,14 +1835,14 @@ const memoryOf = (layout: Layout): number =>
   );
 /** How many bytes each buffer has. */
 function sizesOf(layout: Layout): Record<string, number> {
-  const { cells, state, words, squares, floats, given, soup, still } = layout;
+  const { cells, state, words, squares, floats, soup, singles } = layout;
   return {
     cells: 32 * cells,
     state: 4 * Math.max(state, 1) * cells,
     water: 4 * floats,
     next: 4 * floats,
-    given: 4 * given,
-    list: 4 * (still ? still.log + ENTRY * (LOGS + cells) : blocksOf(layout) + Math.floor(squares / 256)),
+    given: 4 * (layout.wanted + (singles ? singles.wanted * cells : 0)),
+    list: 4 * (layout.known + (singles ? singles.each * cells : 0)),
     ...(soup ? { soup: 4 * squares * soupNumbers(soup).each } : {}),
     genes: 4 * words * cells,
   };
@@ -1585,7 +1861,10 @@ function passesOf(world: WorldRule, layout: Layout, law: boolean): Record<string
     water: [...(law ? [] : ["change"]), "spread", ...(layout.soup ? ["stir"] : [])],
     cells: [...layout.rounds.map((_, k) => askName(k)), "live", "split"],
     ...(layout.still ? { births: ["copy"] } : {}),
-    order: ["plan", "close", ...(layout.still ? [] : ["count", "sums", "total", "places", "shift", "sorted"])],
+    order: [
+      ...["plan", "close", ...(layout.still ? [] : ["count", "sums", "total", "places", "shift", "sorted"])],
+      ...(layout.singles?.ties.length && !layout.still ? ["follow"] : []),
+    ],
     view: ["tint", ...(world.view.places ? ["paint"] : [])],
   };
   return Object.fromEntries(Object.entries(files).flatMap(([file, passes]) => passes.map((pass) => [pass, file])));

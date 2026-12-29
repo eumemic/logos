@@ -41,6 +41,7 @@ const LINES: [was: string, now: string][] = [
   ["f32(i / R) + 0.5 - f32(R / 2u)", "f32(i / R % D) + 0.5 - f32(D / 2u)"],
   ["b = vec2u((a.x + 1u) % R, id.y);", "b = vec2u(further(a.x, 1u, D), id.y);"],
   ["b = vec2u(id.y, (a.y + 1u) % R);", "b = vec2u(id.y, further(a.y, 1u, D));"],
+  ["return d - floor(d / f32(R) + 0.5) * f32(R);", "return d - floor(d / f32(D) + 0.5) * f32(D);"],
   ["let here = pt.place;", AT_HOME],
   ["let here = vec2f(id.xy) + 0.5;", "home = vec2i(id.xy / D * D); let here = vec2f(id.xy) + 0.5;"],
 ];

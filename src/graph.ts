@@ -1,12 +1,12 @@
 // What a rule works out, as a graph. The rule of a world is gone through once, with stand-ins instead of numbers. What comes out is the calculation itself, and wgsl.ts turns that into programs for graphics cards.
 //
-// A Num is a number that is only known while the world runs, or a row of them (`shape`: how many). `kind`: "f" a number, "i" a whole number of which one can use single bits, "b" true or false. `op` and `args` say how it comes about,
+// A Num is a number that is only known while the world runs, or a row of them (`shape`: how many). `kind`: "f" a number, "i" a whole number of which one can use single bits, "b" true or false, "c" a cell. `op` and `args` say how it comes about,
 // `data` what else belongs to it. The same calculation is always the same Num, so nothing is worked out twice, and two Nums can be compared with ===.
 
 import * as math from "./math.ts";
 
-/** "f": a number, "i": a whole number of which one can use single bits, "b": true or false. */
-export type NumKind = "f" | "i" | "b";
+/** "f": a number, "i": a whole number of which one can use single bits, "b": true or false, "c": a cell. While the world runs that is its place in memory plus one, and 0 is nobody. */
+export type NumKind = "f" | "i" | "b" | "c";
 /** Whatever can stand for a number. */
 export type Value = Num | number | boolean | number[];
 type Two = Value | XY;
@@ -206,6 +206,34 @@ export const unit = (v: XY, least = 1e-6): XY => {
 /** The direction of an angle, in radians. */
 export const turned = (angle: Value): XY => new XY(calc("cos", angle), calc("sin", angle));
 
+// --- single other cells
+
+/** No cell. */
+export const nobody = (): Num => node("const", [], null, "c", 0);
+/** Is there somebody? */
+export const isThere = (who: Num): Num => (who.constant ? num(who.data !== 0) : calc("!=", who, nobody()));
+/** What lies in memory as it is, and doesn't change before all have said what they want. */
+export const isStored = (v: Num): boolean => ["cell", "held", "gene"].includes(v.op);
+/** What another cell says about itself: v, worked out by that one from what there is at the beginning of a step. 0 if there is nobody. */
+export function seen(who: Num, v: Num): Num {
+  if (v.constant || v.op === "table") return where(isThere(who), v, v.kind === "b" ? false : v.kind === "i" ? whole(0) : 0);
+  // What only makes another kind of number out of something that is stored, everybody can do by himself
+  const [a, b] = v.args;
+  if (["real", "whole", "floor"].includes(v.op) && isStored(a)) return node(v.op, [seen(who, a)], v.shape, v.kind, v.data);
+  if (v.op === ">" && isStored(a) && b.constant) return calc(">", seen(who, a), b);
+  return node("seen", [who], v.shape, v.kind, v);
+}
+/** The way to another cell, in squares: from where one is now to where the other one was at the beginning of the step. */
+export function wayTo(who: Num): XY {
+  const along = (axis: "x" | "y") =>
+    where(
+      isThere(who),
+      node("around", [sub(seen(who, node("cell", [], 1, "f", `place.${axis}`)), node("stand", [], 1, "f", axis))]),
+      0,
+    );
+  return new XY(along("x"), along("y"));
+}
+
 /** The numbers 0, 1, 2 ... n - 1, as a row. */
 export const each = (n: number): Num => node("index", [], n);
 /** Several numbers as a row. */
@@ -312,9 +340,10 @@ export class Gene {
 export class Carried {
   name: string;
   n: number;
-  /** Is it an amount, or true or false? Otherwise a number. */
+  /** Is it an amount, or true or false, or another cell? Otherwise a number. */
   amount = false;
   truth = false;
+  cell = false;
   constructor(o: { name: string; n?: number }) {
     this.name = o.name;
     this.n = o.n ?? 1;
@@ -345,11 +374,14 @@ export class Net {
     this.held = o.held ?? null;
   }
 }
-/** What a rule does with the world around: `takes` (Nums "caught"), `gives` [water, how much, XY or null], `totals` [how much, XY or null], `nets` (Nums "net"), `dies` (a Num), `scoops` (Nums "scoop"), `pours` [soup, word, how much]. */
+/** What a rule does with the world around: `takes` (Nums "caught"), `gives` [water, how much, XY or null], `totals` [how much, XY or null], `wants` [which amount, of which cell, how much], `nets` (Nums "net"), `dies` (a Num), `scoops` (Nums "scoop"), `pours` [soup, word, how much]. */
 export class Rule {
   takes: Num[] = [];
   gives: [to: Water, much: Num, at: XY | null][] = [];
   totals: [much: Num, at: XY | null][] = [];
+  wants: [what: number, who: Num, much: Num][] = [];
+  /** How many different amounts of a cell others want who know it. */
+  singles = 0;
   nets: Num[] = [];
   dies: Num = num(false);
   scoops: Num[] = [];

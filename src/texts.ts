@@ -2,7 +2,7 @@
 // and puts it in between.
 //
 // A backslash at the end of a line breaks it only here: in the program the line goes on.
-import { roundUp, TILE } from "./places.ts";
+import { FRESH, roundUp, TILE } from "./places.ts";
 
 // ---------- what all programs begin with
 
@@ -386,6 +386,71 @@ ${chance}
 ${looks}
 `;
 
+/** What cells can know of single others. `known`: from where on in the list it stands what they have put down for that, `each` numbers for each cell. `seats` and `wants`: where in `given` it stands who meets whom, and how much is wanted of each cell, of so many (`wanted`) amounts.
+ *  `state`: how many numbers a cell carries. `ties`: whether cells remember others, `meets`: whether they meet. `gone`: where among its numbers a cell says that it has died in this step, or -1 if nobody asks.
+ *  Two cells of a square meet, the one with the highest lot and the one with the lowest. Their lots are their keys, shuffled in another way in every step. If two have the same one, nobody could say on every card alike which of the two it is, so then nobody meets there. */
+export const singles = ({
+  known,
+  each,
+  seats,
+  wants,
+  wanted,
+  state,
+  ties,
+  meets,
+  gone,
+}: {
+  known: number;
+  each: number;
+  seats: number;
+  wants: number;
+  wanted: number;
+  state: number;
+  ties: unknown[];
+  meets: boolean;
+  gone: number;
+}): string => `\
+// --- single other cells: w is the place of one in memory plus one, or 0 if there is nobody. Behind everything else in the list stands what others may know of a cell
+fn around(d: f32) -> f32 { return d - floor(d / f32(R) + 0.5) * f32(R); }
+fn noted(x: f32) -> u32 { return bitcast<u32>(select(x, 0.0, abs(x) < 1e-30)); }
+fn told(w: u32, k: u32) -> u32 { if (w == 0u) { return 0u; } return atomicLoad(&list[${known}u + (w - 1u) * ${each}u + k]); }
+fn their_gene(w: u32, h: u32) -> f32 { if (w == 0u) { return 0.0; } return any_gene(genome_of(w - 1u), h); }
+fn their_bits(w: u32, h: u32) -> u32 { if (w == 0u) { return 0u; } return any_bits(genome_of(w - 1u), h); }
+fn their_state(w: u32, k: u32) -> f32 { if (w == 0u) { return 0.0; } return state[(w - 1u) * ${state}u + k]; }
+${
+  wanted
+    ? `fn their_want(w: u32, k: u32) -> f32 { if (w == 0u) { return 0.0; } return ${given(`${wants}u + (w - 1u) * ${wanted}u + k`)}; }
+`
+    : ""
+}${
+  ties.length
+    ? `/// Whom a cell remembers from now on: nobody any more, if that one is more than 8 squares away or has died. (Who has just been born, or comes from a state, is marked: in the place of somebody who has died a new cell can lie.)
+fn tended(f: u32, here: vec2f) -> f32 { if (f == 0u) { return 0.0; } let w = f & ${FRESH - 1}u; let it = cells[w - 1u]; \
+let x = around(it.place.x - here.x); let y = around(it.place.y - here.y); if (x * x + y * y > 64.0 || (f < ${FRESH}u && (it.alive == 0u || it.age == 0u))) { return 0.0; } return f32(w); }
+`
+    : ""
+}${
+  meets
+    ? `fn lot_of(key: u32) -> i32 { return i32(hash(key ^ hash(p.tick ^ hash(p.seed ^ 0x6d6574u))) >> 1u); }
+fn draw(own: u32, key: u32) { let lot = lot_of(key); atomicMax(&given[${seats}u + own * 4u], lot); atomicMax(&given[${seats}u + own * 4u + 1u], 2147483647 - lot); }
+/// Whoever has the highest lot or the lowest one, but not both, says who it is. If two say so at the same place, one can see that.
+fn claim(own: u32, key: u32, i: u32) { let seat = ${seats}u + own * 4u; let lot = lot_of(key); let highest = atomicLoad(&given[seat]) == lot; let lowest = atomicLoad(&given[seat + 1u]) == 2147483647 - lot; \
+if (highest != lowest) { atomicAdd(&given[seat + select(3u, 2u, highest)], i32(0x1000000u + i)); } }
+fn met_by(own: u32, i: u32) -> u32 { let seat = ${seats}u + own * 4u; let a = u32(atomicLoad(&given[seat + 2u])); let b = u32(atomicLoad(&given[seat + 3u])); \
+if (a >> 24u != 1u || b >> 24u != 1u) { return 0u; } if (a == 0x1000000u + i) { return b - 0xffffffu; } if (b == 0x1000000u + i) { return a - 0xffffffu; } return 0u; }
+`
+    : ""
+}${
+  gone >= 0
+    ? `/// The same cell, unless it has died in this step.
+fn lives_on(w: u32) -> u32 { if (told(w, ${gone}u) != 0u) { return 0u; } return w; }
+fn dealt(k: u32) -> f32 { return f32(hash(hash(luck ^ 0x6465616cu) ^ (k * 0x9E3779B1u)) >> 8u) / 16777216.0; }
+/// From whom a daughter has the part k of her genes: from her mother, or in so many cases from the other one.
+fn parent(genome: u32, other: u32, share: f32, k: u32) -> u32 { if (other != 0u && dealt(k) < share) { return genome_of(other - 1u); } return genome; }
+`
+    : ""
+}`;
+
 /** For nets: their genes are read two at a time. */
 export const genePair = `fn gene_pair(at: u32, w: u32) -> vec2f { return unpack2x16float(any_word(at, w)); }
 `;
@@ -615,17 +680,21 @@ fn lead(top: u32) { atomicStore(&list[0], 0u); atomicStore(&list[1], top); drawn
 drawn[12] = min(atomicLoad(&list[0]), 65535u); drawn[13] = 1u; drawn[14] = 1u; }
 @compute @workgroup_size(1) fn close() { ${still ? "atomicAdd(&list[7], min(atomicLoad(&list[0]), 65535u)); " : ""}lead(min(atomicLoad(&list[1]), N)); }
 `;
-/** Sorts the cells, behind what counts them. While they are sorted it stands from ROW on how many there are on each square. `blocks`: where the sums of these are. */
+/** Sorts the cells, behind what counts them. While they are sorted it stands from ROW on how many there are on each square. `blocks`: where the sums of these are. `ties`: where among what a cell carries it stands whom it remembers, `moved`: from where on in the list one finds out where everybody has gone. */
 export const sorting = ({
   side,
   blocks,
   state,
   words,
+  ties,
+  moved,
 }: {
   side: number;
   blocks: number;
   state: number;
   words: number;
+  ties: number[];
+  moved: number;
 }): string => `
 @group(0) @binding(3) var<storage, read_write> cells: array<Cell>;
 @group(0) @binding(4) var<storage, read_write> state: array<f32>;
@@ -654,13 +723,22 @@ let n = atomicLoad(&list[BLOCKS + b]); atomicStore(&list[BLOCKS + b], s); s += n
 var s = atomicLoad(&list[BLOCKS + id.x]); for (var k = 0u; k < 256u; k++) { let at = ROW + id.x * 256u + k; \
 let n = atomicLoad(&list[at]); atomicStore(&list[at], s); s += n; } }
 @compute @workgroup_size(64) fn shift(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x; if (i >= atomicLoad(&list[1]) || cells[i].alive == 0u) { return; } \
-let j = atomicAdd(&list[ROW + rank(cells[i].place)], 1u); cells_[j] = cells[i];
+  let i = id.x; if (i >= atomicLoad(&list[1])${ties.length ? `) { return; } if (cells[i].alive == 0u) { atomicStore(&list[${moved}u + i], 0u); return; }` : " || cells[i].alive == 0u) { return; }"} \
+let j = atomicAdd(&list[ROW + rank(cells[i].place)], 1u); cells_[j] = cells[i];${ties.length ? ` atomicStore(&list[${moved}u + i], j + 1u);` : ""}
   for (var k = 0u; k < ${state}u; k++) { state_[j * ${state}u + k] = state[i * ${state}u + k]; } \
 for (var k = 0u; k < ${words}u; k++) { genes_[j * ${words}u + k] = genes[i * ${words}u + k]; }
 }
 @compute @workgroup_size(1) fn sorted() { lead(atomicLoad(&list[3])); }
-`;
+${
+  ties.length
+    ? `/// Whoever remembers a cell finds it where it lies now, and nobody if it has died.
+fn found(f: f32) -> f32 { let w = u32(f); if (w == 0u) { return 0.0; } let now = atomicLoad(&list[${moved}u + (w & ${FRESH - 1}u) - 1u]); if (now == 0u) { return 0.0; } return f32(now | (w & ${FRESH}u)); }
+@compute @workgroup_size(64) fn follow(@builtin(global_invocation_id) id: vec3u) { if (id.x >= atomicLoad(&list[3])) { return; } ${ties
+        .map((k) => `state_[id.x * ${state}u + ${k}u] = found(state_[id.x * ${state}u + ${k}u]);`)
+        .join(" ")} }
+`
+    : ""
+}`;
 
 // ---------- how it looks
 

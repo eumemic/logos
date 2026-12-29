@@ -316,7 +316,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
         tidy(c, "total", at);
         tidy(c, "places", at, Math.ceil(squares / 16384));
         tidy(c, "shift", at, onCells);
-        if (P.follow) tidy(c, "follow", at, onCells); // (test/meet: a prototype)
+        if (P.follow) tidy(c, "follow", at, onCells);
         tidy(c, "sorted", at);
       });
       room = room ? 0 : 1;
@@ -451,7 +451,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     const at = time,
       parts: ("cells" | "state" | "genes")[] = [
         "cells",
-        ...(where(["carried", "net"]) ? (["state"] as const) : []),
+        ...(where(["carried", "tie", "net"]) ? (["state"] as const) : []),
         ...(where(["gene", "net"]) ? (["genes"] as const) : []),
       ],
       places = where(["water", "soup"]),

@@ -37,18 +37,18 @@ a state of this world has these lists:
 | `cell.kin`                               | F16, cells                              | an angle by which relatives look alike                                                                                    |
 | `cell.NAME` of what it `has`             | F32, cells (x n)                        |                                                                                                                           |
 | `cell.NAME` of what it `inherits`        | F16, cells (x n), or x rows x n         | a `word` is U16, a `whole` number I16. An angle of 1 is the same as 0                                                     |
-| `cell.NAME` of what it `remembers`       | F32, cells (x n)                        | a `word` is U16, a `flag` BOOL, a `direction` F32 with x and y                                                            |
+| `cell.NAME` of what it `remembers`       | F32, cells (x n)                        | a `word` is U16, a `flag` BOOL, a `direction` F32 with x and y, a `cell` U32: its number in this file from 1 on, 0 is nobody |
 | `cell.net.units`                         | F32, cells x units                      | what the units of a net have said last                                                                                    |
 | `cell.net.senses`, `.loops`              | F16, cells x units x senses, or x units | how strongly each unit hears each sense, and each unit                                                                    |
 | `cell.net.says`, `.bias`                 | F16, cells x outputs x units, or x 1    | how each output is made of the units, and what is added to it. A second net is called `net2`                              |
 
 In the head, `__metadata__` can say three things, as texts: `logos` (the version of this format: `"1"`), `time` (how many steps the world has made) and `seed` (what all chance is drawn from). Without `time` it is 0. Without `seed` any will do, and whoever lets the world live can choose one.
 
-`cell.speed`, `cell.age`, `cell.key`, `cell.kin` and `cell.net.units` may be left out: then cells stand still, are new, and keys and kin are drawn from the seed. Everything else has to be there.
+`cell.speed`, `cell.age`, `cell.key`, `cell.kin` and `cell.net.units` may be left out: then cells stand still, are new, and keys and kin are drawn from the seed. So may whom they remember: then it is nobody. Everything else has to be there.
 
 ## If cells have many genes
 
-The genes of all cells can take very much: in a world with a large net each cell has thousands of them, and ten thousands of cells make hundreds of megabytes. But what a cell inherits follows from its mother's genes, the step and the seed. So the states that Logos writes of such worlds hold births instead (from 128 genes on, and if genes come from nothing but genes and chance). Whoever opens one doesn't notice: the graphics card works out all genes again, in less than a second.
+The genes of all cells can take very much: in a world with a large net each cell has thousands of them, and ten thousands of cells make hundreds of megabytes. But what a cell inherits follows from its mother's genes, the step and the seed. So the states that Logos writes of such worlds hold births instead (from 128 genes on, and if genes come from nothing but the mother's genes and chance). Whoever opens one doesn't notice: the graphics card works out all genes again, in less than a second.
 
 | list                                 |                                 |                                                                                                                                                                                             |
 | ------------------------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -83,7 +83,7 @@ For the usual case, cells at random places with genes by chance, there is a help
 
     logos start 3290.logos 3290.start.json first.safetensors
 
-An amount can be a number, `{ "from": ..., "to": ... }` for anything in between by chance, or a row of these; if the places of a row have names, `matter[red, green, blue]`, it can be `{ "red": 1, "blue": 0.5 }`, too. For a table it is one of these for each of its rows: `[[1, 0], [0, 1]]`. If the recipe is a program (`.js`, with `export default`), an amount can also be a function that gets `random()`, for places `x`, `y` and `side`, for cells what has been said about this `cell` before. What isn't mentioned is 0; genes lie between -1 and 1, or within their bounds. `"rest": 300` lets the places alone for so many steps before the first cells come.
+An amount can be a number, `{ "from": ..., "to": ... }` for anything in between by chance, or a row of these; if the places of a row have names, `matter[red, green, blue]`, it can be `{ "red": 1, "blue": 0.5 }`, too. For a table it is one of these for each of its rows: `[[1, 0], [0, 1]]`. If the recipe is a program (`.js`, with `export default`), an amount can also be a function that gets `random()`, for places `x`, `y` and `side`, for cells the `number` of this one, from 1 on, and what has been said about this `cell` before. So `front: ({ number }) => number - 1` makes a chain of all cells. What isn't mentioned is 0; genes lie between -1 and 1, or within their bounds. `"rest": 300` lets the places alone for so many steps before the first cells come.
 
 The helper is only a helper. In Python, for example (mind the kinds: without `np.float32` numpy makes numbers of 64 bits, which a state doesn't have):
 
