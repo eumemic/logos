@@ -74,4 +74,4 @@ Some words mean something particular in the source:
 - `npm run page` shows a page that finds out whether a browser and its card compute the same as all others; `test/deno.ts` does so for Deno.
 - Under Linux the card doesn't check some calls, because that takes much time on NVIDIA cards. If you change programs there, use `CHECKED=1 npm test`.
 - If a computer has several cards, `CARD=NAME` chooses one of them, by a part of its name, for the tests as for `logos`. With `CARD=none` it says which ones there are.
-- These need no graphics card: `node --test test/{around,change,functions,guide,known,limits,run,short,start,wrong}.test.ts`.
+- `npm run test:no-card` runs those that need no graphics card, which is more than half of them.

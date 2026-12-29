@@ -17,6 +17,11 @@ import type { State } from "./state.ts";
 import { tryOut } from "./try.ts";
 import { VERSION } from "./version.ts";
 
+if (!("groupBy" in Map)) {
+  console.error(`Logos needs Node 22.18 or a later one, and this is ${process.versions.node}.`);
+  process.exit(2);
+}
+
 /** How each command is used, and what it does. */
 const USAGE: Record<string, string> = {
     check: `logos check LAWS [--side 512] [--set KNOB=VALUE] [--programs FOLDER]

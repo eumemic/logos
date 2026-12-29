@@ -40,8 +40,7 @@ jobs:
           sudo apt-get install --yes mesa-vulkan-drivers libvulkan1
       - run: npm ci
       - run: npm run check
-      - name: What needs no card
-        run: node --test test/around.test.ts test/change.test.ts test/functions.test.ts test/guide.test.ts test/known.test.ts test/limits.test.ts test/run.test.ts test/short.test.ts test/start.test.ts test/wrong.test.ts
+      - run: npm run test:no-card
       - name: Is there a card?
         run: node src/cli.ts try examples/haste.logos examples/haste.start.json --side 128 --steps 100 --no-dark --out out
       - run: npm test
