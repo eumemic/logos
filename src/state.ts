@@ -664,17 +664,25 @@ export function toCard(compiled: Compiled, state: State, seed: number): Arrival 
 export function fromCard(
   compiled: Compiled,
   { cells, state: carried, genes, water, soup }: Omit<Memory, "genes"> & { genes?: Memory["genes"] },
-  { end, time, seed, since }: { end: number; time: number; seed: number; since?: { family: Family; first: State; seed: number } },
+  {
+    end,
+    time,
+    seed,
+    since,
+    unsorted = false,
+  }: { end: number; time: number; seed: number; since?: { family: Family; first: State; seed: number }; unsorted?: boolean },
 ): State {
   const { form, about, places } = compiled,
     cellsF = new Float32Array(cells.buffer, cells.byteOffset, cells.length),
     squares = about.side ** 2,
     live: number[] = [];
   for (let i = 0; i < end; i++) if (cells[8 * i + 6]) live.push(i);
-  live.sort((a, b) => {
-    for (const k of [6, 0, 1, 4, 5, 2, 3]) if (cells[8 * a + k] !== cells[8 * b + k]) return cells[8 * a + k] - cells[8 * b + k];
-    return 0;
-  });
+  if (!unsorted)
+    live.sort((a, b) => {
+      for (const k of [6, 0, 1, 4, 5, 2, 3])
+        if (cells[8 * a + k] !== cells[8 * b + k]) return cells[8 * a + k] - cells[8 * b + k];
+      return 0;
+    });
   const out: State = { side: about.side, cells: live.length, time, seed, lists: {} };
   if (since) {
     const { from, first, mother, step, who, past } = since.family.of(live),

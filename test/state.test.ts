@@ -5,7 +5,8 @@ import { compile } from "../src/compile.ts";
 import { openSlowly } from "../src/software.ts";
 import { check, half, isPlain, mark, Misfits, misfits, plain, read, wide, write } from "../src/state.ts";
 import type { List, State } from "../src/state.ts";
-import { anything } from "./help.ts";
+import { openHere } from "../src/here.ts";
+import { anything, lawsOf } from "./help.ts";
 
 const LAWS = `place
   has grass
@@ -351,4 +352,31 @@ test("checking a state that is read lazily takes no longer than otherwise", () =
     };
   time(false);
   assert.ok(time(true) < 5 * time(false) + 50);
+});
+test("some lists of a running world are the same as in its whole state", async () => {
+  const compiled = compile(lawsOf("genesnet"), { side: 32 }),
+    w = await openHere({ compiled, state: anything(compiled, 100), seed: 1 });
+  await w.go(20);
+  const all = await w.state({ genes: true }),
+    names = compiled.form.map((f) => f.name),
+    /** The rows of a list, so that their order doesn't matter: cells may come in any. */
+    rows = (s: { lists: State["lists"]; cells: number }, name: string) => {
+      const { data } = s.lists[name],
+        n = name.startsWith("place.") ? 1 : s.cells,
+        row = data.length / n;
+      return Array.from({ length: n }, (_, i) => data.slice(i * row, (i + 1) * row).join(" ")).sort();
+    };
+  for (const some of [
+    ["cell.place"],
+    ["cell.key", names.find((n) => /legs/.test(n))!],
+    names.filter((n) => n.startsWith("place.")),
+    names,
+  ]) {
+    const got = await w.lists(some);
+    assert.deepEqual(Object.keys(got.lists).sort(), [...some].sort());
+    assert.equal(got.cells, all.cells);
+    for (const name of some) assert.deepEqual(rows(got, name), rows(all, name), name);
+  }
+  await assert.rejects(w.lists(["cell.nothing"]), /isn't in the laws/);
+  w.close();
 });

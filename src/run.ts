@@ -37,6 +37,8 @@ export interface World {
   count(): Promise<number>;
   /** Everything that is there now. If it can, the state holds births instead of the genes of all cells (births.ts), which makes it much smaller. `genes`: all genes in any case. */
   state(options?: { genes?: boolean }): Promise<State>;
+  /** Only some lists of the state, by their names, and the cells in any order: for those who look often. That is no state that a world could go on from. */
+  lists(names: string[]): Promise<Pick<State, "side" | "cells" | "time" | "lists">>;
   /** Draws the world. Only if it was opened with a `format`. */
   draw(view: View): void;
   /** How many milliseconds each part of a step takes on the average, if the card can tell. */
@@ -434,6 +436,32 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     return fromCard(compiled, inMemory([cells, carried, ...rest], its), { end, time: at, seed: luck });
   }
 
+  async function some(names: string[]): Promise<State> {
+    const before = sent,
+      form = compiled.form.filter((f) => names.includes(f.name)),
+      where = (what: string[]) => form.some((f) => what.some((x) => x in f.lies));
+    if (form.length < new Set(names).size) throw new Error(`One of these lists isn't in the laws: ${names.join(", ")}.`);
+    let end = (await counts())[1];
+    if (sent !== before) end = n;
+    const at = time,
+      parts: ("cells" | "state" | "genes")[] = [
+        "cells",
+        ...(where(["carried", "net"]) ? (["state"] as const) : []),
+        ...(where(["gene", "net"]) ? (["genes"] as const) : []),
+      ],
+      places = where(["water", "soup"]),
+      got = await fetched(all(parts, end).slice(0, places ? undefined : parts.length)),
+      none = new ArrayBuffer(0),
+      of = (name: "cells" | "state" | "genes") => (parts.includes(name) ? got[parts.indexOf(name)] : none);
+    return fromCard(
+      { ...compiled, form },
+      inMemory([of("cells"), of("state"), ...(places ? got.slice(parts.length) : [none])], of("genes")),
+      {
+        ...{ end, time: at, seed: luck, unsorted: true },
+      },
+    );
+  }
+
   const painter = format ? await pictures(format) : null;
   /** Its picture: the ground in the colours of what lies there, and every cell as a disc. */
   async function pictures(format: GPUTextureFormat) {
@@ -550,6 +578,7 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
     step,
     count: async () => (await counts())[2],
     state: now,
+    lists: some,
     draw(view) {
       if (!painter) throw new Error("This world was opened without a format for pictures.");
       painter(view);
