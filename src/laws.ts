@@ -308,9 +308,11 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   let turn: Statement[] = []; // the lines that are gone through just now, one after the other
 
   // --- names
+  /** Is there a function with this name that can't have another meaning in a world? */
+  const taken = (n: string): boolean => !!functions[n] && !functions[n].later;
   /** Gives a name to something. */
   function declare(n: string, at: At, entry: Entry): void {
-    if ((functions[n] && !UNCALLED.includes(entry.what)) || (values[n] && !(AT_PLACES.includes(n) && entry.inside === "cell")))
+    if ((taken(n) && !UNCALLED.includes(entry.what)) || (values[n] && !(AT_PLACES.includes(n) && entry.inside === "cell")))
       fail(
         `\`${n}\` is ${functions[n] ? "a function" : "a word"} of the language, take another name.`,
         at,
@@ -732,19 +734,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       case "age":
         return own("age");
       case "others":
-        if (env.show)
-          fail(
-            "`places` and `glow` show what lies at places, and cells don't.",
-            n.at,
-            "If they are to be seen on the ground, they have to put something down there: -> trace at 1, with `has trace fades 100%` in `place`.",
-          );
-        return state.sum
-          ? state.sum([[num(1), num(1)]], env.shift)
-          : fail(
-              "Others are only counted while a cell lives, below `each step`.",
-              n.at,
-              "To use it elsewhere, remember it: remembers crowd, and below `each step`: crowd = others",
-            );
+        return others(env.shift, env, n.at);
       case "time":
         return node("tick");
       case "pi":
@@ -773,6 +763,22 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     }
     if (functions[n.name]) fail(`\`${n.name}\` is a function: ${functions[n.name].like}`, n.at);
     return unknown(n.name, n.at, env);
+  }
+  /** How many other cells there are on this square, or on another one. */
+  function others(off: XY | null, env: Env, at: At): Num {
+    if (env.show)
+      fail(
+        "`places` and `glow` show what lies at places, and cells don't.",
+        at,
+        "If they are to be seen on the ground, they have to put something down there: -> trace at 1, with `has trace fades 100%` in `place`.",
+      );
+    return env.state.sum
+      ? env.state.sum([[num(1), num(1)]], off)
+      : fail(
+          "Others are only counted while a cell lives, below `each step`.",
+          at,
+          "To use it elsewhere, remember it: remembers crowd, and below `each step`: crowd = others",
+        );
   }
   /** How much of something lies here, or somewhere else. */
   function look(e: AtPlaces, off: XY | null, env: Env, at: At): Num {
@@ -897,6 +903,14 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         );
       used.add(e.name);
       return node("flow", [], e.n, "f", `lost ${e.name}`);
+    }
+    if (w.counts) {
+      const far = constant(n.args[0], "How far"),
+        some = Array.from({ length: 2 * REACH + 1 }, (_, k) => k - REACH);
+      if (!(far >= 0 && far <= REACH)) fail(`Nobody looks farther than ${REACH} squares.`, n.args[0].at);
+      return some
+        .flatMap((y) => some.filter((x) => x * x + y * y <= far * far).map((x) => new XY(x, y)))
+        .reduce<Num>((all, off) => add(all, others(reach(together(off, env.shift)!, n.at), env, n.at)), num(0));
     }
     if (w.soup) {
       const s = n.args[0].t === "name" ? names.get(n.args[0].name) : undefined;
@@ -1586,7 +1600,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       label = s.label?.name ?? null,
       part = [...from, ...to].find((x) => x.pick?.part);
     if (much instanceof XY) fail("How much an arrow moves is a number, and this is a direction.", s.much?.at);
-    if (label && (names.has(label) || functions[label] || values[label]))
+    if (label && (names.has(label) || taken(label) || values[label]))
       fail(`There is already something called \`${label}\`.`, s.label!.at);
     let flow: Num;
     if (!part) flow = moves(s, { from, to, much, label }, env);
@@ -1937,7 +1951,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
             : "Take another name.",
       );
     }
-    if ((s.params && functions[s.name]) || (values[s.name] && !AT_PLACES.includes(s.name)))
+    if ((s.params && taken(s.name)) || (values[s.name] && !AT_PLACES.includes(s.name)))
       fail(
         `\`${s.name}\` is a word of the language, take another name.`,
         s.nameAt,
