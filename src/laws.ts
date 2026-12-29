@@ -269,6 +269,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     ids = new WeakMap<object, number>(),
     lucky = new Map<string, number>(),
     knobs: Record<string, [number, number, number]> = {};
+  const crowds = new Map<string, Num>(); // how many others are near, for each distance and each place from which that has been asked
   let idCount = 0,
     worked = 0; // how many expressions have been worked out
   const fail: Fail = (text, at, hint = "") => {
@@ -502,15 +503,20 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   };
   const together = (a?: XY | null, b?: XY | null): XY | null => (a && b ? add(a, b) : (a ?? b ?? null));
 
-  /** What an expression stands for: a Num (a number, a row, true or false) or an XY (a direction). */
-  function ev(n: Expr, env: Env): Num | XY {
-    if (++worked === ENOUGH)
+  /** Counts how much has been worked out, and stops if that is too much. */
+  function charge(many: number, at: At): void {
+    if (worked >= ENOUGH) throw new Skip(); // that has been said
+    worked += many;
+    if (worked >= ENOUGH)
       fail(
         "Too much has to be worked out for these laws.",
-        n.at,
-        "Formulas that use other formulas several times double with each one. Give what lies in between a name below `each step`, or in the law of places: there it is worked out only once.",
+        at,
+        "Formulas that use other formulas several times double with each one. Give what lies in between a name below `each step`, or in the law of places: there it is worked out only once. Arrows between parts of rows count once for each place, and near(8) for all 197 squares.",
       );
-    if (worked > ENOUGH) throw new Skip(); // that has been said
+  }
+  /** What an expression stands for: a Num (a number, a row, true or false) or an XY (a direction). */
+  function ev(n: Expr, env: Env): Num | XY {
+    charge(1, n.at);
     switch (n.t) {
       case "number":
         return n.bits ? whole(n.v) : num(n.v);
@@ -947,12 +953,21 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         "It is declared like this: has wind[angle] worth 0",
       );
     if (w.counts) {
+      others(env.shift, env, n.at); // (says so if they can't be counted here)
       const far = constant(n.args[0], "How far"),
         some = Array.from({ length: 2 * REACH + 1 }, (_, k) => k - REACH);
       if (!(far >= 0 && far <= REACH)) fail(`Nobody looks farther than ${REACH} squares.`, n.args[0].at);
-      return some
-        .flatMap((y) => some.filter((x) => x * x + y * y <= far * far).map((x) => new XY(x, y)))
-        .reduce<Num>((all, off) => add(all, others(reach(together(off, env.shift)!, n.at), env, n.at)), num(0));
+      const squares = some.flatMap((y) => some.filter((x) => x * x + y * y <= far * far).map((x) => new XY(x, y))),
+        key = `${squares.length} ${env.shift?.x.id} ${env.shift?.y.id}`;
+      if (!crowds.has(key)) {
+        charge(squares.length, n.at);
+        const each = squares.map((off) => others(reach(together(off, env.shift)!, n.at), env, n.at));
+        crowds.set(
+          key,
+          each.reduce((all, x) => add(all, x)),
+        );
+      }
+      return crowds.get(key)!;
     }
     if (w.soup) {
       const s = n.args[0].t === "name" ? names.get(n.args[0].name) : undefined;
@@ -1698,6 +1713,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
           };
         };
       if (much && much.shape > 1) same(much.shape, s.much!.at, "numbers");
+      charge(length * (env.arrows.length + length), s.at); // what is taken from a row by many arrows depends on all of them
       flow = listed(
         Array.from({ length }, (_, k) =>
           moves(
@@ -2151,7 +2167,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       turn = of("place").filter((s) => ["arrow", "if", "else", "every"].includes(s.t));
       run(turn, env);
       const rule = new Rule(),
-        { after, flows } = settle(env.arrows, { rule, start: own_, fail }),
+        { after, flows } = settle(env.arrows, { rule, start: own_, fail, charge }),
         finish = resolved(flows, (label) =>
           fail(`\`${nameOf(label)}\` depends on itself.`, env.arrows.find((a) => a.label === label)?.at),
         );
@@ -2214,7 +2230,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   if (eachStep[0]) run((turn = eachStep[0].block), env);
   const sets = new Map<string, Num | XY>();
   attempt(() => {
-    const flown = settle(env.arrows, { rule, start: begin.own, fail }),
+    const flown = settle(env.arrows, { rule, start: begin.own, fail, charge }),
       all = new Map<string, Num>([
         ...own.map((e) => [`lost ${e.name}`, num(e.n > 1 ? Array<number>(e.n).fill(0) : 0)] as const),
         ...flown.flows,
@@ -2255,7 +2271,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     if (dies[0]?.block.length) {
       const inner: Env = { ...env2, guard: cond, vars: new Map(), closed: "dies when" };
       run(dies[0].block, inner);
-      for (const [label, v] of settle(env2.arrows, { rule, start: flown.after, fail }).flows) all.set(label, v);
+      for (const [label, v] of settle(env2.arrows, { rule, start: flown.after, fail, charge }).flows) all.set(label, v);
     }
     for (const e of own)
       if (e.kept && !env2.arrows.some((a) => a.from.some((f) => f.entry === e)))
@@ -2311,7 +2327,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       kids = env.child!;
     run(turn, env);
     const rule = new Rule(),
-      { after, child, flows } = settle(env.arrows, { rule, start: state.own, fail }),
+      { after, child, flows } = settle(env.arrows, { rule, start: state.own, fail, charge }),
       mine = new Map<string, Num>(),
       kid = new Map<string, Num>(),
       finish = resolved(flows, (label) =>

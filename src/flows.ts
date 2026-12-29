@@ -140,10 +140,10 @@ function part(wish: Num, have: Num): Num {
   };
   return of(wish) ?? div(wish, max(have, 1e-9));
 }
-/** Lets all arrows happen. rule: where takes, gifts, totals ... are written down, start: what there is. Gives back what there is afterwards, what a daughter gets, and how much really flowed for each label. */
+/** Lets all arrows happen. rule: where takes, gifts, totals ... are written down, start: what there is, charge: hears how much work it is. Gives back what there is afterwards, what a daughter gets, and how much really flowed for each label. */
 export function settle(
   arrows: Arrow[],
-  { rule, start, fail }: { rule: Rule; start: Amounts; fail: Fail },
+  { rule, start, fail, charge }: { rule: Rule; start: Amounts; fail: Fail; charge: (many: number, at: At) => void },
 ): { after: Amounts; child: Amounts; flows: Map<string, Num> } {
   const after: Amounts = new Map(start),
     child: Amounts = new Map(),
@@ -155,10 +155,11 @@ export function settle(
 
   // --- 1. what cells on a square take from each other, each place of a row by itself
   /** What the cells of a square put down together. Whoever needs the same sum once more gets that one. */
-  const total = (v: Num, off?: XY | null) => {
-      const same = rule.totals.findIndex(([u, at]) => u === v && at?.x === off?.x && at?.y === off?.y),
-        k = same < 0 ? rule.totals.push([v, off ?? null]) - 1 : same;
-      return (at?: XY | null) => node("total", place(at), 1, "f", k);
+  const sums = new Map(rule.totals.map(([v, off], k) => [`${v.id} ${off?.x.id} ${off?.y.id}`, k])),
+    total = (v: Num, off?: XY | null) => {
+      const key = `${v.id} ${off?.x.id} ${off?.y.id}`;
+      if (!sums.has(key)) sums.set(key, rule.totals.push([v, off ?? null]) - 1);
+      return (at?: XY | null) => node("total", place(at), 1, "f", sums.get(key));
     },
     hunts = arrows.filter((a) => a.from.some((f) => f.kind === "other")),
     prey = new Map<Amount, { a: Arrow; pairs: Pair[]; lost: Num }[][]>(),
@@ -197,6 +198,7 @@ export function settle(
           a.muchAt ?? a.at,
           `It takes ${pairs.length} sums over the others, and ${MOST} are the most: one for each value of a mark, and if two are compared at once, one for each pair of values. ${WORDS} (Two marks make one word: 16 * clan + tribe.)`,
         );
+      if (from.n > 1) charge(8 * pairs.length, a.at);
       // what all others want: everybody else's sum, without my own part
       const all = pairs.map(([x]) => sub(total(x, f.off)(null), myPart(x, f.off)));
       hunts.push({ a, pairs, lost: pairs.reduce<Num>((s, [, y], r) => add(s, mul(y, all[r])), ZERO) });

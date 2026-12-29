@@ -437,6 +437,40 @@ for (const [what, parts, words] of [
     /Too much has to be worked out/,
   ],
   [
+    "how many others are near many places",
+    {
+      cell: "  crowd = near(7.9)",
+      step: Array.from({ length: 2000 }, (_, k) => `    fear = crowd(${k / 1e6}, 0)`).join("\n"),
+    },
+    /Too much has to be worked out/,
+  ],
+  [
+    "how many others are near, again and again",
+    { step: Array.from({ length: 2000 }, () => "    fear = near(8)").join("\n") },
+    null,
+  ],
+  [
+    "parts of long rows",
+    {
+      place: "  has forms[128]",
+      step: Array.from({ length: 300 }, (_, k) => `    forms[0..126] -> 1 forms[1..127] at 0.0001 * ${k} * forms[0..126]`).join(
+        "\n",
+      ),
+    },
+    /Too much has to be worked out/,
+  ],
+  [
+    "long rows from others",
+    {
+      cell: "  has store[128]\n  clan = floor(clamp(fear, 0, 15))",
+      step: Array.from(
+        { length: 300 },
+        (_, k) => `    other.store -> store at (if other.clan = clan then 0.0001 else 0) * ${k} * other.store`,
+      ).join("\n"),
+    },
+    /Too much has to be worked out/,
+  ],
+  [
     "thousands of names that there aren't",
     { step: Array.from({ length: 3000 }, (_, k) => `    fear = nmae${k} + tset${k}`).join("\n") },
     /There is no `nmae0`/,
