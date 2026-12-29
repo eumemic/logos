@@ -5,9 +5,9 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { read } from "../../src/state.ts";
+import { read } from "../src/state.ts";
 
-const ROOT = join(import.meta.dirname, "../.."),
+const ROOT = join(import.meta.dirname, ".."),
   folder = mkdtempSync(join(tmpdir(), "logos-test-")),
   at = (name: string) => join(folder, name),
   LAWS = join(ROOT, "worlds/3290.logos"),

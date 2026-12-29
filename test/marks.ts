@@ -1,37 +1,115 @@
-// marks.json: what comes out of all worlds after a few steps. It has to be the same on every device, and it only changes when Logos changes what laws mean.
+// marks.json: checksums of what comes out of all texts after a few steps, on every device, to the last bit. They only change when Logos changes what laws mean.
+// So they are the test that finds nearly every mistake, and a quick one: as long as they stay the same, everything that has ever been proven about these texts still holds (proofs.ts). Only a text whose marks are new has to be proven again, and --note does that.
 // usage: node test/marks.ts          does this computer's card compute what stands there?
-//        node test/marks.ts --note   writes down what this computer's card makes of them
+//        node test/marks.ts --note   writes down what is new or different, once it is proven
 import { readFileSync, writeFileSync } from "node:fs";
-import { card, device } from "../src/here.ts";
+import { availableParallelism } from "node:os";
+import { compile } from "../src/compile.ts";
+import { device, openHere } from "../src/here.ts";
+import { mark } from "../src/state.ts";
 import { VERSION } from "../src/version.ts";
-import { lawsOf, recipeOf, TESTED } from "./help.ts";
-import { alsoLarge, noted, suite } from "./suite.ts";
+import { CLOSED } from "./closed.ts";
+import { anything, CASES, lawsOf, recipeOf, TESTED } from "./help.ts";
+import { prove } from "./proofs.ts";
+import { RIGHT } from "./right.ts";
+import { alsoLarge, noted, STEPS as WORLD_STEPS } from "./suite.ts";
 import type { Known, Marks } from "./suite.ts";
 
-const FILE = `${import.meta.dirname}/marks.json`;
+const FILE = `${import.meta.dirname}/marks.json`,
+  STEPS = [1, 30], // (after 16 cells are sorted)
+  LATE = WORLD_STEPS.slice(-1);
+/** All worlds, in the size in which every device looks at them. */
 export const worlds: Known[] = alsoLarge(
   await Promise.all(TESTED.map(async (name) => ({ name, laws: lawsOf(name), recipe: await recipeOf(name) }))),
 );
+/** All small texts: each about something that the language can do. */
+export const TEXTS = new Map<string, string>([
+  ...CASES.filter((name) => !TESTED.includes(name)).map((name): [string, string] => [name, lawsOf(name)]),
+  ...RIGHT,
+  ...Object.entries(CLOSED).map(([name, { laws }]): [string, string] => [name, laws]),
+]);
 export const marks = (): Marks => JSON.parse(readFileSync(FILE, "utf8"));
 
+/** Does something with all of these, a few at a time. */
+export async function each<T>(
+  all: T[],
+  what: (one: T) => Promise<void>,
+  atOnce = Math.min(8, availableParallelism()),
+): Promise<void> {
+  const left = [...all];
+  await Promise.all(
+    Array.from({ length: atOnce }, async () => {
+      for (let one = left.shift(); one !== undefined; one = left.shift()) await what(one);
+    }),
+  );
+}
+/** What comes out of a small text on this computer's card. `still`: whether cells keep their places in memory; no world may depend on that. */
+export async function marksOf(
+  laws: string,
+  { still, steps = STEPS }: { still?: boolean; steps?: number[] } = {},
+): Promise<string[]> {
+  const compiled = compile(laws, { side: 32, still }),
+    w = await openHere({ compiled, state: anything(compiled, 256), seed: 7 }),
+    out: string[] = [];
+  for (const step of steps) {
+    await w.go(step - w.time);
+    out.push(await mark(await w.state()));
+  }
+  if (w.errors.length) throw new Error(w.errors[0]);
+  w.close();
+  return out;
+}
+/** Which texts come out differently from what is written down, or are new. Only the last mark of each is looked at: whatever is different once stays so. */
+export async function news(old: Marks, which: "worlds" | "texts" | "all" = "all"): Promise<string[]> {
+  const found: string[] = [];
+  await each([...(which === "texts" ? [] : worlds), ...(which === "worlds" ? [] : TEXTS)], async (one) => {
+    const [name, last, now] = Array.isArray(one)
+      ? [one[0], old.texts?.[one[0]]?.at(-1), await marksOf(one[1], { steps: STEPS.slice(-1) })]
+      : [one.name, old.worlds[one.name]?.at(-1), (await noted([one], device, LATE))[one.name]];
+    if (now[0] !== last) found.push(name);
+  });
+  return found;
+}
+
 if (import.meta.main) {
-  console.log((await card()).name);
-  if (process.argv.includes("--note")) {
-    const old = marks(),
-      now = { version: VERSION, worlds: await noted(worlds, device) },
-      other = Object.keys(old.worlds).filter((n) => now.worlds[n] && String(old.worlds[n]) !== String(now.worlds[n]));
-    if (other.length && old.version === VERSION) {
+  const began = performance.now(),
+    old = marks(),
+    other = await news(old),
+    seconds = () => `${((performance.now() - began) / 1000).toFixed(1)} s`;
+  if (!other.length) console.log(`all ${worlds.length + TEXTS.size} texts come out as they should, ${seconds()}`);
+  else if (!process.argv.includes("--note")) {
+    console.log(`${other.length} come out differently, or are new: ${other.join("; ")}`);
+    process.exitCode = 1;
+  } else {
+    const changed = other.filter((name) => old.worlds[name] ?? old.texts?.[name]);
+    if (changed.length && old.version === VERSION) {
       console.log(
-        `${other.join(", ")} come out differently. If that is meant, laws have another meaning now: raise VERSION in src/version.ts first.`,
+        `Laws have another meaning now, in ${changed.join("; ")}. If that is meant, raise VERSION in src/version.ts first.`,
       );
       process.exit(1);
     }
-    writeFileSync(FILE, `${JSON.stringify(now, null, 2)}\n`);
-    console.log(`${worlds.length} worlds are written down in ${FILE}`);
-  } else {
-    const { same, other } = await suite({ worlds, marks: marks(), device, say: console.log, pace: ["3290", "3281", "3287"] });
-    console.log(`${same} the same, ${other} different`);
-    process.exitCode = other ? 1 : 0;
+    const all: Marks = { version: VERSION, worlds: { ...old.worlds }, texts: { ...old.texts } };
+    for (const name of other) {
+      const known = worlds.find((w) => w.name === name);
+      if (!known?.side) await prove(name, known?.laws ?? TEXTS.get(name)!); // (of worlds in full size the small one is proven)
+      if (known) Object.assign(all.worlds, await noted([known], device));
+      else all.texts[name] = await marksOf(TEXTS.get(name)!);
+      console.log(`${name}: proven`);
+    }
+    // In order, and without those that aren't there any more
+    const sorted = (marks: Record<string, string[]>, there: Iterable<string>) =>
+      Object.fromEntries([...there].sort().map((name) => [name, marks[name]]));
+    all.worlds = sorted(
+      all.worlds,
+      worlds.map((w) => w.name),
+    );
+    all.texts = sorted(all.texts, TEXTS.keys());
+    // Each text on a line, as prettier wants it
+    writeFileSync(
+      FILE,
+      `${JSON.stringify(all, null, 2).replace(/\[\s+([^\]]*?)\s+\]/g, (_, row: string) => `[${row.replace(/\s+/g, " ")}]`)}\n`,
+    );
+    console.log(`${other.length} are written down, ${seconds()}`);
   }
   process.exit();
 }

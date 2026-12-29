@@ -25,4 +25,4 @@ That makes worlds up to 18% slower, most of them by a few percent.
 
 `test/marks.json` holds what comes out of all worlds in this repository after 1, 10, 100 and 300 steps. The same comes out on an Apple M4 with three different compilers (Chrome's, Safari's and wgpu's), on an iPhone, and on a card made of software, in which every calculation is defined to the last bit (`src/software.ts`). A Pixel 10a and an NVIDIA A5000 agreed with them in the version before this one, which had another division.
 
-`npm run test:card` compares your own card with the one made of software. `npm run page` shows a page that does the same in any browser.
+`npm test` says whether your own card computes the same as all others. `npm run page` shows a page that does the same in any browser.

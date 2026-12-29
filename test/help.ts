@@ -4,7 +4,6 @@ import type { Compiled } from "../src/compile.ts";
 import { start } from "../src/start.ts";
 import type { Amount, Recipe } from "../src/start.ts";
 import type { State } from "../src/state.ts";
-import { RIGHT } from "./right.ts";
 
 const HERE = import.meta.dirname,
   named = (folder: string) =>
@@ -48,11 +47,6 @@ export function anything(compiled: Compiled, cells: number, seed = 1): State {
 }
 /** A recipe for places that weren't left alone first. */
 export const withoutRest = ({ rest: _, ...recipe }: Recipe & { rest?: number }): Recipe => recipe;
-/** All texts that have to be right: the worlds, the cases, and what stands in right.ts. */
-export const ALL: [name: string, text: string][] = [
-  ...[...WORLDS, ...CASES].map((n): [string, string] => [n, lawsOf(n)]),
-  ...RIGHT,
-];
 /** A first state for one of these. A world begins as it always does, but with many cells on little ground, so that much happens. */
 export async function first(name: string, compiled: Compiled, cells: number): Promise<State> {
   const many = Math.min(cells, compiled.about.room);

@@ -50,6 +50,8 @@ export function apart(a: State, b: State): string[] {
 export interface Marks {
   version: number;
   worlds: Record<string, string[]>;
+  /** The same for the small texts, which only Node looks at (marks.ts). */
+  texts: Record<string, string[]>;
 }
 export interface Suite {
   worlds: Known[];
@@ -148,15 +150,15 @@ export async function suite({
   }
   return { same, other };
 }
-/** What should come out, as this device has it. */
-export async function noted(worlds: Known[], device: Suite["device"]): Promise<Record<string, string[]>> {
+/** What should come out, as this device has it: after all these steps. */
+export async function noted(worlds: Known[], device: Suite["device"], steps = STEPS): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {};
   for (const { name, laws, recipe, side = SIDE } of worlds) {
     const compiled = compile(laws, { side }),
       d = await device(),
       world = await open({ device: d, compiled, state: first(compiled, recipe), seed: 1 });
     out[name] = [];
-    for (const step of STEPS) {
+    for (const step of steps) {
       world.step(step - world.time);
       out[name].push(await mark(await world.state()));
     }

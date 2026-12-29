@@ -22,7 +22,7 @@
   "scripts": {
     "check": "tsc && prettier --check src test",
     "test": "node --test \"test/*.test.ts\"",
-    "test:card": "node --test \"test/card/*.test.ts\"",
+    "prove": "node test/proofs.ts",
     "build": "tsc -p tsconfig.build.json",
     "format": "prettier --write src test",
     "page": "node test/page/serve.ts"

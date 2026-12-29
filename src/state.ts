@@ -535,21 +535,19 @@ export function fromCard(
       [at, many] =
         "genes" in where ? [where.genes, 2 * about.words] : "carried" in where ? [where.carried, about.state] : [where.cell, 8],
       row = at.length;
-    live.forEach((w, i) => {
-      for (let k = 0; k < row; k++) {
-        const from = "genes" in where ? geneAt(about, w, at[k]) : w * many + at[k];
-        data[i * row + k] =
-          "genes" in where
-            ? f.kind === "U16"
-              ? halves[from]
-              : wide(halves[from])
-            : "carried" in where
-              ? carried[from]
-              : f.kind === "U32"
-                ? cells[from]
-                : cellsF[from];
-      }
-    });
+    if ("genes" in where) {
+      const worth = worths();
+      let to = 0;
+      for (const w of live)
+        for (let k = 0; k < row; k++) {
+          const v = halves[geneAt(about, w, at[k])];
+          data[to++] = f.kind === "U16" ? v : worth[v];
+        }
+    } else {
+      const from = "carried" in where ? carried : f.kind === "U32" ? cells : cellsF;
+      let to = 0;
+      for (const w of live) for (let k = 0; k < row; k++) data[to++] = from[w * many + at[k]];
+    }
   }
   return out;
 }

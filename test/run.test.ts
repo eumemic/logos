@@ -6,7 +6,7 @@ import { openSlowly } from "../src/software.ts";
 import { start } from "../src/start.ts";
 import { mark } from "../src/state.ts";
 import type { State } from "../src/state.ts";
-import { anything, lawsOf } from "./help.ts";
+import { anything } from "./help.ts";
 import { world } from "./right.ts";
 
 test("one step after the other, or many at once: the same", async () => {
@@ -180,19 +180,6 @@ test("if they don't, that is said", async () => {
   );
 });
 
-// Cells with very many genes stay where they are in memory, others are sorted now and then. That is the business of the compiler, and no world may depend on it
-for (const name of ["genes", "genesnet", "trade2", "nets", "soupnet", "bite", "lanes"])
-  test(`${name}: the same whether cells stay where they are or are sorted`, async () => {
-    const marks = [];
-    for (const still of [false, true]) {
-      const compiled = compile(lawsOf(name), { side: 32, still }),
-        w = await openSlowly({ compiled, state: anything(compiled, 60), seed: 3 });
-      w.step(20); // (they are sorted every 16 steps)
-      const state = await w.state();
-      marks.push(`${state.cells} ${await mark(state)}`);
-    }
-    assert.equal(marks[0], marks[1]);
-  });
 test("when two substances trade places, whatever belongs to them goes along, in nets, too", async () => {
   const laws = `world
   room = 4

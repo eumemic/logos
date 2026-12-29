@@ -442,6 +442,10 @@ let o = out_[k >> 1u]; ${hear("select(o.xy, o.zw, (k & 1u) == 1u)")} } ${said}[r
   }`;
 /** Where the connections of a net lie. They are counted row by row, first those of the units, then those of what it says; in memory four rows lie side by side. `placed_`: where the connection e lies, `counted_`: which one lies at a place, or a very large
  *  number if none does. */
+export const inTiles = `\
+fn tiled(r: u32, k: u32, wide: u32) -> u32 { return (r - r % ${TILE}u) * wide + (k >> 1u) * ${2 * TILE}u + (r % ${TILE}u) * 2u + (k & 1u); }
+fn row_in_tiles(p: u32, wide: u32) -> u32 { return p / (${TILE}u * wide) * ${TILE}u + (p % ${2 * TILE}u) / 2u; }
+fn place_in_row(p: u32, wide: u32) -> u32 { return (p % (${TILE}u * wide)) / ${2 * TILE}u * 2u + (p & 1u); }`;
 export const inNet = ({
   name,
   units,
@@ -457,10 +461,7 @@ export const inNet = ({
   each: number;
   out: number;
 }): string => `\
-fn tiled(r: u32, k: u32, wide: u32) -> u32 { return (r - r % ${TILE}u) * wide + (k >> 1u) * ${2 * TILE}u + (r % ${TILE}u) * 2u + (k & 1u); }
 fn placed_${name}(e: u32) -> u32 { if (e < ${units * wide}u) { return tiled(e / ${wide}u, e % ${wide}u, ${wide}u); } let f = e - ${units * wide}u; return ${out}u + tiled(f / ${each}u, f % ${each}u, ${each}u); }
-fn row_in_tiles(p: u32, wide: u32) -> u32 { return p / (${TILE}u * wide) * ${TILE}u + (p % ${2 * TILE}u) / 2u; }
-fn place_in_row(p: u32, wide: u32) -> u32 { return (p % (${TILE}u * wide)) / ${2 * TILE}u * 2u + (p & 1u); }
 fn counted_${name}(p: u32) -> u32 { if (p < ${out}u) { let r = row_in_tiles(p, ${wide}u); return select(0xffffffffu, r * ${wide}u + place_in_row(p, ${wide}u), r < ${units}u); } \
 let q = p - ${out}u; let r = row_in_tiles(q, ${each}u); return select(0xffffffffu, ${units * wide}u + r * ${each}u + place_in_row(q, ${each}u), r < ${many}u); }`;
 

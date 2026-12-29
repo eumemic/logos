@@ -1,9 +1,9 @@
 // Pictures: the first row of a state is at the top, and both cells and ground are where they belong.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compile } from "../../src/compile.ts";
-import { openHere } from "../../src/here.ts";
-import { start } from "../../src/start.ts";
+import { compile } from "../src/compile.ts";
+import { openHere } from "../src/here.ts";
+import { start } from "../src/start.ts";
 
 const SIZE = 64;
 /** How bright each quarter of a picture is: left and right at the top, then at the bottom. */

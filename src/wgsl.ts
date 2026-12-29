@@ -1306,6 +1306,7 @@ class Copying {
     for (const [gene] of genes)
       if (gene instanceof Net) {
         const { from, out, wide, each, many } = layout.nets.get(gene)!;
+        shared.declare(texts.inTiles);
         shared.declare(texts.inNet({ name: gene.name, units: gene.units, wide, many, each, out: out - from }));
       }
     pass.run([world.size]);
