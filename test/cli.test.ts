@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { read } from "../src/state.ts";
+import { read, write } from "../src/state.ts";
 import { VERSION } from "../src/version.ts";
 
 const ROOT = join(import.meta.dirname, ".."),
@@ -34,6 +34,30 @@ test("check: mistakes are told, and end with 1", async () => {
   assert.equal(code, 1);
   assert.match(err, /line \d+: There is no `enrgy`/);
   assert.ok(!/ {4}at /.test(err), "nobody has to see where in the program that was found");
+});
+test("nothing that stands in files gets to the terminal as something that it would obey", async () => {
+  const sign = "\u001b]0;gone\u0007",
+    empty = { kind: "F32" as const, shape: [0], data: new Float32Array(0) },
+    state = {
+      side: 32,
+      cells: 0,
+      time: 0,
+      seed: 1,
+      lists: { "cell.place": { ...empty, shape: [0, 2] }, [`cell.${sign}`]: empty },
+    };
+  writeFileSync(at("sign.safetensors"), write(state));
+  writeFileSync(at("sign.logos"), readFileSync(LAWS, "utf8").replace("place", `# ${sign}\nplace`));
+  writeFileSync(at("sign.json"), `{ "side": 64, "cells": ${sign} }`);
+  const all = [
+    ["state", at("sign.safetensors")],
+    ["check", at("sign.logos")],
+    ["start", LAWS, at("sign.json"), at("sign.out")],
+    [`check${sign}`, LAWS],
+  ];
+  for (const { code, out, err } of await Promise.all(all.map((args) => logos(...args)))) {
+    assert.notEqual(code, 0);
+    assert.ok(err.length > 20 && !/[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(out + err), JSON.stringify(out + err));
+  }
 });
 test("--version, and how one command is used", async () => {
   const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));

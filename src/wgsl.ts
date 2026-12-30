@@ -2065,20 +2065,26 @@ export function write(world: WorldRule): { files: Record<string, string>; about:
   files.view = whole(viewFile(layout, world.view, heads)); // how it looks may differ a little from card to card
   const { waters, genes, carried, nets } = layout,
     busy = statementsIn(files.cells);
-  if (busy > BUSY) throw new TooMuch(`A cell can go through ${BUSY} statements in a step.`);
+  for (const [name, text] of Object.entries(files)) {
+    const most = name === "view" ? LOOKED : BUSY;
+    if (statementsIn(text) > most) throw new TooMuch(`${name}: ${most} statements are the most for one cell or one square.`);
+  }
   return { files, about: { ...aboutOf(world, layout, !!law), dish, busy }, places: { waters, genes, carried, nets } };
 }
-/** So many statements a card may have to go through for one cell in a step. (The worlds that there are need 22,000 at most.) With more, a step of a full world would take seconds, and the card would hear nobody in the meantime. */
-const BUSY = 500_000;
+/** So many statements a card may have to go through in one program for one cell, one square or one birth in a step, and so many for one point of a picture. (The worlds that there are need 7,000 for a cell, 2,200 for a square, 500 for a birth and 1,200 for a point at most.) With more, a step of a full world would take seconds, and the card would hear nobody in the meantime. */
+const BUSY = 500_000,
+  LOOKED = 20_000;
 /** How many statements the longest function of a program goes through, if every loop goes around as often as it can. */
 function statementsIn(program: string): number {
   let most = 0,
     now = 0,
     times = 1;
   const around: number[] = [];
-  for (const [part, ends] of program.matchAll(/fn \w+\(|for \([^;]*;[^;<]*(?:<=? *\(?(\d+)u)?[^;]*;|[{};]/g)) {
+  for (const [part, ends, by] of program.matchAll(
+    /fn \w+\(|for \([^;]*;[^;<]*(?:<=? *\(?(\d+)u)?[^;]*;(?:[^;{)]*\+= *(\d+)u)?|[{};]/g,
+  )) {
     if (part.startsWith("fn")) [now, times, around.length] = [0, 1, 0];
-    else if (part.startsWith("for")) times = Number(ends ?? 32);
+    else if (part.startsWith("for")) times = Math.ceil(Number(ends ?? 32) / Number(by ?? 1));
     else if (part === "{") (around.push((around.at(-1) ?? 1) * times), (times = 1));
     else if (part === "}") around.pop();
     else most = Math.max(most, (now += around.at(-1) ?? 1));

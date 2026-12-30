@@ -240,7 +240,7 @@ const TABS = "Indent with spaces, not with tabs.";
 const NESTED = 100,
   PARTS = 200;
 /** Signs that are no part of a text, but tell a terminal to do something; and those that let a line look different from what it says. A tab is told by itself. */
-const UNSEEN = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;
+export const UNSEEN = /[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/;
 /** Puts lines together that belong together, and sorts them into blocks: [{ indent, tokens, block: [...] }]. */
 function lines(text: string, mistakes: Mistake[]): Line[] {
   const out: Line[] = [];
@@ -251,7 +251,7 @@ function lines(text: string, mistakes: Mistake[]): Line[] {
     let t: Token[];
     if (lead.includes("\t") && raw.trim() && !tabs) mistakes.push(new Mistake(TABS, { line, from: 0, to: lead.length }));
     if (lead.includes("\t") && raw.trim()) tabs = true;
-    const unseen = UNSEEN.exec(raw);
+    const unseen = UNSEEN.exec(raw.replace(/\r$/, "")); // (with that lines end under Windows)
     if (unseen)
       mistakes.push(
         new Mistake(

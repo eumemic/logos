@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
+import { inspect, parseArgs } from "node:util";
 import { change, differences } from "./change.ts";
 import { compile, Mistakes } from "./compile.ts";
 import { card, NoCard, openHere, startHere } from "./here.ts";
@@ -21,6 +21,11 @@ if (!("groupBy" in Map)) {
   console.error(`Logos needs Node 22.18 or a later one, and this is ${process.versions.node}.`);
   process.exit(2);
 }
+
+/** Everything is printed through these two: names, remarks and messages can come from files of strangers, and none of the signs that a terminal would obey gets there. */
+const seen = (text: string): string => text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, "\ufffd"),
+  print = (text: string): void => console.log(seen(text)),
+  warn = (text: string): void => console.error(seen(text));
 
 /** How each command is used, and what it does. */
 const USAGE: Record<string, string> = {
@@ -70,7 +75,7 @@ const { values: said, positionals } = (() => {
     } catch (e) {
       const [why] = (e as Error).message.split(". "),
         near = nearest(why.match(/Unknown option '--([^']+)'/)?.[1] ?? "", Object.keys(OPTIONS));
-      console.error(`${why}${near ? `. Did you mean --${near}?` : ""}\n\n${usage(process.argv[2])}`);
+      warn(`${why}${near ? `. Did you mean --${near}?` : ""}\n\n${usage(process.argv[2])}`);
       process.exit(2);
     }
   })(),
@@ -132,7 +137,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
     const file = given(1, "The file with the laws"),
       compiled = compile(readFileSync(file, "utf8"), { side: sideSaid() ?? 512, set }),
       { about, form, notes, files } = compiled;
-    for (const n of notes) console.log(`note: ${n}`);
+    for (const n of notes) print(`note: ${n}`);
     // How many numbers of each kind a cell has, without what every cell has
     const numbers = (what: (f: (typeof form)[number]) => boolean) =>
         form.filter(what).reduce((sum, f) => sum + f.shape.slice(1).reduce<number>((a, n) => a * Number(n), 1), 0),
@@ -144,11 +149,11 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
           ("cell" in f.lies && f.lies.cell === "energy") ||
           ("net" in f.lies && f.lies.of === "units"),
       );
-    console.log(
+    print(
       `${nameOf(file)}: with ${about.side} x ${about.side} squares there is room for ${many(about.room)} cells, ${Math.round(about.memory / 1e6)} MB in all. A cell inherits ${many(genes)} number${genes === 1 ? "" : "s"}, and has or remembers ${others}`,
     );
-    for (const f of compiled.facts()) console.log(`  ${f}`);
-    console.log("a state of this world has these lists:");
+    for (const f of compiled.facts()) print(`  ${f}`);
+    print("a state of this world has these lists:");
     const long = Math.max(...form.map((f) => f.name.length));
     for (const f of form) {
       const range =
@@ -161,7 +166,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
               : f.low !== undefined
                 ? `at least ${f.low}`
                 : "";
-      console.log(
+      print(
         `  ${f.name.padEnd(long)}  ${f.kind.padEnd(4)}  ${f.shape.join(" x ").padEnd(16)}  ${[range, f.usual === undefined ? "" : "may be left out"].filter(Boolean).join(", ")}`.trimEnd(),
       );
     }
@@ -174,7 +179,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
       to = given(3, "The file for the state"),
       state = await stateFrom(laws, recipe, sideSaid(), whole("--seed", said.seed, null));
     put(to, write(state));
-    console.log(`${to}: ${many(state.cells)} cells on ${state.side} x ${state.side} squares, ${await mark(state)}`);
+    print(`${to}: ${many(state.cells)} cells on ${state.side} x ${state.side} squares, ${await mark(state)}`);
   },
   async run() {
     const laws = readFileSync(given(1, "The file with the laws"), "utf8"),
@@ -191,7 +196,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
     if (said.picture) put(said.picture, png(await world.picture(1024), 1024, 1024));
     if (world.errors.length) throw new Error(`The graphics card reports an error: ${world.errors[0]}`);
     if (to) put(to, write(now));
-    console.log(`step ${now.time}: ${many(now.cells)} cells, ${await mark(now)}`);
+    print(`step ${now.time}: ${many(now.cells)} cells, ${await mark(now)}`);
     world.close();
   },
   async try() {
@@ -204,7 +209,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
         [0.005, 0.03, 0.1, 0.25, 0.4, 0.6, 0.8, 1].map((x) => Math.ceil(x * steps)),
       side = sideSaid(),
       seed = whole("--seed", said.seed, null),
-      say = said.json ? () => {} : (line: string) => console.log(line),
+      say = said.json ? () => {} : (line: string) => print(line),
       compiled = compile(laws, { side: side ?? undefined, set }), // for mistakes and notes, before anything else is done
       out = said.out ?? mkdtempSync(join(tmpdir(), "logos-")),
       picture = join(out, `${nameOf(file)}.png`);
@@ -217,10 +222,10 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
       ...{ laws, state, at, seed, set, say, dark: !said["no-dark"] },
       picture: (file) => put(picture, file),
     });
-    if (said.json) console.log(JSON.stringify({ ...trial, notes: compiled.notes, picture }));
+    if (said.json) print(JSON.stringify({ ...trial, notes: compiled.notes, picture }));
     else {
-      console.log(`pictures: ${picture}`);
-      console.log(trial.passed ? "PASSED" : `FAILED: ${trial.problems.join("; ")}`);
+      print(`pictures: ${picture}`);
+      print(trial.passed ? "PASSED" : `FAILED: ${trial.problems.join("; ")}`);
     }
     return trial.passed;
   },
@@ -229,18 +234,18 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
       state = read(readFileSync(file)),
       names = Object.keys(state.lists).sort(),
       long = Math.max(...names.map((n) => n.length));
-    console.log(
+    print(
       `${many(state.cells)} cells on ${state.side} x ${state.side} squares, step ${state.time}, ${state.seed === null ? "no seed" : `seed ${state.seed}`}, ${await mark(state)}`,
     );
     if (state.past)
-      console.log(
+      print(
         `  instead of the genes of all cells: ${many(state.lists["birth.mother"].data.length)} births, from ${many(state.lists["first.key"].data.length)} first cells on, under ${state.past.length} kind(s) of laws`,
       );
     for (const name of names) {
       const { kind, shape, data } = state.lists[name];
       let [low, high] = [Infinity, -Infinity];
       for (const v of data) [low, high] = [Math.min(low, v), Math.max(high, v)];
-      console.log(
+      print(
         `  ${name.padEnd(long)}  ${kind.padEnd(4)}  ${shape.join(" x ").padEnd(16)}  ${data.length ? `${+low.toPrecision(4)} to ${+high.toPrecision(4)}` : ""}`.trimEnd(),
       );
     }
@@ -255,29 +260,27 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
     if (!said.set && !lines.length) fail('What is to be changed? --set KNOB=VALUE, or --line "OLD => NEW"');
     const old = readFileSync(file, "utf8"),
       laws = change(old, { set, lines });
-    for (const n of compile(laws).notes) console.error(`note: ${n}`);
+    for (const n of compile(laws).notes) warn(`note: ${n}`);
     if (!said.out) return void (await new Promise((done) => process.stdout.write(laws, done)));
     put(said.out, laws);
     const { knobs, lines: others } = differences(old, laws);
-    console.log(`${said.out}:`);
-    for (const k of knobs) console.log(`  ${k.name} = ${k.now}, instead of ${k.old}`);
+    print(`${said.out}:`);
+    for (const k of knobs) print(`  ${k.name} = ${k.now}, instead of ${k.old}`);
     for (const l of others) {
-      for (const line of l.old) console.log(`  - ${line.trim()}`);
-      for (const line of l.now) console.log(`  + ${line.trim()}`);
+      for (const line of l.old) print(`  - ${line.trim()}`);
+      for (const line of l.now) print(`  + ${line.trim()}`);
     }
   },
 };
 if (said.version) {
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  console.log(`logos ${version}, version ${VERSION} of the laws`);
+  print(`logos ${version}, version ${VERSION} of the laws`);
   process.exit(0);
 }
 if (said.help || !command) {
-  console.log(usage(command));
+  print(usage(command));
   process.exit(said.help ? 0 : 2);
 }
-/** What comes from files, without the signs that a terminal would obey. */
-const seen = (text: string): string => text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "\ufffd");
 try {
   if (!Object.hasOwn(COMMANDS, command)) {
     const near = nearest(command, Object.keys(COMMANDS));
@@ -289,6 +292,6 @@ try {
 } catch (e) {
   // What is wrong with laws or states is no fault of this program, and neither is a computer without a card, so nobody has to see where in it that was found
   const theirs = [Mistakes, Misfits, Wrong, NoCard].some((c) => e instanceof c) || (e as NodeJS.ErrnoException).code === "ENOENT";
-  console.error(theirs ? seen((e as Error).message) : e);
+  warn(theirs ? (e as Error).message : inspect(e));
   process.exit(e instanceof Wrong ? 2 : 1);
 }

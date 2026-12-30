@@ -159,10 +159,10 @@ test("texts from strangers don't take long", () => {
   assert.deepEqual([lines[0].old.length, lines[0].now.length], [20_000, 20_000]);
   assert.ok(busy() - begun < 500);
 });
-test("nothing hides behind a remark: it goes to the end of the line, for the compiler, too", () => {
+test("nothing hides behind a remark: it goes to the end of the line, and what others may take for that end is refused", () => {
   for (const sign of ["\r", "\u2028", "\u2029"]) {
     const other = LAWS.replace("# it eats", `# it eats${sign}+ 0.5`);
-    assert.deepEqual(compile(other, { side: 64 }).files, compile(LAWS, { side: 64 }).files);
+    assert.throws(() => compile(other, { side: 64 }), /a sign that nobody sees/);
     assert.deepEqual(differences(LAWS, other), { knobs: [], lines: [] });
   }
 });

@@ -2,7 +2,7 @@
 //
 // Here a state is { side, cells: how many, time, seed, lists: { name: { kind, shape, data } } }. Which lists there are follows from the laws (`form`, from compile). `data` is a typed array, one number after the other, the last place in `shape` first.
 // Numbers of 16 bits (F16) are Float32Arrays here, and rounded when they are written.
-import { nearest } from "./parse.ts";
+import { nearest, UNSEEN } from "./parse.ts";
 import { GENERATIONS, generationsIn, keysOf, PASTS, plan } from "./births.ts";
 import type { Births, Family, Past, Round } from "./births.ts";
 import { hash } from "./math.ts";
@@ -249,6 +249,7 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
   if (about.logos !== undefined && about.logos !== VERSION)
     no(`it has version ${about.logos} of this format, and I know version ${VERSION}`);
   if (Object.keys(rest).length > 2000) no("it has more than 2,000 lists");
+  if (Object.keys(rest).some((name) => UNSEEN.test(name))) no("in the name of a list there is a sign that nobody sees");
   // First everything is looked at that the head says, and only then numbers are taken out: a small file could say that it holds very large lists
   const found: { name: string; kind: Kind; shape: number[]; from: number; to: number }[] = [],
     room = bytes.length - 8 - long;

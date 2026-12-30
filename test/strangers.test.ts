@@ -66,6 +66,19 @@ test("sums over many squares again and again would keep a card busy for too long
     TOO_MUCH,
   );
 });
+test("the same goes for what places do, and for what one sees", () => {
+  const long = (n: number) =>
+      Array.from({ length: n }, (_, k) => `sum(sum(mud(there) * ${k + 1}.5, there within 8))`).join(" + "),
+    place = (much: string) => world({ place: `  has mud[128]\n  -> food[0] at 0.01 * (1 - food[0]) * tanh(${much})` }),
+    show = (much: string) => world({ place: "  has mud[128]", show: `show\n  cells by ${much}\n  places by ${much}` });
+  for (const laws of [place, show]) {
+    assert.equal(tried(laws("sum(grass(there), there within 8)")), "");
+    assert.match(
+      soon(6000, () => tried(laws(long(90)))),
+      TOO_MUCH,
+    );
+  }
+});
 test("what comes from outside may depend on six things, but nobody tries out for minutes where it ends", () => {
   const things = [..."abcdef"],
     laws = (long: number) => {
@@ -104,7 +117,7 @@ test("names that every object of JavaScript has are names like all others", () =
       (n) => world({ divides: `    child.${n} = 1` }),
       (n) => world({ place: `  has mud ${n} 5%` }),
       (n) => world({ cell: `  inherits claws ${n}` }),
-      (n) => world({ show: `  ${n} by energy` }),
+      (n) => world({ show: `show\n  ${n} by energy` }),
       (n) => world({ top: `world\n  ${n} = 1` }),
       (n) => `${world({})}\n${n}\n  has x\n`,
     ];
@@ -127,7 +140,7 @@ test("names that every object of JavaScript has are names like all others", () =
   }
 });
 test("signs that nobody sees are refused: they could make a window do something, or let a line look different", () => {
-  for (const sign of ["\u001b[2J", "\u0007", "\u0000", "\u009b", "\u202e", "\u2066"])
+  for (const sign of ["\u001b[2J", "\u0007", "\u0000", "\u009b", "\u202e", "\u2066", "\u2028", "\r"])
     assert.match(tried(world({ step: `    fear = 1 # ${sign} nothing` })), /^Here stands a sign that nobody sees \(U\+/);
   assert.equal(tried(world({ step: "    fear = 1 # Größe, 大きさ, 🌍" }).replaceAll("\n", "\r\n")), "");
 });
