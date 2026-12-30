@@ -358,7 +358,7 @@ test("births that can't be right are refused", async () => {
   );
   assert.match(
     said((s) => (s.past![0].knobs = { nothing: 1 })),
-    /The laws have no knob `nothing`/,
+    /These laws have no knobs, so `nothing` can't stand anywhere/,
   );
   // What stands in the head of a file belongs to its births, or it isn't there
   const head = (change: (past: any) => unknown) => {

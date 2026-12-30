@@ -795,7 +795,7 @@ for (const [value, like] of [
 /** Where these laws let a knob stand. */
 const KNOBS = world({ top: "knob a from 0 to 1  # how fast food comes back\nknob b from 4% to 20%", step: "    fear = a + b" }),
   stand = (knobs: Record<string, unknown>) => () => compile(KNOBS, { side: 64, knobs: knobs as Record<string, number> });
-for (const [knobs, words] of [
+for (const [knobs, words, ...more] of [
   [{ a: 0.02, b: "5%" }, null],
   [{ a: "2%", b: 0.2 }, null],
   [{ a: 0.5 }, "Where does the knob `b` stand? It goes from 4% to 20%."],
@@ -805,10 +805,15 @@ for (const [knobs, words] of [
   [{ a: 2, b: 0.1 }, "The knob `a` stands at 2, and it goes from 0 to 1."],
   [{ a: 1, b: 0.3 }, "The knob `b` stands at 30%, and it goes from 4% to 20%."],
   [{ a: 1, b: 0.1, c: 1 }, "The laws have no knob `c`, only a, b."],
-] as const)
+  [{ a: 1, bb: 0.1 }, "Where does the knob `b` stand?", "The laws have no knob `bb`. Did you mean `b`?"],
+] as [Record<string, unknown>, ...(string | null)[]][])
   test(`knobs that stand like this: ${JSON.stringify(knobs)}`, () => {
     if (!words) return assert.deepEqual({ ...stand(knobs)().knobs }, { a: 0.02, b: knobs.b === 0.2 ? 0.2 : 0.05 });
-    assert.throws(stand(knobs), (e) => e instanceof Misfits && e.list.length === 1 && e.message.startsWith(words));
+    const all = [words, ...more];
+    assert.throws(
+      stand(knobs),
+      (e) => e instanceof Misfits && String(e.list.map((l, k) => l.startsWith(all[k]!))) === String(all.map(() => true)),
+    );
   });
 test("knobs of which nobody has said where they stand are in the middle, at whole numbers if they go from one to another", () => {
   const { knobs, ranges } = compile(
@@ -816,6 +821,9 @@ test("knobs of which nobody has said where they stand are in the middle, at whol
     { side: 64 },
   );
   assert.deepEqual({ ...knobs }, { a: 0.5, b: 4, c: 0, d: 0.08 });
+  // What is worked out first has a say in the rounding: so it has to be the same whether somebody says it or not
+  const text = world({ top: "knob a from -1 to 0.5", step: "    grass -> energy at 30% * grass" });
+  assert.deepEqual(compile(text, { side: 64 }).files, compile(text, { side: 64, knobs: { a: -0.25 } }).files);
   assert.deepEqual({ ...ranges.b }, { low: 1, high: 8, about: "so many", share: false });
   assert.deepEqual({ ...ranges.d }, { low: 0.04, high: 0.12, about: "", share: true });
 });

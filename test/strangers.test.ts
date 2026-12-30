@@ -174,7 +174,7 @@ test("names that every object of JavaScript has are names like all others", () =
     for (const laws of AT) assert.notEqual(tried(laws(n)), "", laws(n));
     assert.match(
       told(() => compile(world({}), { side: 64, knobs: JSON.parse(`{"${n}": 1}`) })),
-      /have no knob/,
+      /have no knobs, so/,
     );
     // Whoever declares them can use them
     const own = [

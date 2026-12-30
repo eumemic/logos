@@ -1873,7 +1873,11 @@ export function read(
   // --- what there is: settings, knobs, amounts, genes, memory, formulas
   for (const k of part("knob"))
     attempt(() => {
-      const [low, high] = [constant(k.low), constant(k.high)],
+      // What is worked out first in a world has a say in how some calculations are rounded (numberOf in graph.ts). In the first worlds that was where the knob stands, and only then its range, so it stays like that
+      const said = wished && Object.hasOwn(wished, k.name) ? asNumber(wished[k.name]) : NaN,
+        size: Expr = { t: "number", v: Math.abs(said), bits: false, share: false, text: String(said), at: k.nameAt },
+        value = Number.isFinite(said) ? constant(said < 0 ? { t: "minus", a: size, at: k.nameAt } : size) : null,
+        [low, high] = [constant(k.low), constant(k.high)],
         about = written
           .slice(k.at.line, k.high.at.line + 1)
           .map((l) => cut(l)[1].slice(1).trim())
@@ -1882,15 +1886,15 @@ export function read(
       if (!(low < high)) fail("A knob goes from a smaller number to a larger one.", { ...k.low.at, to: k.high.at.to });
       if (!about)
         note(k.at, `what does the knob \`${k.name}\` do? Say it behind it, for whoever turns it: # how fast food comes back`);
-      const value = wished && Object.hasOwn(wished, k.name) ? asNumber(wished[k.name]) : middle(low, high);
       ranges[k.name] = { low, high, about, share: [k.low, k.high].some((x) => src(x.at).includes("%")) };
-      declare(k.name, k.nameAt, { what: "knob", value, inside: null, ...NAMED });
-      knobs[k.name] = value;
+      knobs[k.name] = value ?? middle(low, high);
+      declare(k.name, k.nameAt, { what: "knob", value: knobs[k.name], inside: null, ...NAMED });
     }, [k.name]);
-  if (wished) {
-    stop();
-    const odd = wrongKnobs(ranges, wished);
+  if (!mistakes.length) {
+    const odd = wished ? wrongKnobs(ranges, wished) : [];
     if (odd.length) throw new Misfits(odd);
+    // From the beginning, as if somebody had said it
+    if (!wished && Object.keys(knobs).length) return read(text, { side: SIDE, dark, dish, effort, knobs });
   }
   for (const [list, inside] of [
     [statements, null],

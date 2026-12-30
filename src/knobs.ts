@@ -45,11 +45,16 @@ export function wrongKnobs(ranges: Record<string, Range>, said: Record<string, u
     else if (!(low <= v && v <= high)) wrong.push(`The knob \`${name}\` stands at ${written(v, range)}, and i${goes}.`);
     if (wrong.length > MANY) return wrong;
   }
-  for (const name of Object.keys(said)) {
+  const others = Object.keys(said);
+  if (!all.length && others.length)
+    return [
+      `These laws have no knobs, so \`${others[0].slice(0, 60)}\`${others.length > 1 ? ` and ${(others.length - 1).toLocaleString("en")} more` : ""} can't stand anywhere.`,
+    ];
+  for (const name of others) {
     if (Object.hasOwn(ranges, name)) continue;
     const near = wrong.length < 10 && nearest(name, all);
     wrong.push(
-      `The laws have no knob \`${name.slice(0, 60)}\`${near ? `. Did you mean \`${near}\`?` : `, only ${all.slice(0, MANY).join(", ") || "none at all"}${all.length > MANY ? " ..." : ""}.`}`,
+      `The laws have no knob \`${name.slice(0, 60)}\`${near ? `. Did you mean \`${near}\`?` : `, only ${all.slice(0, MANY).join(", ")}${all.length > MANY ? " ..." : ""}.`}`,
     );
     if (wrong.length > MANY) break;
   }
