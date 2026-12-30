@@ -410,6 +410,39 @@ test("whoever draws what strangers send can say how much that may take, and hear
   assert.match(draw(ties, without(200_000), 128), /too much memory/);
   assert.equal(draw(ground(3), many(10), 512), "drawn");
   assert.match(draw(ground(9), many(10), 1024), /too long/);
+  // Nobody lives there, and nobody was ever born: also then there is an end
+  const nobody = ground(9)
+      .replace("  inherits teeth\n", "  inherits teeth\n  inherits claws[2][128]\n")
+      .replace("places by", "cells by claws[0][0]\n  places by"),
+    empty = (): State => {
+      const none = daughters(nobody, () => nobody, 0, 1, 1024),
+        no = (l: List): List => ({ ...l, shape: [0, ...l.shape.slice(1)], data: l.data.slice(0, 0) });
+      for (const [name, l] of Object.entries(none.lists)) if (name.startsWith("first.")) none.lists[name] = no(l);
+      return none;
+    };
+  assert.match(draw(nobody, empty, 1024), /too long/);
+  // What lies in a soup is compared with every word that somebody asks for
+  const soup = world({ show: "show\n  places by besides(soup, (0..127) + 1)" });
+  assert.match(draw(soup, many(10), 1024), /too long/);
+});
+test("a state whose lists begin where no number may is read as well, and copied only once", () => {
+  const state = start(compiled, { side: 32, cells: 20, cell: { energy: 0.5 } }),
+    file = write({ ...state, seed: null }),
+    long = new DataView(file.buffer).getUint32(0, true),
+    odd = new Uint8Array(file.length + 1); // everything behind the head lies one byte farther
+  odd.set(file.subarray(0, 8 + long));
+  new DataView(odd.buffer).setUint32(0, long + 1, true);
+  odd[8 + long] = 32;
+  odd.set(file.subarray(8 + long), 9 + long);
+  const its = read(odd, { lazy: true });
+  check(compiled, its);
+  assert.equal(its.lists["cell.energy"].data.buffer, its.lists["cell.energy"].data.buffer);
+  assert.deepEqual(write(its), file);
+});
+test("cells that inherit very much cost a card something, too, when they divide", () => {
+  const genes = (many: number) => world({ cell: lines(many, (k) => `  inherits a${k}`), divides: "", step: "" });
+  assert.equal(tried(genes(200), 512), "");
+  assert.match(tried(genes(3000), 1024), TOO_MUCH);
 });
 test("a picture of very many large discs, all at one place, is drawn soon", () => {
   const full = compile(world({ top: "world\n  room = 60" }), { side: 32 }),

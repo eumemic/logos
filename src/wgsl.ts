@@ -2077,16 +2077,19 @@ export function write(world: WorldRule): { files: Record<string, string>; about:
     throw new TooMuch(`${LOOKED} statements are the most for a point of a picture.`);
   return { files, about: { ...aboutOf(world, layout, !!law), dish, work }, places: { waters, genes, carried, nets } };
 }
-/** So many statements a card may have to go through in one step, if there are as many cells as there can be; and so many for one cell or one point when somebody looks. A card for games does some hundred billions in a second, that of a phone much less. (The worlds that there are need 30 billions at most, and 6,000 for a point.) With more the card would hear nobody for seconds, neither this page nor any other program. */
-const WORK = 300e9,
+/** So many statements a card may have to go through in one step, if there are as many cells as there can be; and so many for one cell or one point when somebody looks. A card for games does some hundred billions in a second, that of a phone much less. (The worlds that there are need 90 billions at most on 512 x 512 squares, and 1,800 for a point.) With more the card would hear nobody for seconds, neither this page nor any other program. */
+const WORK = 500e9,
   LOOKED = 50_000;
-/** What laws make a card do in one step: all passes over cells, and the one in which they say what becomes of the places. (What spreads and stirs is the same for all laws, and never much) */
+/** What laws make a card do in one step: all passes over cells, the copies of their genes if every fifth of them divides (256 lanes for each), and the pass in which laws say what becomes of the places. (What spreads and stirs is the same for all laws, and never much) */
 function workOf(files: Record<string, string>, { room, squares }: Layout): number {
   const sum = (file: string | undefined, name: RegExp) =>
     file === undefined ? 0 : [...statementsOf(file)].reduce((all, [pass, many]) => (name.test(pass) ? all + many : all), 0);
-  return sum(files.cells, /./) * mostOf(room) + (sum(files.water, /^change$/) + sum(files.law, /./)) * squares;
+  return (
+    (sum(files.cells, /./) + (256 / 5) * sum(files.births, /./)) * mostOf(room) +
+    (sum(files.water, /^change$/) + sum(files.law, /./)) * squares
+  );
 }
-/** How many statements each pass of a program goes through at most, by its name: every loop as often as it can go around, and whatever is called with all that it does itself. */
+/** How many statements each pass of a program goes through at most, by its name: every loop as often as it can go around, of what stands behind `if` and `else` only the longest, and whatever is called with all that it does itself. */
 function statementsOf(program: string): Map<string, number> {
   const known = new Map<string, number>(),
     bodies = new Map<string, string>(),
@@ -2095,19 +2098,32 @@ function statementsOf(program: string): Map<string, number> {
   const of = (name: string): number => {
     const old = known.get(name);
     if (old !== undefined) return old;
-    let all = 0,
-      times = 1;
-    const around: number[] = [];
+    known.set(name, 0); // (nothing calls itself)
+    /** Blocks that lie within one another. all: what is in one of them, times: how often it is gone through, last: the block that has ended last in it, otherwise: whether the next one is an alternative to that. */
+    const blocks = [{ all: 0, times: 1, last: 0, otherwise: false }];
+    let times = 1;
     for (const [part, ends, by, called] of bodies
       .get(name)!
-      .matchAll(/for \([^;]*;[^;<]*(?:<=? *\(?(\d+)u)?[^;]*;(?:[^;{)]*\+= *(\d+)u)?|\b([A-Za-z_]\w*)(?=\()|[{};]/g)) {
-      const now = around.at(-1) ?? 1;
+      .matchAll(
+        /for \([^;]*;[^;<]*(?:<=? *\(?(\d+)u)?[^;]*;(?:[^;{)]*\+= *(\d+)u)?|\b(?!for\b|if\b)([A-Za-z_]\w*)(?=\()|\b(?:if|else)\b|[{};]/g,
+      )) {
+      const now = blocks.at(-1)!;
       if (part.startsWith("for ")) times = Math.ceil(Number(ends ?? 32) / Number(by ?? 1));
-      else if (part === "{") (around.push(now * times), (times = 1));
-      else if (part === "}") around.pop();
-      else if (part === ";") all += now;
-      else if (called !== name && bodies.has(called)) all += now * of(called);
+      else if (part === "{") {
+        blocks.push({ all: 0, times, last: 0, otherwise: false });
+        times = 1;
+      } else if (part === "}" && blocks.length > 1) {
+        const its = blocks.pop()!,
+          around = blocks.at(-1)!,
+          many = its.all * its.times;
+        around.all += around.otherwise ? Math.max(many - around.last, 0) : many;
+        around.last = around.otherwise ? Math.max(many, around.last) : many;
+        around.otherwise = false;
+      } else if (part === ";" || part === "if") now.all++;
+      else if (part === "else") now.otherwise = true;
+      else if (called !== undefined && bodies.has(called)) now.all += of(called);
     }
+    const all = blocks[0].all;
     known.set(name, all);
     return all;
   };

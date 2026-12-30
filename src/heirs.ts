@@ -61,7 +61,7 @@ export function heirs(wanted: Gene[], state: State, allowance = new Allowance())
   const genes = new Map<string, Rows & { all: Uint16Array }>();
   for (const name of names) {
     const { kind, data, bits } = state.lists[`first.${name}`],
-      row = data.length / first.length;
+      row = data.length / (first.length || 1);
     allowance.take(2 * room * row);
     allowance.work(6 * mother.length * row);
     const all = new Uint16Array(room * row);

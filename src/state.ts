@@ -302,13 +302,14 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
     wrong.push("The list `cell.birth` and `past` in its head belong together: there is one without the other.");
   if (wrong.length) throw new Misfits(wrong);
   for (const { name, kind, shape, from, to } of found) {
-    /** The bytes of this list as numbers. A lazy one looks at those in the file, if they begin where such numbers may; otherwise it is a copy. */
+    let copy: ArrayBuffer | null = null;
+    /** The bytes of this list as numbers. A lazy one looks at those in the file, if they begin where such numbers may; otherwise at a copy, which is made only once. */
     const as = <T>(Numbers: { new (b: ArrayBuffer, at?: number, many?: number): T; BYTES_PER_ELEMENT: number }): T => {
         const at = bytes.byteOffset + 8 + long + from,
           each = Numbers.BYTES_PER_ELEMENT;
         return lazy && at % each === 0
           ? new Numbers(bytes.buffer as ArrayBuffer, at, (to - from) / each)
-          : new Numbers(bytes.slice(8 + long + from, 8 + long + to).buffer);
+          : new Numbers((copy ??= bytes.slice(8 + long + from, 8 + long + to).buffer as ArrayBuffer));
       },
       take = (): Data => {
         if (!(kind in BYTES)) return new Uint8Array(0);

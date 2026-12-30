@@ -1,7 +1,7 @@
 // Works out numbers of a graph (graph.ts) for many cells or squares at once, on a processor. No program is written for that, because not everybody lets programs write programs: each calculation is a loop over a few hundred of them.
 // It calculates like a card, but isn't exact: exp, sin and others may differ in the last digits. So it is good for looking at a world, not for letting one go on.
 import { isBySquare, need, TooMuch } from "./graph.ts";
-import type { Gene, Num, Squares } from "./graph.ts";
+import type { Gene, Num, Soup, Squares } from "./graph.ts";
 import { hash } from "./math.ts";
 import { usual, worths } from "./state.ts";
 import type { Field, State } from "./state.ts";
@@ -43,11 +43,12 @@ export class Allowance {
     this.effort = effort;
     this.memory = memory;
   }
+  // (Not `< 0`: whatever is no number is too much, too)
   work(much: number): void {
-    if ((this.effort -= much) < 0) throw new TooMuch("Drawing this takes too long here.");
+    if (!((this.effort -= much) >= 0)) throw new TooMuch("Drawing this takes too long here.");
   }
   take(bytes: number): void {
-    if ((this.memory -= bytes) < 0) throw new TooMuch("Drawing this takes too much memory here.");
+    if (!((this.memory -= bytes) >= 0)) throw new TooMuch("Drawing this takes too much memory here.");
   }
 }
 /** Where numbers are to be looked up. `rate`: how often genes change, `inherited`: genes that the state doesn't hold itself (heirs.ts). */
@@ -139,6 +140,13 @@ const WHOLE: Record<string, How> = {
   "!": (a) => ~a,
 };
 
+/** How often one goes around to work out one number: over a whole row for what is about all of it, and over everything in a square for what lies in a soup. */
+function roundsFor(n: Num): number {
+  const long = n.args[0]?.shape ?? 1;
+  if (n.op === "much") return (n.data as Soup).places;
+  if (n.op === "strange") return (n.data as Soup).places * long;
+  return ["sum", "most", "which"].includes(n.op) ? long : 1;
+}
 type Step = (t: Turn) => void;
 /** Some numbers of a graph, for cells or for squares. */
 export class Columns {
@@ -158,8 +166,7 @@ export class Columns {
   private stepsFor(all: Num[]): Step[] {
     return all.flatMap((n) => {
       this.source.allowance.take(4 * AT_ONCE * n.shape);
-      const row = n.op === "much" || n.op === "strange" ? 64 : Math.max(...n.args.map((a) => a.shape), 1);
-      this.many += this.times * Math.max(n.shape, 1) * (["sum", "most", "which"].includes(n.op) ? row : row === 64 ? 64 : 1);
+      this.many += this.times * n.shape * roundsFor(n);
       const its = n.kind === "f" ? new Float32Array(AT_ONCE * n.shape) : new Uint32Array(AT_ONCE * n.shape),
         how = (n.kind === "i" && WHOLE[n.op]) || PLAIN[n.op],
         step = this.known(n, its) ? [] : [how ? this.plain(n, its, how) : this.special(n, its)];
