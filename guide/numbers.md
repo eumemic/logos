@@ -25,6 +25,11 @@ That makes worlds up to 18% slower, most of them by a few percent.
 - All chance comes from the seed, the time, and the `key` of a cell or the number of a square, not from the order in which things are worked out. So it makes no difference in which order the cells of a state are written.
 - A formula with luck in it (`ready = chance(5%)`) is the same wherever a cell uses it in `each step` and `dies when`, and drawn anew in `divides when`.
 
+## What takes time
+
+- What stands in an `if` is worked out for every cell, and thrown away where it doesn't apply. So something costly that a cell only does now and then costs as much as if it did it in every step.
+- In a sum over the squares around, what depends on nothing but `there` is worked out once and for all: `exp(-length(there))` takes no time. With `floor`, `round`, `mod` or `angle` in it that isn't so, and the same sum has taken nine times as long: `cross((1, 0), there) >= 0` says which half of the circle it is just as well as an angle does.
+
 ## Where that has been tested
 
 `test/marks.json` holds what comes out of all worlds in this repository after 1, 10, 100 and 300 steps. The same comes out on an Apple M4 with three different compilers (Chrome's, Safari's and wgpu's), on an iPhone, and on a card made of software, in which every calculation is defined to the last bit (`src/software.ts`). A Pixel 10a and an NVIDIA A5000 agreed with them in the version before this one, which had another division.

@@ -97,7 +97,7 @@ A thing that fades by 1% and gets 0.01 in every step gathers up to 1. What sprea
 cell
   has energy                                    # amounts: only arrows change them. The first one is what most cells live on
   has shell
-  inherits teeth                                # a number; now and then it changes when it is copied, by up to 0.3 (see `mutation`)
+  inherits teeth                                # a number; now and then it changes when it is copied, by up to 0.3, more often by little than by much (see `mutation`)
   inherits greed within 0 to 0.1 by 0.02        # it can't leave these bounds (without them: -8 to 8), and changes by up to so much. Small numbers need a small `by`, or they jump from one end to the other
   inherits taste[food]                          # one for each food
   inherits jobs[4][swim, bite]                  # a table: here a row for each of four kinds. jobs[kind] is a row, and jobs[kind][bite] a number in it
@@ -149,7 +149,7 @@ A gene can be set in the same way, `child.teeth = 0.5 * teeth`, and is then copi
 2. Those that go on living move by their `speed` and are one step older.
 3. `divides when` is asked, where they are now. New cells can't do anything before the next step.
 4. `time` goes on by one. (So at places it is 1 in the first step, and never 0.)
-5. Places change: what cells have taken is gone, and of what is left so much fades as is said; what cells have given is added; then the arrows in `place` happen, all together; then things spread.
+5. Places change: what cells have taken is gone, and of what is left so much fades as is said; what cells have given is added; then the arrows in `place` happen, all together; then things spread. (By its name alone a place sees what lies on it after cells have taken and given. What lies on other squares, `grass(1, 0)`, and what sums over the squares around add up, the own one included, is what lay there when the step began.)
 
 ## Others
 
