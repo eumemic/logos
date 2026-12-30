@@ -4,7 +4,7 @@ Logos is a language for worlds of artificial life: a short text says by which ru
 
 ![A creature with a large yellow head swims away from red hunters that come after it, and gets away in the end](https://raw.githubusercontent.com/eumemic/logos/HEAD/pictures/3305.webp)
 
-_World 3305 ([live](https://logos.garden/3305/1055), [its laws](https://logos.garden/api/laws/3305/text)): red hunters follow the scent of grazers. The yellow cells of a grazer only swim. In the beginning hardly any grazer had them, and evolution has made an organ of them._
+_World 3342 ([live](https://logos.garden/3342/1055), [its laws](https://logos.garden/api/laws/3342/text)): red hunters follow the scent of grazers. The yellow cells of a grazer only swim. In the beginning hardly any grazer had them, and evolution has made an organ of them._
 
 **[Logos Garden](https://logos.garden)** shows this world and many others live, in the browser, on your own graphics card. There you can turn the knobs of a world while it runs, and share what comes of it. You don't need to know how graphics cards are programmed, neither there nor here.
 
