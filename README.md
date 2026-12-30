@@ -2,15 +2,15 @@
 
 Logos is a language for worlds of artificial life: a short text says by which rules cells live, and a program lets the world run on a graphics card, so that you can watch what evolution makes of it.
 
-![Rings of cells melt their way through the snow, meet, and leave bare ground behind](pictures/3290.webp)
+![A creature with a large yellow head swims away from red hunters that come after it, and gets away in the end](pictures/3305.webp)
 
-_World [3290](worlds/3290.logos): only many cells together can melt the snow that they live on._
+_World 3305 ([live](https://worlds-zcfryp8u.pages.dev/3305/1055), [its laws](https://worlds-zcfryp8u.pages.dev/api/laws/3305/text)): red hunters follow the scent of grazers. The yellow cells of a grazer only swim. In the beginning hardly any grazer had them, and evolution has made an organ of them._
 
-**https://worlds-zcfryp8u.pages.dev** shows this world and many others live, in the browser, on your own graphics card. There you can read the laws of each world, change them while it runs, and keep what comes of it as a world of your own. You don't need to know how graphics cards are programmed, neither there nor here.
+**https://worlds-zcfryp8u.pages.dev** shows this world and many others live, in the browser, on your own graphics card. There you can turn the knobs in the laws of a world while it runs, and share what comes of it. You don't need to know how graphics cards are programmed, neither there nor here.
 
 ## A small world
 
-A world is two things: its **laws**, a text that says by which rules everything lives, and a **state**, a file with everything that there is at one moment. These laws are complete ([examples/haste.logos](examples/haste.logos)):
+A world is two things: its **laws**, a text that says by which rules everything lives, and a **state**, a file with everything that there is at one moment. Its ground is toroidal, a grid of squares that wraps around at its edges: what leaves on the right comes back on the left, and what leaves at the top comes back at the bottom. These laws are complete ([examples/haste.logos](examples/haste.logos)):
 
 ```
 # Cells that eat grass, and pay for their haste.
@@ -191,9 +191,3 @@ This is version 0.1, the first one that others can use. The language can still c
 It runs on Apple computers and phones; before the last change to its numbers it has also run on an NVIDIA card under Linux and on an Android phone ([numbers.md](guide/numbers.md)). Under Windows nobody has tried it yet.
 
 If a law does something else than the guide says, or a message doesn't help, please [say so](https://github.com/eumemic/logos/issues). [CONTRIBUTING.md](CONTRIBUTING.md) says how Logos is made inside, and how to change it.
-
-## Who made it
-
-eumemic together with Claude, an AI made by Anthropic, since December 2026. The commits say which of them Claude has written.
-
-Logos is under the [MIT licence](LICENSE). If you use it for a publication, [CITATION.cff](CITATION.cff) says how to cite it.
