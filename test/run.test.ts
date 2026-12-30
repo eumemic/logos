@@ -320,6 +320,22 @@ test("whoever moves a slider through many places leaves only those under which s
   const again = await openSlowly({ compiled: compile(KNOBBED, { ...state, still: true }), state });
   assert.equal(await mark(await again.state({ genes: true })), await mark(all));
 });
+test("knobs that have no say in how genes are copied leave births as they are, also if they stand in the settings", async () => {
+  const many = KNOBBED.replace("  has soup", "  has scents[9]  fades gone, spreads flows\n  has soup"),
+    laws = (gone: number) => compile(many, { side: 32, still: true, knobs: { ...STAND, gone } }),
+    w = await openSlowly({ compiled: laws(0.1), state: anything(laws(0.1), 150), seed: 5 });
+  assert.notDeepEqual(laws(0.1).about.settings, laws(0.2).about.settings);
+  assert.doesNotMatch(laws(0.1).files.births.replace(/^struct Settings.*$/m, ""), /\bp\.(?!seed|rate|none)/);
+  for (let k = 0; k < 40; k++) {
+    w.step(5);
+    await w.turn(laws(0.1 + k / 100));
+  }
+  const state = await w.state(),
+    again = await openSlowly({ compiled: compile(many, { ...state, still: true }), state });
+  assert.deepEqual([hasBirths(state), state.past!.length], [true, 1]);
+  assert.ok(state.lists["birth.mother"].data.length > 20);
+  assert.equal(await mark(await again.state({ genes: true })), await mark(await w.state({ genes: true })));
+});
 test("a state has the knobs of the moment that it shows, also if somebody turns one before it is there", async () => {
   for (const still of [false, true]) {
     const laws = (pace: number) => compile(KNOBBED, { side: 32, still, knobs: { ...STAND, pace } }),

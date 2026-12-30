@@ -648,9 +648,11 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
   };
 }
 
-/** Whether genes are copied in the same way under both, although other knobs may stand elsewhere: then it makes no difference under which of them somebody was born. */
-const copiesAlike = (a: Compiled, b: Compiled): boolean =>
-  a.files.births === b.files.births && String(a.about.settings) === String(b.about.settings);
+/** Whether genes are copied in the same way under both, although other knobs may stand elsewhere: then it makes no difference under which of them somebody was born. (Of the settings, the program for that reads only the seed and how often genes change, not how things fade and spread.) */
+const copiesAlike = (a: Compiled, b: Compiled): boolean => {
+  const RATE = 2;
+  return a.files.births === b.files.births && a.about.settings[RATE] === b.about.settings[RATE];
+};
 /** What these laws lay out in memory in another way, or null if they are the same up to numbers. */
 function different(a: Compiled, b: Compiled): string | null {
   const same = (what: (c: Compiled) => unknown) => JSON.stringify(what(a)) === JSON.stringify(what(b));
