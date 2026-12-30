@@ -37,6 +37,9 @@ export function heirs(wanted: Gene[], state: State, allowance = new Allowance())
         allowance.work(paid());
         known.set(key, its);
         return its;
+      } catch (e) {
+        if (paid() > allowance.effort) allowance.work(paid()); // then it isn't these laws that are wrong, but there is no time left for them
+        throw e;
       } finally {
         finished();
       }
