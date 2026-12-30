@@ -2,7 +2,7 @@
 
 What is different for those who use Logos. If the same laws, state and seed come out differently than before, it is said here, and the version of the laws (`logos --version`) goes up. Only for a fault that no world at [logos.garden](https://logos.garden) depends on it doesn't: a new version refuses all states with births from the one before.
 
-## Not released yet
+## 0.1.1, December 2026
 
 Three faults are cured. Laws that met them come out differently now, though the version of the laws is still 1: all 137 worlds that have been posted at logos.garden come out as before, to the last bit.
 
