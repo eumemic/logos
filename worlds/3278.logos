@@ -2,12 +2,13 @@
 #
 # Every cell inherits a word of three letters, out of an alphabet of sixteen, and lives on light. When a cell dies, a little of one letter of its word is left in the water. A letter gets into cells that have the same letter at the same place.
 # Such a cell stops eating and spends its energy on letters of its own word, until it dies. So something goes from cell to cell, but it can only reach those that have a letter in common.
+author eumemic
 
-knob bright  = 0.01  from 0.002 to 0.04
-knob upkeep  = 0.006 from 0.002 to 0.05
-knob write   = 0.06  from 0.01 to 0.5       # how much energy goes into letters in each step
-knob enter   = 30    from 1 to 100          # how easily a letter gets in
-knob remains = 0.002 from 0.0005 to 0.5     # how much of a letter a dead cell leaves: how often something begins
+knob bright  from 0.002 to 0.04
+knob upkeep  from 0.002 to 0.05
+knob write   from 0.01 to 0.5       # how much energy goes into letters in each step
+knob enter   from 1 to 100          # how easily a letter gets in
+knob remains from 0.0005 to 0.5     # how much of a letter a dead cell leaves: how often something begins
 
 letter(word_, place_) = ((word_ >> 4 * place_) & 15) + 16 * (place_ + 1)      # as it floats: the letter, and at which place it stood
 

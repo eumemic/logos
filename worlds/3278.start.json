@@ -2,6 +2,13 @@
   "side": 1024,
   "cells": 100000,
   "rest": 50,
+  "knobs": {
+    "bright": 0.01,
+    "upkeep": 0.006,
+    "write": 0.06,
+    "enter": 30,
+    "remains": 0.002
+  },
   "cell": {
     "energy": 0.6,
     "word_": {

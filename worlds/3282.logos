@@ -2,14 +2,15 @@
 #
 # Wood grows along winding veins, and very slowly comes back. Sugar floats away and is there for all, also for those who haven't spat. A cell has a heading and two feelers in front of it.
 # Its small net feels wood, sugar and calls, and it decides how far to turn, how hard to swim, and whether to spit and to call, which costs energy. No rule knows what a call means.
+author eumemic
 
-knob grow   = 0.003 from 0.0005 to 0.02     # how fast wood grows back
-knob cut    = 20%   from 1% to 25%          # which part of the wood on its square a cell turns into sugar in a step, if there is very much spit
-knob much   = 1.6   from 0.1 to 20          # and at so much spit half of that
-knob upkeep = 0.018 from 0.002 to 0.05
-knob spits  = 0.005 from 0 to 0.05          # what spitting costs
-knob calls  = 0.001 from 0 to 0.02          # what calling costs
-knob swim   = 0.006 from 0 to 0.05          # what swimming with all its strength costs
+knob grow   from 0.0005 to 0.02     # how fast wood grows back
+knob cut    from 1% to 25%          # which part of the wood on its square a cell turns into sugar in a step, if there is very much spit
+knob much   from 0.1 to 20          # and at so much spit half of that
+knob upkeep from 0.002 to 0.05
+knob spits  from 0 to 0.05          # what spitting costs
+knob calls  from 0 to 0.02          # what calling costs
+knob swim   from 0 to 0.05          # what swimming with all its strength costs
 
 world
   room = 0.4

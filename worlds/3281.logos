@@ -2,13 +2,14 @@
 #
 # Grass grows only where there is some already. Warmth is all that living and swimming have burnt; where it is warm, living costs less. A cell has a heading and two feelers in front of it. With them its small net feels grass and warmth,
 # and it decides how far to turn, and how much of its strength goes into swimming: that is missing in eating. No rule knows about herds.
+author eumemic
 
-knob grow    = 0.01  from 0.002 to 0.1      # how fast grass grows out of itself
-knob cold    = 0.065 from 0.01 to 0.15      # what a cell burns in one step in cold water
-knob warm    = 0.15  from 0.005 to 0.5      # where it is this warm it burns half as much
-knob swim    = 0.01  from 0.001 to 0.05     # what swimming with all its strength costs on top
-knob bite    = 15%   from 2% to 25%         # which part of the grass on its square a cell eats that doesn't swim
-knob stubble = 0.08  from 0 to 0.5          # grass this short can't be eaten
+knob grow    from 0.002 to 0.1      # how fast grass grows out of itself
+knob cold    from 0.01 to 0.15      # what a cell burns in one step in cold water
+knob warm    from 0.005 to 0.5      # where it is this warm it burns half as much
+knob swim    from 0.001 to 0.05     # what swimming with all its strength costs on top
+knob bite    from 2% to 25%         # which part of the grass on its square a cell eats that doesn't swim
+knob stubble from 0 to 0.5          # grass this short can't be eaten
 
 world
   room = 0.4

@@ -2,13 +2,14 @@
 #
 # Light lets four foods grow, but nobody can eat them as they are. A cell that hears enough spark gets excited: it opens food on its square, and this gives off new spark of the colour of the food.
 # So excitement runs from cell to cell as long as there is something to open. What is open floats away, and all can eat it, also those who never open any.
+author eumemic
 
-knob bright = 0.012  from 0.002 to 0.05
-knob upkeep = 0.006  from 0.001 to 0.05
-knob work   = 0.01   from 0 to 0.1          # what it costs to be excited, each step
-knob loud   = 8      from 0.1 to 30         # how much spark comes of the food that is opened
-knob begin  = 0.03%  from 0% to 1%          # how often a cell gets excited by itself
-knob swim   = 0.02   from 0 to 0.2
+knob bright from 0.002 to 0.05
+knob upkeep from 0.001 to 0.05
+knob work   from 0 to 0.1          # what it costs to be excited, each step
+knob loud   from 0.1 to 30         # how much spark comes of the food that is opened
+knob begin  from 0% to 1%          # how often a cell gets excited by itself
+knob swim   from 0 to 0.2
 
 world
   room = 2

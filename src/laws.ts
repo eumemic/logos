@@ -50,10 +50,13 @@ import {
 } from "./graph.ts";
 import type { Squares } from "./graph.ts";
 import { myPart, resolved, settle } from "./flows.ts";
-import { Mistake, nearest, parse, table, told } from "./parse.ts";
+import { Mistake, nearest, parse, split as cut, table, told } from "./parse.ts";
 import type { At, Declared, Expr, Of, Prop, SideText, Statement } from "./parse.ts";
 import type { Arrow, Side } from "./flows.ts";
 import type { Divided, WorldRule } from "./wgsl.ts";
+import { asNumber, middle, wrongKnobs } from "./knobs.ts";
+import type { Knobs, Range } from "./knobs.ts";
+import { Misfits } from "./state.ts";
 import type { Field, Kind } from "./state.ts";
 import type { CompileOptions, Thing } from "./compile.ts";
 import { apart, bounds, depends, picked, rebuilt } from "./pairs.ts";
@@ -381,23 +384,20 @@ export interface Read {
   form: Field[];
   notes: string[];
   remarks: string[];
+  authors: string[];
+  /** Where its knobs stand, and where they can. */
+  knobs: Knobs;
+  ranges: Record<string, Range>;
   things: Thing[];
   /** Where the lines stand to which what the writer can't do belongs. */
   spots: Record<string, At | undefined>;
   facts: () => string[];
 }
 
-/** What somebody wants a knob to be: 0.02, "0.02" or "2%". */
-const asNumber = (v: number | string): number => {
-  const text = String(v).trim(),
-    [, digits, percent] = (text.length < 60 && /^([-+.\de]+)\s*(%?)$/i.exec(text)) || [];
-  return digits === undefined ? NaN : Number(digits) / (percent ? 100 : 1);
-};
-
-/** Reads the laws of a world. side: how many squares it has along each side, set: other values for knobs, dark: without the sources of the places. Gives back { world, form, notes, remarks, things, spots, facts } or throws Mistakes. */
+/** Reads the laws of a world. side: how many squares it has along each side, knobs: where they stand, dark: without the sources of the places. Gives back { world, form, notes ... }, or throws Mistakes; or Misfits, if a knob can't stand where it is said to. */
 export function read(
   text: string,
-  { side: SIDE = 512, dark = false, set = {}, dish = SIDE, effort = EFFORT }: CompileOptions = {},
+  { side: SIDE = 512, dark = false, knobs: wished, dish = SIDE, effort = EFFORT }: CompileOptions = {},
 ): Read {
   afresh(effort);
   const { statements, mistakes, remarks } = parse(text),
@@ -416,7 +416,8 @@ export function read(
     used = new Set<string>(),
     ids = new WeakMap<object, number>(),
     lucky = new Map<string, number>(),
-    knobs: Record<string, [number, number, number]> = table();
+    knobs: Knobs = table(),
+    ranges: Record<string, Range> = table();
   const crowds = new Map<string, Num>(); // how many others are near, for each distance and each place from which that has been asked
   let idCount = 0,
     worked = 0, // how many expressions have been worked out
@@ -1872,35 +1873,25 @@ export function read(
   // --- what there is: settings, knobs, amounts, genes, memory, formulas
   for (const k of part("knob"))
     attempt(() => {
-      const v = constant(k.value),
-        low = constant(k.low),
-        high = constant(k.high);
-      if (!(low <= v && v <= high)) fail(`This knob stands at ${v}, outside of ${low} to ${high}.`, k.value.at);
-      let value = v;
-      if (Object.hasOwn(set, k.name)) {
-        value = asNumber(set[k.name]);
-        if (!Number.isFinite(value))
-          fail(`\`${k.name}\` was to be set to something that is no number.`, k.at, `For example: --set ${k.name}=${v}`);
-      }
-      if (!(low <= value && value <= high)) notes.push(`\`${k.name}\` is set to ${value}, and its range is ${low} to ${high}.`);
+      const [low, high] = [constant(k.low), constant(k.high)],
+        about = written
+          .slice(k.at.line, k.high.at.line + 1)
+          .map((l) => cut(l)[1].slice(1).trim())
+          .filter(Boolean)
+          .join(" ");
+      if (!(low < high)) fail("A knob goes from a smaller number to a larger one.", { ...k.low.at, to: k.high.at.to });
+      if (!about)
+        note(k.at, `what does the knob \`${k.name}\` do? Say it behind it, for whoever turns it: # how fast food comes back`);
+      const value = wished && Object.hasOwn(wished, k.name) ? asNumber(wished[k.name]) : middle(low, high);
+      ranges[k.name] = { low, high, about, share: [k.low, k.high].some((x) => src(x.at).includes("%")) };
       declare(k.name, k.nameAt, { what: "knob", value, inside: null, ...NAMED });
-      knobs[k.name] = [value, low, high];
+      knobs[k.name] = value;
     }, [k.name]);
-  const known_ = new Set(part("knob").map((s) => s.name)),
-    called_ = Object.keys(knobs);
-  for (const k of Object.keys(set)
-    .filter((k) => !known_.has(k))
-    .slice(0, MANY))
-    mistakes.push(
-      new Mistake(
-        `This world has no knob called \`${k.slice(0, 60)}\`, only ${called_.slice(0, MANY).join(", ") || "none"}${called_.length > MANY ? " ..." : ""}.`,
-        {
-          line: 0,
-          from: 0,
-          to: 1,
-        },
-      ),
-    );
+  if (wished) {
+    stop();
+    const odd = wrongKnobs(ranges, wished);
+    if (odd.length) throw new Misfits(odd);
+  }
   for (const [list, inside] of [
     [statements, null],
     [of("place"), "place"],
@@ -3392,7 +3383,6 @@ export function read(
     size: by,
     waters,
     parts,
-    knobs: { ...knobs },
     view,
     lives: { rule, sets },
     splits: parted,
@@ -3428,6 +3418,9 @@ export function read(
     form: formOf(waters, parts, names),
     notes,
     remarks,
+    authors: part("author").map((s) => s.name),
+    knobs: { ...knobs },
+    ranges: { ...ranges },
     things,
     spots,
     facts: () => facts({ waters: wide, law, side: SIDE, outside }),

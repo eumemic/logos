@@ -2,6 +2,13 @@
   "side": 512,
   "cells": 20000,
   "rest": 100,
+  "knobs": {
+    "bright": 0.01,
+    "upkeep": 0.012,
+    "dry": "30%",
+    "deep": 0.2,
+    "strikes": 3e-7
+  },
   "cell": {
     "energy": 0.6,
     "waits": {

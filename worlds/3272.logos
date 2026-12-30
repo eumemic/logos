@@ -2,14 +2,15 @@
 #
 # Light lets food 0 grow everywhere. Whoever eats a food keeps a part of it, and the rest is the next food. A cell alone starves, even where nobody has eaten yet: the more it smells of its own kind around it, the better it eats.
 # A kind is a place on a circle, and this also says which foods the cell eats. It inherits this place, and how much it is drawn to its own kind and to all others, near by and far away, and to its food.
+author eumemic
 
-knob bright = 0.017 from 0.001 to 0.05
-knob upkeep = 0.008 from 0.001 to 0.05
-knob enough = 1     from 0.05 to 5          # how much it has to smell of a cell's own kind so that it eats half as well as it can
-knob eat    = 20%   from 2% to 25%
-knob keep   = 35%   from 10% to 90%
-knob floats = 36%   from 0% to 80%          # how fast food goes over to the squares around: where it is slow, crowds have to move
-knob swim   = 0.02  from 0 to 0.5
+knob bright from 0.001 to 0.05
+knob upkeep from 0.001 to 0.05
+knob enough from 0.05 to 5          # how much it has to smell of a cell's own kind so that it eats half as well as it can
+knob eat    from 2% to 25%
+knob keep   from 10% to 90%
+knob floats from 0% to 80%          # how fast food goes over to the squares around: where it is slow, crowds have to move
+knob swim   from 0 to 0.5
 
 world
   room = 2

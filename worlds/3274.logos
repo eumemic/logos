@@ -2,14 +2,15 @@
 #
 # Grass grows in the light. The door is a word of 16 bits; the nearer it is to the word of the grass, the better the grass goes in. Germs are words, too. One that is the same as the door of a cell comes in and grows at the cost of the cell;
 # when nothing is left the cell bursts and lets all of them out, now and then with one bit changed. At first there are none, but very rarely a cell that starves falls apart into some that fit its own door. The best door is good only until too many have it.
+author eumemic
 
-knob bright = 0.008 from 0.002 to 0.03
-knob upkeep = 0.01  from 0.003 to 0.05
-knob eat    = 10%   from 1% to 50%
-knob worse  = 10%   from 0% to 20%          # how much worse a cell eats for each bit of its door that is wrong for grass
-knob grow   = 6%    from 1% to 30%          # how much the germs in a cell grow in a step
-knob slip   = 5%    from 0% to 50%          # how often the germs of a cell that bursts have another bit
-knob begin  = 1e-4  from 0 to 0.1           # how often a cell that starves falls apart into germs
+knob bright from 0.002 to 0.03
+knob upkeep from 0.003 to 0.05
+knob eat    from 1% to 50%
+knob worse  from 0% to 20%          # how much worse a cell eats for each bit of its door that is wrong for grass
+knob grow   from 1% to 30%          # how much the germs in a cell grow in a step
+knob slip   from 0% to 50%          # how often the germs of a cell that bursts have another bit
+knob begin  from 0 to 0.1           # how often a cell that starves falls apart into germs
 
 grass_word = 0b0101010101010101
 

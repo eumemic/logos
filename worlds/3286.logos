@@ -2,13 +2,14 @@
 #
 # Grass comes from grass, so whoever has eaten a place bare has to move on. Whoever has teeth is bad at grazing. A shell keeps teeth off a little, but has to be paid for.
 # What the dead leave of their shells lies on the ground for a long time, and between old shells nobody gets bitten. So hunting builds what starves the hunters; and where nobody hunts nobody needs a shell, and the reef crumbles.
+author eumemic
 
-knob grows    = 0.06   from 0.005 to 0.2      # how much grass comes from grass in a step, where there is little of it
-knob upkeep   = 0.012  from 0.002 to 0.1
-knob graze    = 25%    from 1% to 60%         # the share of the grass that a cell without teeth takes in a step
-knob bite     = 40%    from 1% to 80%         # the share of another's energy that the best teeth take in a step
-knob crumbles = 0.2%   from 0.01% to 2%       # the share of a reef that is lost in a step
-knob shelter  = 4      from 0 to 10           # how much a reef keeps off, compared to one's own shell
+knob grows    from 0.005 to 0.2      # how much grass comes from grass in a step, where there is little of it
+knob upkeep   from 0.002 to 0.1
+knob graze    from 1% to 60%         # the share of the grass that a cell without teeth takes in a step
+knob bite     from 1% to 80%         # the share of another's energy that the best teeth take in a step
+knob crumbles from 0.01% to 2%       # the share of a reef that is lost in a step
+knob shelter  from 0 to 10           # how much a reef keeps off, compared to one's own shell
 
 world
   room = 1.5

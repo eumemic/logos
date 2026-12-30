@@ -299,7 +299,15 @@ world
 
 All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a world with nets), `mutation` as it stands here, and nothing trades places. Where there is no more room, luck decides who can have a daughter. A good world never gets that far.
 
-`knob upkeep = 0.01 from 0.002 to 0.1` gives a number a name and a range. A search can turn knobs, and so can you: `--set upkeep=0.02`.
+## Knobs, and who has written the laws
+
+`knob upkeep from 0.002 to 0.1   # what living costs in a step` leaves a number open. Laws only say between which numbers a knob can stand, and what it does. Where it stands belongs to the [state](states.md), like all else in which two worlds with the same laws can differ; in a recipe that is `"knobs": { "upkeep": 0.02 }`, or `"2%"`. So knobs can be turned while a world runs, by a search or by a slider on a page, and the laws stay the same.
+
+Every other number is a constant: it stands in the laws, and whoever changes it writes other laws. So make a knob only of what is worth turning, and say behind it what it does. Whoever sees the slider sees nothing else.
+
+`author Ada Lovelace`, at the very left, says who has written the laws, one name on each line. It changes nothing in the world. Whoever makes laws out of others leaves the names that are there, and adds their own.
+
+Remarks, authors and needless spaces don't count when two texts are compared: they are the same laws if they say the same to a world, and then they have the same `mark(laws)`, 16 digits that `logos check` tells, too.
 
 ## How much there can be
 

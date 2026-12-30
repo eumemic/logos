@@ -2,13 +2,14 @@
 #
 # There is a fixed amount of seven kinds of matter. A cell makes one kind out of any of the three that follow it in the circle, but only where some of its own kind is there already: it helps to make more of itself.
 # All that is turned needs light, and light is all that cells live on: nobody can live inside of a region of one kind, only at its borders. A little of what is made goes astray and becomes the next kind.
+author eumemic
 
-knob bright = 0.02  from 0.004 to 0.06
-knob upkeep = 0.02  from 0.004 to 0.06
-knob pace   = 0.3   from 0.05 to 2          # which share of what is there a cell can turn in a step
-knob help   = 0.2   from 0.02 to 1          # how much of its own kind has to be there for half of that pace
-knob blur   = 20%   from 0% to 80%          # how fast matter spreads by itself
-knob astray = 1%    from 0% to 10%          # which part of what is made becomes the next kind instead
+knob bright from 0.004 to 0.06
+knob upkeep from 0.004 to 0.06
+knob pace   from 0.05 to 2          # which share of what is there a cell can turn in a step
+knob help   from 0.02 to 1          # how much of its own kind has to be there for half of that pace
+knob blur   from 0% to 80%          # how fast matter spreads by itself
+knob astray from 0% to 10%          # which part of what is made becomes the next kind instead
 
 world
   room = 2

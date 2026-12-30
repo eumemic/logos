@@ -20,8 +20,10 @@ const kept = (laws: string, side = 32) => compile(laws, { side, still: true }), 
       whole = await w.state({ genes: true });
     assert.deepEqual(w.errors, []);
     w.close();
-    return mark(whole);
-  };
+    return markOf(whole);
+  },
+  /** Whoever works genes out does it with another seed than the one with which the world has run. */
+  markOf = (state: State) => mark({ ...state, seed: 0 });
 
 for (const name of ["genes", "genesnet", "trade2", "tables", "soupnet", "large"])
   test(`${name}: births say enough about all genes, also if somebody changes laws and seed on the way`, async () => {
@@ -34,7 +36,7 @@ for (const name of ["genes", "genesnet", "trade2", "tables", "soupnet", "large"]
       await w.go(k ? 40 : 8); // (after a while these small worlds are full, and nobody is born any more)
       states.push(asFile(await w.state()));
       assert.ok(hasBirths(states[k + 1]));
-      assert.equal(await genesOf(compiled[k], states[k + 1]), await mark(await w.state({ genes: true })));
+      assert.equal(await genesOf(compiled[k], states[k + 1]), await markOf(await w.state({ genes: true })));
       w.close();
     }
     if (name !== "soupnet") assert.equal(states[2].past!.length, 2); // (there nobody is born any more under the second laws)
@@ -56,7 +58,7 @@ test("births say enough if a world without a soup goes on from one with a soup",
   a.close();
   for (const s of [state, whole]) for (const name of ["place.soup.words", "place.soup.amounts"]) delete s.lists[name];
   assert.ok(state.lists["birth.step"].data.length > 20);
-  assert.equal(await genesOf(now, state), await mark(whole));
+  assert.equal(await genesOf(now, state), await markOf(whole));
 });
 test("births say enough if laws speak of the size of the world, and it has become larger since", async () => {
   const laws = world({ divides: "    child.teeth = side / 100 + 0.1 * teeth" }),
@@ -80,7 +82,7 @@ test("births say enough if laws speak of the size of the world, and it has becom
       ),
     }),
     state = asFile(larger(await w.state())),
-    whole = await mark(larger(await w.state({ genes: true })));
+    whole = await markOf(larger(await w.state({ genes: true })));
   w.close();
   assert.equal(await genesOf(large, state), whole);
   w = await openHere({ compiled: large, state, seed: 1 });
@@ -90,7 +92,7 @@ test("births say enough if laws speak of the size of the world, and it has becom
     later.past!.map((p) => p.side),
     [32, 64],
   );
-  assert.equal(await genesOf(large, later), await mark(await w.state({ genes: true })));
+  assert.equal(await genesOf(large, later), await markOf(await w.state({ genes: true })));
   w.close();
 });
 test("the same state is the same file, whether one has saved on the way or not", async () => {
@@ -197,7 +199,7 @@ test("a state with births opens with no more memory than its cells need", async 
     w = await openHere({ compiled: usual, state: anything(usual, 300), seed: 1 });
   await w.go(200);
   const state = asFile(await w.state()),
-    genes = await mark(await w.state({ genes: true }));
+    genes = await markOf(await w.state({ genes: true }));
   w.close();
   let small = usual;
   for (let memory = usual.about.memory; small.about.fits >= state.cells + 64; memory -= 20_000)
@@ -243,7 +245,7 @@ test("if laws set genes: births only say enough if these come from genes and cha
     await w.go(40);
     const state = asFile(await w.state());
     assert.equal(hasBirths(state), births);
-    assert.equal(await genesOf(compiled, state), await mark(await w.state({ genes: true })));
+    assert.equal(await genesOf(compiled, state), await markOf(await w.state({ genes: true })));
     w.close();
   }
 });
@@ -355,8 +357,8 @@ test("births that can't be right are refused", async () => {
     /births don't say enough/,
   );
   assert.match(
-    said((s) => (s.past![0].set = { nothing: 1 })),
-    /This world has no knob called `nothing`/,
+    said((s) => (s.past![0].knobs = { nothing: 1 })),
+    /The laws have no knob `nothing`/,
   );
   // What stands in the head of a file belongs to its births, or it isn't there
   const head = (change: (past: any) => unknown) => {
@@ -434,6 +436,6 @@ test("genes keep their places if somebody only puts the laws in another order", 
     w = await openHere({ compiled: kept(laws), state: anything(kept(laws), 200), seed: 1 });
   await w.go(40);
   const state = asFile(await w.state());
-  assert.equal(await genesOf(kept(turned), state), await mark(await w.state({ genes: true })));
+  assert.equal(await genesOf(kept(turned), state), await markOf(await w.state({ genes: true })));
   w.close();
 });

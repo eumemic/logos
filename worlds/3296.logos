@@ -2,13 +2,14 @@
 #
 # Grass grows from grass. Fresh it is of no use to anybody: only where it has been put down it turns into bread that one can eat. Whoever brings something eats of it first; the rest is for everybody.
 # Who is at home on bread spreads an odour, a mixture of four, as inherited, and whoever comes home follows its own. These are the laws of 3267. But the land bears more than twice as much grass, and bread goes stale eight times as fast: a search has shown that this makes swarms large and clear.
+author eumemic
 
-knob grows  = 0.0115  from 0.001 to 0.05     # how much grass comes from grass in a step, where there is little of it
-knob rich   = 9      from 0.5 to 20         # how much grass a square can bear
-knob upkeep = 0.01   from 0.002 to 0.1
-knob most   = 3      from 0.5 to 20         # how much a cell can carry
-knob before = 1.24   from 0 to 3            # whoever brings something eats of it until it has this much energy
-knob stale  = 0.4%   from 0% to 1%          # the share of all bread that is lost in a step
+knob grows  from 0.001 to 0.05     # how much grass comes from grass in a step, where there is little of it
+knob rich   from 0.5 to 20         # how much grass a square can bear
+knob upkeep from 0.002 to 0.1
+knob most   from 0.5 to 20         # how much a cell can carry
+knob before from 0 to 3            # whoever brings something eats of it until it has this much energy
+knob stale  from 0% to 1%          # the share of all bread that is lost in a step
 
 world
   room = 2.5

@@ -2,13 +2,14 @@
 #
 # Food grows in the light. There are eight poisons. A cell can make each of them, and can be proof against each of them; both cost energy. A poison makes all cells leak that aren't proof against it, also those who made it,
 # and what leaks out is food for whoever stands there. So it pays to poison as long as there are others who aren't proof, to be proof as long as there is poison, and to do without both where nobody poisons any more.
+author eumemic
 
-knob bright = 0.012  from 0.002 to 0.05
-knob upkeep = 0.01   from 0.003 to 0.05
-knob eat    = 10%    from 1% to 50%
-knob make   = 0.0015 from 0 to 0.01         # what it costs to make a poison
-knob resist = 0.0008 from 0 to 0.01         # what it costs to be proof against one
-knob harm   = 4      from 0 to 10           # how fast a cell leaks, for each unit of poison
+knob bright from 0.002 to 0.05
+knob upkeep from 0.003 to 0.05
+knob eat    from 1% to 50%
+knob make   from 0 to 0.01         # what it costs to make a poison
+knob resist from 0 to 0.01         # what it costs to be proof against one
+knob harm   from 0 to 10           # how fast a cell leaks, for each unit of poison
 
 world
   room = 2

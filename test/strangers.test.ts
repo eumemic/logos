@@ -173,8 +173,8 @@ test("names that every object of JavaScript has are names like all others", () =
   for (const n of NAMES) {
     for (const laws of AT) assert.notEqual(tried(laws(n)), "", laws(n));
     assert.match(
-      told(() => compile(world({}), { side: 64, set: JSON.parse(`{"${n}": 1}`) })),
-      /has no knob called/,
+      told(() => compile(world({}), { side: 64, knobs: JSON.parse(`{"${n}": 1}`) })),
+      /have no knob/,
     );
     // Whoever declares them can use them
     const own = [
@@ -183,9 +183,17 @@ test("names that every object of JavaScript has are names like all others", () =
       world({ cell: `  remembers ${n}`, step: `    ${n} = energy` }),
       world({ cell: `  ${n}(x) = energy * x`, step: `    fear = ${n}(2)` }),
       world({ step: `    ${n}: grass -> energy at 0.1\n    fear = ${n}` }),
-      world({ top: `knob ${n} = 1 from 0 to 2`, step: `    fear = ${n}` }),
+      world({ top: `knob ${n} from 0 to 2`, step: `    fear = ${n}` }),
     ];
     for (const laws of own) assert.equal(tried(laws), "", laws);
+    // A knob of this name stands where a state says
+    const compiled = compile(own.at(-1)!, { side: 32, knobs: JSON.parse(`{"${n}": 1.5}`) }),
+      state = start(compiled, { cells: 1, cell: { energy: 1 }, knobs: JSON.parse(`{"${n}": 1.5}`) });
+    assert.deepEqual(Object.entries(read(write(state)).knobs), [[n, 1.5]]);
+    assert.equal(
+      told(() => check(compiled, read(write(state)))),
+      "",
+    );
   }
 });
 test("signs that nobody sees are refused: they could make a window do something, or let a line look different", () => {
@@ -194,23 +202,20 @@ test("signs that nobody sees are refused: they could make a window do something,
   assert.equal(tried(world({ step: "    fear = 1 # Größe, 大きさ, 🌍" }).replaceAll("\n", "\r\n")), "");
 });
 test("thousands of knobs that there aren't take no time, and are not all told", () => {
-  const set = Object.fromEntries(Array.from({ length: 20_000 }, (_, k) => [`unknown${k}`, 1]));
-  soon(3000, () => {
-    try {
-      compile(world({}), { side: 64, set });
-      assert.fail();
-    } catch (e) {
-      assert.ok(e instanceof Mistakes && e.list.length < 100 && e.message.length < 20_000);
-    }
-  });
+  const knobs = Object.fromEntries(Array.from({ length: 20_000 }, (_, k) => [`unknown${k}`, 1])),
+    A = world({ top: "knob a from 0 to 2", step: "    fear = a" });
+  for (const laws of [world({}), A])
+    soon(3000, () => {
+      try {
+        compile(laws, { side: 64, knobs });
+        assert.fail();
+      } catch (e) {
+        assert.ok(e instanceof Misfits && e.list.length < 100 && e.message.length < 20_000);
+      }
+    });
   assert.match(
-    told(() =>
-      compile(world({ top: "knob a = 1 from 0 to 2", step: "    fear = a" }), {
-        side: 64,
-        set: { a: " ".repeat(100_000) + "x" },
-      }),
-    ),
-    /was to be set to something that is no number/,
+    told(() => compile(A, { side: 64, knobs: { a: " ".repeat(100_000) + "x" } })),
+    /should stand at a number/,
   );
 });
 
@@ -253,6 +258,9 @@ test("whatever stands in the head of a file, it is read or refused", () => {
         `{"time":{}}`,
         `{"time":{"valueOf":1}}`,
         `{"past":null}`,
+        ...["null", "5", "{}", `"{"`, `"[1]"`, `"null"`, `"{\\"a\\":\\"1\\"}"`, `"{\\"a\\":null}"`, `"{\\"a\\":1e999}"`].map(
+          (v) => `{"knobs":${v}}`,
+        ),
       ].map((v) => `{"__metadata__":${v},${good}}`),
       ...[`{"toString":1}`, `"constructor"`, `"__proto__"`, "null", `["F32"]`, "7"].map((v) => `{"x":${entry(v)},${good}}`),
       ...["null", "3", `"F32"`, "[]", "{}"].map((v) => `{"x":${v},${good}}`),
@@ -287,7 +295,7 @@ function chain(long: number): State {
     { lists } = start(compiled, { side: 32, cells: 1, cell: { energy: 0.5 } }),
     needed = compiled.form.filter((f) => "gene" in f.lies || f.usual === undefined);
   return {
-    ...{ side: 32, cells: 1, time: long, seed: 1, past },
+    ...{ side: 32, cells: 1, time: long, seed: 1, knobs: {}, past },
     lists: {
       ...Object.fromEntries(needed.map((f) => ["gene" in f.lies ? f.name.replace("cell.", "first.") : f.name, lists[f.name]])),
       "cell.key": whole(Uint32Array.of(keys[long])),
@@ -333,7 +341,7 @@ function daughters(laws: string, before: (k: number) => string, cells: number, p
     };
   }
   return {
-    ...{ side, cells, time: cells, seed: 1, past },
+    ...{ side, cells, time: cells, seed: 1, knobs: {}, past },
     lists: {
       ...lists,
       "first.key": whole(first),
@@ -427,7 +435,7 @@ test("whoever draws what strangers send can say how much that may take, and hear
 });
 test("a state whose lists begin where no number may is read as well, and copied only once", () => {
   const state = start(compiled, { side: 32, cells: 20, cell: { energy: 0.5 } }),
-    file = write({ ...state, seed: null }),
+    file = write(state),
     long = new DataView(file.buffer).getUint32(0, true),
     odd = new Uint8Array(file.length + 1); // everything behind the head lies one byte farther
   odd.set(file.subarray(0, 8 + long));

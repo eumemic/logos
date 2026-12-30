@@ -136,7 +136,7 @@ export async function openHere({
 
 /** Makes a first state. With `rest`, places are alone for so many steps before the first cells come. */
 export async function startHere(laws: string, recipe: Recipe & { rest?: number }, name = "world"): Promise<State> {
-  const compiled = compile(laws, { name, side: recipe.side });
+  const compiled = compile(laws, { name, side: recipe.side, knobs: recipe.knobs ?? {} });
   const { rest, ...own } = recipe;
   if (!rest) return start(compiled, own);
   const d = await device(compiled.about.needs);

@@ -16,7 +16,7 @@ const number = (name: string, usual: number) => {
   card = await device();
 const worlds = await Promise.all(
   [a, b].map((file) => {
-    const compiled = compile(readFileSync(file, "utf8"), { side: state.side, memory: 400e6 }),
+    const compiled = compile(readFileSync(file, "utf8"), { side: state.side, knobs: state.knobs, memory: 400e6 }),
       own: State = { ...state, lists: {} };
     for (const { name, kind, shape } of compiled.form) {
       const s = shaped(shape, state);

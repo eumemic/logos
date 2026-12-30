@@ -1,6 +1,16 @@
 {
   "side": 512,
   "cells": 20000,
+  "knobs": {
+    "bright": 0.015,
+    "upkeep": 0.007,
+    "trunk": 0.001,
+    "dense": 2,
+    "rot": "0.2%",
+    "hold": 0.5,
+    "flat": "40%",
+    "flip": 0.000005
+  },
   "cell": {
     "energy": 0.6
   }

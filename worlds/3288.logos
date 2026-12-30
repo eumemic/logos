@@ -2,15 +2,16 @@
 #
 # At first there is grass everywhere, but it grows back only at oases, large and small ones, and there slowly: out of the grass that is left. Whoever sits still on bare land starves. But a cell can't walk, it can only leap off those that are on the same square with it. Two get a few squares far, a heap of ten gets across the desert. In the air one can't eat.
 # Every cell smells. A small net decides when a cell leaps, and whether it aims at the grass, at the smell of the others or away from it. Whoever is alone has to wait until somebody lands on its square, or until it has a daughter.
+author eumemic
 
-knob grows  = 0.015  from 0.001 to 0.2     # how much grass comes from grass in a step, where there is little of it
-knob rich   = 2      from 0.5 to 20        # how much grass a square can bear
-knob roots  = 0.08   from 0 to 1           # so much of the grass on a square can't be eaten
-knob dry    = 1.8    from -3 to 4          # the higher, the smaller are the oases
-knob bite   = 0.02   from 0.005 to 0.5     # the most that a cell can eat in a step
-knob upkeep = 0.005  from 0.001 to 0.1
-knob lift   = 0.7    from 0 to 2           # each of the others on the square makes a leap faster by so much
-knob drag   = 15%    from 2% to 50%        # the share of its speed that a flying cell loses in a step
+knob grows  from 0.001 to 0.2     # how much grass comes from grass in a step, where there is little of it
+knob rich   from 0.5 to 20        # how much grass a square can bear
+knob roots  from 0 to 1           # so much of the grass on a square can't be eaten
+knob dry    from -3 to 4          # the higher, the smaller are the oases
+knob bite   from 0.005 to 0.5     # the most that a cell can eat in a step
+knob upkeep from 0.001 to 0.1
+knob lift   from 0 to 2           # each of the others on the square makes a leap faster by so much
+knob drag   from 2% to 50%        # the share of its speed that a flying cell loses in a step
 
 turn = 2 * pi / 256
 

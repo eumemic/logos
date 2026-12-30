@@ -3,6 +3,7 @@ export default {
   side: 512,
   cells: 120,
   rest: 200,
+  knobs: { bright: 0.01, upkeep: 0.01, fierce: "20%", sheds: 0.0005, escapes: "0.001%", bits: 5 },
   cell: {
     energy: 0.6,
     lock: ({ random }) => Math.floor(32 * (1 + random())),

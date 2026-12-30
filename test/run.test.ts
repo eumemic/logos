@@ -250,13 +250,14 @@ cell
 
 // ---------- other numbers while a world runs
 
-const KNOBS = `knob gone  = 3%  from 0% to 50%
-knob flows = 100% from 0% to 400%
-knob eats  = 0.1 from 0 to 1
-knob pace  = 0.3 from 0 to 1
-knob odd   = 2%  from 0% to 50%
-knob most  = 4   from 1 to 8
+const KNOBS = `knob gone  from 0% to 50%
+knob flows from 0% to 400%
+knob eats  from 0 to 1
+knob pace  from 0 to 1
+knob odd   from 0% to 50%
+knob most  from 1 to 8
 `,
+  STAND = { gone: "3%", flows: "100%", eats: 0.1, pace: 0.3, odd: "2%", most: 4 },
   KNOBBED = `${KNOBS}
 world
   mutation = odd by 0.1
@@ -284,15 +285,18 @@ show
 `;
 for (const still of [false, true])
   test(`turned while it runs, a world goes on as one that is opened from its state${still ? ", if cells stay where they are, too" : ""}`, async () => {
-    const laws = (set: Record<string, string>) => compile(KNOBBED, { side: 32, still, set }),
+    const laws = (other: Record<string, string>) => compile(KNOBBED, { side: 32, still, knobs: { ...STAND, ...other } }),
       begins = laws({}),
       w = await openSlowly({ compiled: begins, state: anything(begins, 150), seed: 5 });
     w.step(21);
     // One after the other: what fades, how far something spreads (in more rounds), what cells do, and how often genes change
     for (const set of [{ gone: "20%" }, { flows: "400%" }, { eats: "0.4", pace: "0.9" }, { odd: "50%" }, {}]) {
       const other = laws(set as Record<string, string>),
-        right = await openSlowly({ compiled: other, state: await w.state(), seed: 5 });
+        state = await w.state();
+      await assert.rejects(openSlowly({ compiled: other, state, seed: 5 }), /The laws were compiled with `/);
+      const right = await openSlowly({ compiled: other, state: { ...state, knobs: other.knobs }, seed: 5 });
       await w.turn(other);
+      assert.deepEqual((await w.state()).knobs, other.knobs);
       for (const many of [1, 18]) {
         w.step(many);
         right.step(many);
@@ -303,7 +307,7 @@ for (const still of [false, true])
     }
   });
 test("a world runs on while others are made ready for it, and gets the last ones", async () => {
-  const laws = (pace: number) => compile(KNOBBED, { side: 32, set: { pace } }),
+  const laws = (pace: number) => compile(KNOBBED, { side: 32, knobs: { ...STAND, pace } }),
     state = anything(laws(0), 100),
     [w, right] = await Promise.all([1, 2].map(() => openSlowly({ compiled: laws(0), state, seed: 5 }))),
     turns = [0.2, 0.4, 0.9].map((pace) => w.turn(laws(pace)));
@@ -315,14 +319,15 @@ test("a world runs on while others are made ready for it, and gets the last ones
   assert.equal(await mark(await w.state()), await mark(await right.state()));
 });
 test("laws that need another place for something can't take over a world that runs, and it stays as it is", async () => {
-  const compiled = compile(KNOBBED, { side: 32 }),
+  const knobs = STAND,
+    compiled = compile(KNOBBED, { side: 32, knobs }),
     state = anything(compiled, 100),
     [w, right] = await Promise.all([1, 2].map(() => openSlowly({ compiled, state, seed: 5 })));
   for (const [other, why] of [
-    [compile(KNOBBED, { side: 64 }), /how large the world is/],
-    [compile(KNOBBED.replace("  remembers fear", "  remembers fear\n  remembers joy"), { side: 32 }), /what there is/],
-    [compile(KNOBBED.replace("inherits taste", "inherits taste within 0 to 1"), { side: 32 }), /in which bounds/],
-    [compile(KNOBBED.replace("  mutation", "  room = 3\n  mutation"), { side: 32 }), /how much room/],
+    [compile(KNOBBED, { side: 64, knobs }), /how large the world is/],
+    [compile(KNOBBED.replace("  remembers fear", "  remembers fear\n  remembers joy"), { side: 32, knobs }), /what there is/],
+    [compile(KNOBBED.replace("inherits taste", "inherits taste within 0 to 1"), { side: 32, knobs }), /in which bounds/],
+    [compile(KNOBBED.replace("  mutation", "  room = 3\n  mutation"), { side: 32, knobs }), /how much room/],
   ] as const)
     await assert.rejects(w.turn(other), why);
   for (const x of [w, right]) x.step(5);

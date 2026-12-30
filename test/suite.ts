@@ -32,8 +32,8 @@ function first(compiled: Compiled, recipe: Recipe): State {
   const place: Record<string, Amount> = { ...recipe.place };
   for (const { name, lies } of compiled.form) if ("water" in lies) place[name.slice(6)] ??= { from: 0, to: 1 };
   const { side } = compiled,
-    { cells, seed, cell } = resized(recipe, side);
-  return start(compiled, { seed, cell, side, cells: Math.min(Math.max(cells, 2000), compiled.about.room), place });
+    { cells, seed, knobs, cell } = resized(recipe, side);
+  return start(compiled, { seed, knobs, cell, side, cells: Math.min(Math.max(cells, 2000), compiled.about.room), place });
 }
 /** In which lists two states differ, and where first. */
 export function apart(a: State, b: State): string[] {
@@ -78,7 +78,7 @@ export async function suite({
   const wait = (d: GPUDevice) => d.queue.onSubmittedWorkDone(),
     opened = async ({ laws, recipe, side = SIDE }: Known) => {
       const d = await device(),
-        compiled = compile(laws, { side }),
+        compiled = compile(laws, { side, knobs: recipe.knobs ?? {} }),
         state = first(compiled, recipe),
         world = await open({ device: d, compiled, state, seed: 1 });
       return {
@@ -154,7 +154,7 @@ export async function suite({
 export async function noted(worlds: Known[], device: Suite["device"], steps = STEPS): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {};
   for (const { name, laws, recipe, side = SIDE } of worlds) {
-    const compiled = compile(laws, { side }),
+    const compiled = compile(laws, { side, knobs: recipe.knobs ?? {} }),
       d = await device(),
       world = await open({ device: d, compiled, state: first(compiled, recipe), seed: 1 });
     out[name] = [];

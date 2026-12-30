@@ -3,12 +3,13 @@
 # Plants stand still and live on what grows in the light. Part of it becomes dry leaves, which last much longer than the plant. Now and then lightning strikes. Where it is hot enough dry leaves burn, and that heats the squares around:
 # a fire goes as far as there are enough of them, and kills every plant on its way. Every daughter is a seed at first. It sleeps, needs little, and sprouts where there is as much food as it has inherited to wait for.
 # The deeper it has fallen the more heat it bears: half as many seeds bear twice the heat. From these few the burnt land is settled anew.
+author eumemic
 
-knob bright  = 0.01  from 0.001 to 0.05     # how much food grows on an empty square in a step
-knob upkeep  = 0.012 from 0.002 to 0.1      # what the fastest life costs in a step; the slowest costs half as much
-knob dry     = 30%   from 1% to 90%         # the share of its food that becomes dry leaves
-knob deep    = 0.2   from 0.01 to 1         # the share of all seeds that bear more than a heat of 1; a tenth of these bear 10, and so on
-knob strikes = 3e-7  from 0 to 1e-4         # how likely a plant is to be struck by lightning in a step
+knob bright  from 0.001 to 0.05     # how much food grows on an empty square in a step
+knob upkeep  from 0.002 to 0.1      # what the fastest life costs in a step; the slowest costs half as much
+knob dry     from 1% to 90%         # the share of its food that becomes dry leaves
+knob deep    from 0.01 to 1         # the share of all seeds that bear more than a heat of 1; a tenth of these bear 10, and so on
+knob strikes from 0 to 1e-4         # how likely a plant is to be struck by lightning in a step
 
 world
   room = 4

@@ -1,12 +1,13 @@
 # Eight poisons, and cells that make some of them and can stand some of them.
 #
 # All cells live on the same even light. Each may let out any of eight poisons, and may be able to stand any of them; both are inherited, and both cost energy. A poison harms everybody who can't stand it, also the one who makes it.
+author eumemic
 
-knob bright = 0.015 from 0.002 to 0.06
-knob upkeep = 0.01  from 0.002 to 0.05
-knob make   = 5%    from 0% to 100%         # what it costs to make a poison, in parts of the upkeep
-knob stand  = 30%   from 0% to 50%          # what it costs to be able to stand one
-knob harm   = 0.2   from 0.005 to 2         # how much energy one unit of a poison takes away in a step
+knob bright from 0.002 to 0.06
+knob upkeep from 0.002 to 0.05
+knob make   from 0% to 100%         # what it costs to make a poison, in parts of the upkeep
+knob stand  from 0% to 50%          # what it costs to be able to stand one
+knob harm   from 0.005 to 2         # how much energy one unit of a poison takes away in a step
 
 world
   room = 1.5

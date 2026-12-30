@@ -9,7 +9,7 @@ import { picture } from "../src/picture.ts";
 import { start } from "../src/start.ts";
 import { Misfits, read, write } from "../src/state.ts";
 import type { State } from "../src/state.ts";
-import { first, lawsOf, WORLDS } from "./help.ts";
+import { first, knobsOf, lawsOf, WORLDS } from "./help.ts";
 
 const SIZE = 64;
 /** How bright each quarter of a picture is: left and right at the top, then at the bottom. */
@@ -71,7 +71,7 @@ async function drawnTwice(compiled: Compiled, state: State): Promise<void> {
 const filed = (state: State) => read(write(state), { lazy: true });
 for (const name of WORLDS)
   test(`${name}: a processor draws what a card draws`, async () => {
-    const compiled = compile(lawsOf(name), { side: 128 });
+    const compiled = compile(lawsOf(name), { side: 128, ...(await knobsOf(name)) });
     await drawnTwice(compiled, filed(await first(name, compiled, 2000)));
   });
 

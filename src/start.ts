@@ -1,6 +1,7 @@
 // Makes a first state for a world, for the usual case: cells at random places, with genes by chance. No law knows about this; whoever wants something else makes a state in another way.
 import type { Compiled } from "./compile.ts";
 import { nearest } from "./parse.ts";
+import { otherKnobs } from "./knobs.ts";
 import { hash } from "./math.ts";
 import { check, empty, Misfits, shaped, size } from "./state.ts";
 import type { Field, List, State } from "./state.ts";
@@ -27,8 +28,10 @@ export interface Recipe {
   side?: number;
   /** How many cells there are. */
   cells: number;
-  /** What the first state is drawn from. */
+  /** What the first state is drawn from, and all chance in the world after that. */
   seed?: number;
+  /** Where the knobs of the laws stand: { "upkeep": 0.02 }, or "2%". */
+  knobs?: Record<string, number | string>;
   /** How much there is of what lies at places. What isn't mentioned is 0. */
   place?: Record<string, Amount>;
   /** What the first cells have, inherit and remember. Amounts and memories that aren't mentioned are 0; genes lie between -1 and 1, or within their bounds. */
@@ -126,12 +129,13 @@ function understood(
 }
 
 /** Refuses a recipe that is none, before anything is made of it. */
-function checkRecipe(recipe: Recipe, about: Compiled["about"]): void {
-  const { side, cells, seed, place, cell, ...more } = recipe,
+function checkRecipe(recipe: Recipe, compiled: Compiled): void {
+  const { side, cells, seed, knobs = {}, place, cell, ...more } = recipe,
+    { about } = compiled,
     wrong: string[] = [],
     shown = (v: unknown) => JSON.stringify(v) ?? String(v),
     isWhole = (v: unknown, most: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most,
-    KNOWN = ["side", "cells", "seed", "place", "cell"];
+    KNOWN = ["side", "cells", "seed", "knobs", "place", "cell"];
   for (const k of Object.keys(more)) {
     const near = wrong.length < 10 && nearest(k, KNOWN);
     wrong.push(`A recipe has no \`${k}\`, only ${KNOWN.join(", ")} and rest.${near ? ` Did you mean \`${near}\`?` : ""}`);
@@ -145,20 +149,21 @@ function checkRecipe(recipe: Recipe, about: Compiled["about"]): void {
     );
   if (!isWhole(seed, 2 ** 32 - 1))
     wrong.push(`\`seed\` should be a whole number from 0 to 4,294,967,295, and is ${shown(seed)}.`);
-  for (const [name, v] of Object.entries({ place, cell }))
-    if (!v || typeof v !== "object" || Array.isArray(v))
-      wrong.push(`\`${name}\` should be like { "NAME": 1 }, and is ${shown(v)}.`);
+  const isObject = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v);
+  for (const [name, v] of Object.entries({ knobs, place, cell }))
+    if (!isObject(v)) wrong.push(`\`${name}\` should be like { "NAME": 1 }, and is ${shown(v)}.`);
+  if (isObject(knobs)) wrong.push(...otherKnobs(compiled, knobs, "recipe"));
   if (wrong.length) throw new Misfits(wrong);
 }
-/** A first state. `places`: a state from which comes what lies at places, as far as the recipe says nothing about it; for example that of a world without cells, after a while. */
+/** A first state. The laws have to be compiled for where the knobs stand in the recipe: compile(laws, recipe). `places`: a state from which comes what lies at places, as far as the recipe says nothing about it; for example that of a world without cells, after a while. */
 export function start(
   compiled: Compiled,
-  { side = compiled.side, cells, seed = 1, place = {}, cell = {}, ...more }: Recipe,
+  { side = compiled.side, cells, seed = 1, knobs = {}, place = {}, cell = {}, ...more }: Recipe,
   places: State | null = null,
 ): State {
   const { form, about } = compiled;
-  checkRecipe({ side, cells, seed, place, cell, ...more }, about);
-  const state: State = { side: about.side, cells, time: 0, seed, lists: {} },
+  checkRecipe({ side, cells, seed, knobs, place, cell, ...more }, compiled);
+  const state: State = { side: about.side, cells, time: 0, seed, knobs: { ...compiled.knobs }, lists: {} },
     wrong: string[] = [];
   const says: Record<string, Amount> = {
     ...Object.fromEntries(Object.entries(place).map(([k, v]) => [`place.${k}`, v])),

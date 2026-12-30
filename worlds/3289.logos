@@ -3,13 +3,14 @@
 # Four foods grow evenly everywhere, and each kind can eat only one of them. All cells smell, and the smell of strangers uses up their strength, the more the stronger it is. So one can only live among one's own kind, and where two kinds meet, the denser crowd drives the other one back.
 # But where a kind has lived for long its food is scarce, and the other three pile up untouched. A daughter is of her mother's kind, very rarely of another one: then she is born into plenty, but all around her is poison.
 # A small net smells friends, strangers and food. It decides whether a cell goes to its own, at the strangers or away from them, or after the food, and whether it runs or saves its strength.
+author eumemic
 
-knob bright  = 0.005  from 0.001 to 0.05     # how much of each food grows on a square in a step, where there is none
-knob gulp    = 0.15   from 0.005 to 0.5      # the most that a cell can eat in a step
-knob upkeep  = 0.01   from 0.002 to 0.1
-knob poison  = 0.15   from 0 to 1            # what the smell of strangers costs in a step, where there is as much of it as half a cell on every square gives off
-knob fast    = 0.2    from 0.02 to 2         # the highest speed, in squares a step
-knob run     = 0.2    from 0 to 2            # what running costs, times the speed squared
+knob bright  from 0.001 to 0.05     # how much of each food grows on a square in a step, where there is none
+knob gulp    from 0.005 to 0.5      # the most that a cell can eat in a step
+knob upkeep  from 0.002 to 0.1
+knob poison  from 0 to 1            # what the smell of strangers costs in a step, where there is as much of it as half a cell on every square gives off
+knob fast    from 0.02 to 2         # the highest speed, in squares a step
+knob run     from 0 to 2            # what running costs, times the speed squared
 
 k = 0..3                                      # the four kinds
 

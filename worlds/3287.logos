@@ -3,13 +3,14 @@
 # All live on the food that the light lets grow. But whoever shares its square with somebody whose coat is a little ahead of its own takes from him, too, the more so the better it fits.
 # A daughter wears the colour of her mother, very rarely one of her own, and every meal dyes it. Whoever is dyed easily soon looks like its prey, and has to stop eating. Whoever keeps its colour stays a hunter, but nobody can keep it altogether.
 # Inherited is how easily one is dyed, and whether one runs after those whom one would like to eat, and away from those by whom one would be eaten, or the other way round.
+author eumemic
 
-knob bright = 0.015  from 0.002 to 0.05     # how much food comes up on a bare square in a step
-knob upkeep = 0.01   from 0.002 to 0.1
-knob bite   = 20%    from 1% to 60%         # the share of another's energy that a cell takes in a step at most
-knob ahead  = 0.2    from 0 to 0.5          # how far ahead on the wheel the colour lies that it eats
-knob fast   = 0.7    from 0 to 2            # how fast one can run
-knob odd    = 0.05%  from 0% to 5%          # how often a daughter is born in a colour of her own
+knob bright from 0.002 to 0.05     # how much food comes up on a bare square in a step
+knob upkeep from 0.002 to 0.1
+knob bite   from 1% to 60%         # the share of another's energy that a cell takes in a step at most
+knob ahead  from 0 to 0.5          # how far ahead on the wheel the colour lies that it eats
+knob fast   from 0 to 2            # how fast one can run
+knob odd    from 0% to 5%          # how often a daughter is born in a colour of her own
 
 hue = 0..2                                  # red, green, blue
 

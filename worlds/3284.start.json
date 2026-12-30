@@ -1,6 +1,15 @@
 {
   "side": 256,
   "cells": 500,
+  "knobs": {
+    "grow": 0.03,
+    "bite": "8%",
+    "stubble": 0.05,
+    "dry": 0.025,
+    "wet": 3,
+    "sweat": 0.004,
+    "body": 0.1
+  },
   "place": {
     "food": 1
   },

@@ -10,12 +10,13 @@ import { lawsOf, recipeOf, withoutRest } from "./help.ts";
 for (const name of ["3289"])
   test(`${name}: the same with much memory and with little`, async () => {
     const laws = lawsOf(name),
-      usual = compile(laws, { side: 256 }),
-      state = start(usual, withoutRest(resized(await recipeOf(name), 256))),
+      recipe = withoutRest(resized(await recipeOf(name), 256)),
+      usual = compile(laws, recipe),
+      state = start(usual, recipe),
       marks: string[] = [],
       places: number[] = [];
     for (const memory of [undefined, usual.about.memory * 0.25]) {
-      const compiled = compile(laws, { side: 256, memory }),
+      const compiled = compile(laws, { side: 256, knobs: recipe.knobs, memory }),
         w = await openHere({ compiled, state });
       await w.go(700);
       marks.push(await mark(await w.state({ genes: true })));

@@ -3,14 +3,15 @@
 # On the land lies food, which grows only where there is some already. Where it is dry living costs a lot. Cells can give off moisture, which costs energy and helps all around. On a square there is room for one cell.
 # A cell points in some direction, and feels in front, to the left and to the right how much food there is and whether somebody stands there. Its small net decides how far to turn, whether to divide now or to wait, how much the daughter gets,
 # and how much moisture to give off. A daughter begins one square ahead. No rule knows about bodies, or who is whose daughter.
+author eumemic
 
-knob grow    = 0.03  from 0.002 to 0.1      # how fast food grows out of itself
-knob bite    = 8%    from 2% to 25%         # which part of the food on its square a cell eats in a step
-knob stubble = 0.05  from 0 to 0.5          # food this short can't be eaten
-knob dry     = 0.025 from 0.005 to 0.2      # what a cell needs to live, in a step, where it is quite dry
-knob wet     = 3     from 0.5 to 20         # with so much moisture around it it needs half of that
-knob sweat   = 0.004 from 0 to 0.05         # what it costs to give off moisture
-knob body    = 0.1   from 0 to 0.5          # what the body of a daughter costs
+knob grow    from 0.002 to 0.1      # how fast food grows out of itself
+knob bite    from 2% to 25%         # which part of the food on its square a cell eats in a step
+knob stubble from 0 to 0.5          # food this short can't be eaten
+knob dry     from 0.005 to 0.2      # what a cell needs to live, in a step, where it is quite dry
+knob wet     from 0.5 to 20         # with so much moisture around it it needs half of that
+knob sweat   from 0 to 0.05         # what it costs to give off moisture
+knob body    from 0 to 0.5          # what the body of a daughter costs
 
 world
   room = 1.5

@@ -6,13 +6,17 @@ import { openSlowly } from "../src/software.ts";
 import { check, half, isPlain, mark, Misfits, misfits, plain, read, wide, write } from "../src/state.ts";
 import type { List, State } from "../src/state.ts";
 import { openHere } from "../src/here.ts";
+import { bare } from "../src/parse.ts";
 import { anything, lawsOf, busy } from "./help.ts";
 
-const LAWS = `place
+const LAWS = `knob bright from 0.001 to 0.1  # how fast grass grows
+knob cools from 1% to 100%  # how much
+place
   has grass
   has ore[3] kept
   has soup[word] holds 7
-  -> grass at 0.01
+  -> grass at bright
+  grass -> nothing at 0.01 * cools * grass
 cell
   has energy
   has load[2]
@@ -33,7 +37,8 @@ cell
   divides when energy > 1
   dies when energy = 0
 `;
-const compiled = compile(LAWS, { side: 32 }),
+const KNOBS = { bright: 0.02, cools: 0.3 },
+  compiled = compile(LAWS, { side: 32, knobs: KNOBS }),
   some = () => anything(compiled, 50);
 
 test("numbers of 16 bits: there and back, all of them", () => {
@@ -64,7 +69,7 @@ test("a file begins as the format safetensors wants it, and each list where its 
     at = l.data_offsets[1];
   }
   assert.equal(8 + long + at, file.length);
-  assert.deepEqual(head.__metadata__, { logos: "1", time: "0", seed: "1" });
+  assert.deepEqual(head.__metadata__, { logos: "2", time: "0", seed: "1", knobs: '{"bright":0.02,"cools":0.3}' });
 });
 test("a world goes on from a state as if nothing had happened", async () => {
   const a = await openSlowly({ compiled, state: some(), seed: 4 });
@@ -101,16 +106,18 @@ test("another seed makes another world, the same one the same", async () => {
   for (const seed of [4, 4, 5]) {
     const w = await openSlowly({ compiled, state: some(), seed });
     w.step(5);
-    marks.push(await mark(await w.state()));
+    marks.push(await mark({ ...(await w.state()), seed: 0 }));
   }
   assert.equal(marks[0], marks[1]);
   assert.notEqual(marks[0], marks[2]);
 });
-test("the mark of a state depends on every bit, but not on the seed", async () => {
+test("the mark of a state depends on every bit, and on all else that says how it goes on", async () => {
   const a = await mark(some());
   assert.match(a, /^[0-9a-f]{16}$/);
-  assert.equal(await mark({ ...some(), seed: 99 }), a);
-  assert.notEqual(await mark({ ...some(), time: 1 }), a);
+  const { bright, cools } = KNOBS;
+  assert.equal(await mark({ ...some(), knobs: { cools, bright } }), a, "in whatever order knobs are said");
+  for (const other of [{ seed: 99 }, { seed: null }, { time: 1 }, { knobs: { ...KNOBS, cools: 0.31 } }])
+    assert.notEqual(await mark({ ...some(), ...other }), a, JSON.stringify(other));
   const b = some();
   b.lists["place.grass"].data[17] += 2 ** -20;
   assert.notEqual(await mark(b), a);
@@ -139,24 +146,60 @@ const partsOf = (state: State) =>
   });
 test("a file as Logos writes it, and the mark of a file", async () => {
   const state = some(),
-    file = write({ ...state, seed: null }),
-    other = foreign(partsOf(state).reverse(), { seed: "7" });
+    file = write(state),
+    other = foreign(partsOf(state).reverse(), { seed: "1", knobs: '{ "cools": 3e-1, "bright": 0.020 }' });
   assert.equal(plain(file), file);
-  assert.deepEqual(plain(write(state)), file); // the seed goes
   assert.deepEqual(plain(other), file);
-  assert.deepEqual([file, write(state), other].map(isPlain), [true, true, false]);
+  assert.deepEqual([file, other].map(isPlain), [true, false]);
   assert.equal(await mark(other), await mark(state));
 });
-test("the seed can go from a file itself", () => {
-  for (const seed of [1, 4294967295, null]) {
-    const file = write({ ...some(), seed }),
-      bare = write({ ...some(), seed: null }),
-      memory = file.slice(),
-      out = plain(memory, { over: true });
-    assert.deepEqual(out, bare);
-    assert.equal(out.buffer, memory.buffer);
-    assert.deepEqual(plain(file), bare);
-    assert.deepEqual(file, write({ ...some(), seed }), "otherwise nobody writes into it");
+test("where the knobs stand is read again as it was, to the last bit, and has to fit to the laws", () => {
+  for (const cools of [0.1 + 0.2, 1 / 3, 5e-324, 0.07 / 100, 1])
+    assert.equal(read(write({ ...some(), knobs: { ...KNOBS, cools } })).knobs.cools, cools);
+  const said = (knobs: Record<string, number>) => misfits(compiled, { ...some(), knobs });
+  assert.deepEqual(said(KNOBS), []);
+  assert.deepEqual(said({ bright: 0.02 }), ["Where does the knob `cools` stand? It goes from 1% to 100%: how much"]);
+  assert.deepEqual(said({ ...KNOBS, cools: 2 }), ["The knob `cools` stands at 200%, and it goes from 1% to 100%."]);
+  assert.deepEqual(said({ ...KNOBS, cool: 2 }), ["The laws have no knob `cool`. Did you mean `cools`?"]);
+  assert.deepEqual(said({ ...KNOBS, cools: 0.5 }), [
+    "The laws were compiled with `cools` at 30%, and in this state it stands at 50%. compile(laws, state) takes it from there.",
+  ]);
+  assert.deepEqual(
+    misfits(compile(LAWS, { ...some(), knobs: { ...KNOBS, cools: 0.5 } }), { ...some(), knobs: { ...KNOBS, cools: 0.5 } }),
+    [],
+  );
+});
+test("a state of version 1 is refused, because it doesn't say where the knobs stand", () => {
+  assert.throws(
+    () => read(foreign(partsOf(some()), { logos: "1" })),
+    /it has version 1 of this format, and I know version 2, in which/,
+  );
+});
+test("laws that say the same to a world have the same mark", async () => {
+  const a = await mark(LAWS);
+  assert.match(a, /^[0-9a-f]{16}$/);
+  const same = [
+    `# Something\nauthor Ada\nauthor Charles\n\n${LAWS}`,
+    LAWS.replaceAll("\n", "   # so it is\n"),
+    LAWS.replaceAll("\n", "\r\n"),
+    LAWS.replaceAll(" = ", "   =  ").replaceAll("  ", "    "),
+    LAWS.replace("  has grass\n", "\n\n  has grass\n\n"),
+    LAWS.replace("+ soup[door]", "\n      + soup[door]"),
+    bare(LAWS),
+  ];
+  for (const text of same) {
+    assert.equal(await mark(text), a, text);
+    assert.deepEqual(compile(text, { side: 32 }).files, compile(LAWS, { side: 32 }).files);
+  }
+  assert.equal(bare(bare(LAWS)), bare(LAWS));
+  for (const [old, now] of [
+    ["0.1 * grass", "0.2 * grass"],
+    ["has load[2]", "has load[3]"],
+    ["to 0.1 ", "to 0.2 "],
+    ["fear = teeth", "fear = 0 + teeth"],
+  ]) {
+    assert.ok(LAWS.includes(old), old);
+    assert.notEqual(await mark(LAWS.replace(old, now)), a, now);
   }
 });
 test("reading lazily gives the same", () => {
@@ -275,7 +318,7 @@ test("refused: a state of other laws, with everything that is wrong", () => {
         .replace("legs whole", "arms whole")
         .replaceAll("legs", "arms")
         .replace("sum(load)", "sum(coal)"),
-      { side: 32 },
+      some(),
     ),
     wrong = misfits(other, some());
   assert.equal(wrong.length, 4, wrong.join("\n"));
@@ -308,8 +351,8 @@ broken("with a head that is no JSON", () => "{ no" as any, /isn't JSON/);
 broken("whose head is a list", () => [], /has no lists/);
 broken(
   "of a later version",
-  (_, head) => ((head.__metadata__.logos = "2"), head),
-  /version 2 of this format, and I know version 1/,
+  (_, head) => ((head.__metadata__.logos = "3"), head),
+  /version 3 of this format, and I know version 2\.$/,
 );
 broken("with a shape that is no shape", (_, head) => ((head["cell.fear"].shape = [-1]), head), /its shape or its place/);
 broken(
@@ -326,7 +369,8 @@ broken("with a time that is none", (_, head) => ((head.__metadata__.time = "soon
 broken("with a list that is nothing", (_, head) => ((head["cell.fear"] = null), head), /its shape or its place/);
 test("refused: numbers of an unknown kind, as numpy makes them, together with all else that is wrong", () => {
   const lists = partsOf(some()).filter(([name]) => name !== "cell.teeth" && name !== "cell.fear"),
-    state = read(foreign([...lists, ["cell.fear", "F64", [50], new Uint8Array(400)]]));
+    knobs = JSON.stringify(KNOBS),
+    state = read(foreign([...lists, ["cell.fear", "F64", [50], new Uint8Array(400)]], { knobs }));
   assert.deepEqual(misfits(compiled, state), [
     "`cell.teeth` is missing: F16, cells.",
     "`cell.fear` should be F32, 50, and is F64, 50.",

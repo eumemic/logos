@@ -3,6 +3,7 @@
 # A molecule is a word of 16 bits. A bit that is set holds energy, and the later it is taken off, the more. Light is the word with all bits set; a lamp in the middle brings it everywhere, less of it the farther away.
 # A cell has up to 16 enzymes. Each fits one word and takes one bit off it: the cell gets the energy of that bit, and the rest floats on. A cell uses only one of its enzymes, for life: the one with the most to do where it is born.
 # What living costs turns to heat. Each bit comes off best at its own heat, and cells go to where it is right for their work. All molecules that a cell has no enzyme for harm it. Nothing here knows about bodies.
+author eumemic
 
 all = 0xffff
 ease(bit_, heat_) = exp(-((heat_ - 8 - 4 * bit_) / 4)^2)      # how well the bit at this place comes off

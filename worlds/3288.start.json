@@ -2,6 +2,16 @@
   "side": 512,
   "cells": 2000,
   "rest": 200,
+  "knobs": {
+    "grows": 0.015,
+    "rich": 2,
+    "roots": 0.08,
+    "dry": 1.8,
+    "bite": 0.02,
+    "upkeep": 0.005,
+    "lift": 0.7,
+    "drag": "15%"
+  },
   "place": {
     "grass": 1
   },

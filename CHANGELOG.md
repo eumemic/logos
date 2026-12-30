@@ -2,6 +2,22 @@
 
 What is different for those who use Logos. If the same laws, state and seed come out differently than before, it is said here, and the version of the laws (`logos --version`) goes up. Only for a fault that no world at [logos.garden](https://logos.garden) depends on it doesn't: a new version refuses all states with births from the one before.
 
+## 0.2.0, December 2026
+
+**Laws no longer say where a knob stands. The state does.** So whoever turns a knob has another state of the same laws, and not other laws. All worlds come out as before, to the last bit, but texts, recipes and states of version 0.1 have to be changed:
+
+- Laws only say between which numbers a knob can stand, and what it does: `knob upkeep from 0.002 to 0.1  # what living costs in a step`. A value there is refused, and the message says how to write it. `check` has a note for each knob of which nobody says what it does.
+- A recipe has `"knobs": { "upkeep": 0.02 }`, or `"2%"`.
+- States are files of version 2. They say where the knobs stand, and those of version 1 are refused. The seed belongs to the state now, so its mark depends on the seed and on the knobs, too: all marks are others than before. `plain(file)` leaves the seed in it.
+- `compile(laws, state)` or `compile(laws, recipe)` takes the knobs from there; the option is called `knobs`, not `set` any more. In what comes out, `knobs` says where they stand, and `ranges` where they can, with their remarks. `change`, `differences` and `tryOut` know nothing of knobs any more.
+- `logos check LAWS RECIPE`, or with a state, says whether the two fit together. `--set` is for `start`, too, and no longer for `change`.
+
+What is new:
+
+- `author Ada Lovelace` says who has written the laws. `compiled.authors` has the names.
+- `mark(laws)` and `checksum(laws)`: 16 or 64 digits that are the same if two texts say the same to a world. Remarks, authors and needless spaces don't count. `bare(laws)` is what is left without them.
+- A bracket that stands on a line of its own, by chance right below the end of a name, doesn't belong to that name any more.
+
 ## 0.1.1, December 2026
 
 Three faults are cured. Laws that met them come out differently now, though the version of the laws is still 1: all 137 worlds that have been posted at logos.garden come out as before, to the last bit.

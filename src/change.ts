@@ -1,17 +1,13 @@
-// Laws in which something is different: other values for knobs, and other lines. What comes out is a whole text again, which knows nothing of the one before. And the other way round: what is different between two texts.
+// Laws in which some lines are different. What comes out is a whole text again, which knows nothing of the one before. And the other way round: what is different between two texts.
 // Both look at texts line by line. They may come from strangers, so nothing here takes much longer if they are odd.
-import { nearest, split, tokens } from "./parse.ts";
+import { split, tokens } from "./parse.ts";
 import { Misfits } from "./state.ts";
 
 export interface Change {
-  /** Other values for knobs, as they are to be written there: { drift: "10%" } */
-  set?: Record<string, number | string>;
   /** Lines, one or several, and what is to stand there instead (nothing: they are taken out). */
-  lines?: [old: string, now: string][];
+  lines: [old: string, now: string][];
 }
 export interface Differences {
-  /** Knobs that stand at another value, as it is written. */
-  knobs: { name: string; old: string; now: string }[];
   /** Lines that are gone, and those that stand there instead, without their remarks. `at`: from which line on, in the old text and in the new one (counted from 0). */
   lines: { old: string[]; now: string[]; at: [number, number] }[];
 }
@@ -44,26 +40,6 @@ const says = (line: string): string =>
   tokensIn(line)
     .map((t) => t.text)
     .join(" ") || line.trim().replace(/\s+/g, " ");
-/** A knob, as it is written: its name, its value and its bounds, and what stands before and behind the value. */
-type Knob = Record<"name" | "value" | "low" | "high" | "before" | "behind", string>;
-/** The knob in this line, or null if there is none. */
-function knobIn(line: string): Knob | null {
-  const all = tokensIn(line),
-    texts = all.map((t) => t.text),
-    [from, to] = [texts.indexOf("from"), texts.indexOf("to")],
-    part = (a: number, b: number) => line.slice(all[a].at.from, all[b - 1].at.to);
-  if (texts[0] !== "knob" || texts[2] !== "=" || from < 4 || to < from + 2 || to === all.length - 1) return null;
-  return {
-    ...{ name: texts[1], value: part(3, from), low: part(from + 1, to), high: part(to + 1, all.length) },
-    ...{ before: line.slice(0, all[3].at.from), behind: line.slice(all[from - 1].at.to) },
-  };
-}
-/** What a number is that is written as in laws: 0.1, 10%, -2e-3. NaN if it is anything else. */
-const valueOf = (said: string): number =>
-  /^[-+]?(\d[\d_]*(\.\d+)?|\.\d+)(e[-+]?\d+)?%?$/i.test(said)
-    ? Number(said.replace(/[_%]/g, "")) / (said.endsWith("%") ? 100 : 1)
-    : NaN;
-
 /** Which of these are the same, one after the other and as many as possible: [place in a, place in b]. */
 function alike(a: string[], b: string[]): [number, number][] {
   const short = Math.min(a.length, b.length),
@@ -186,34 +162,13 @@ function replaced(text: string[], said: string[], there: number[], old: string[]
 }
 
 /** The laws with this change. What it doesn't mention stays as it is, to the last space. Throws Misfits if it doesn't fit to them; whether the new laws are right is for `compile` to say. */
-export function change(laws: string, { set = {}, lines = [] }: Change): string {
+export function change(laws: string, { lines }: Change): string {
   const text = laws.split("\n"),
     said = text.map(says),
-    knobs = new Map<string, Knob & { line: number }>(),
     instead = new Map<number, string[]>(),
     wrong: string[] = [],
     put = (line: number, now: string[]) =>
       instead.has(line) ? wrong.push(`Line ${line + 1} is in two of the changes. Make one of them.`) : instead.set(line, now);
-  text.forEach((l, line) => {
-    const knob = knobIn(l);
-    if (knob) knobs.set(knob.name, { ...knob, line });
-  });
-  for (const [name, value] of Object.entries(set)) {
-    if (wrong.length > MANY) break; // nobody reads more than that at once
-    const knob = knobs.get(name),
-      now = String(value).trim(),
-      v = valueOf(now);
-    if (!knob) {
-      const all = [...knobs.keys()],
-        near = name.length < 60 && nearest(name, all);
-      wrong.push(
-        `There is no knob ${quoted([name])}${near ? `. Did you mean \`${near}\`?` : `, only ${all.join(", ") || "none at all"}.`}`,
-      );
-    } else if (Number.isNaN(v)) wrong.push(`\`${name}\` needs a number like ${knob.value}, and is ${quoted([now])}.`);
-    else if (v < valueOf(knob.low) || v > valueOf(knob.high))
-      wrong.push(`\`${name}\` goes from ${knob.low} to ${knob.high}, and ${now} lies outside.`);
-    else put(knob.line, [knob.before + now + knob.behind]);
-  }
   for (const [before, after] of lines) {
     if (wrong.length > MANY) break;
     const [old, now] = [linesOf(before), linesOf(after)];
@@ -240,17 +195,14 @@ export function change(laws: string, { set = {}, lines = [] }: Change): string {
 
 // ---------- differences
 
-/** The lines of a text that say something, each with how deep in the blocks it is: elsewhere the same line says something else. A knob says the same at any value. */
+/** The lines of a text that say something, each with how deep in the blocks it is: elsewhere the same line says something else. */
 function spoken(laws: string) {
   const outer: number[] = [];
   return laws.split("\n").flatMap((l, at) => {
     if (!isCode(l)) return [];
     while (outer.length && outer.at(-1)! >= indent(l)) outer.pop();
     outer.push(indent(l));
-    const knob = knobIn(l);
-    return [
-      { at, knob, text: split(l)[0].trimEnd(), says: `${outer.length} ${says(knob ? `${knob.before} ${knob.behind}` : l)}` },
-    ];
+    return [{ at, text: split(l)[0].trimEnd(), says: `${outer.length} ${says(l)}` }];
   });
 }
 /** What is different between two texts, for people to read: spaces and remarks don't count. */
@@ -260,7 +212,7 @@ export function differences(old: string, now: string): Differences {
       a.map((l) => l.says),
       b.map((l) => l.says),
     ),
-    out: Differences = { knobs: [], lines: [] };
+    out: Differences = { lines: [] };
   let [i, j] = [0, 0];
   for (const [m, n] of [...both, [a.length, b.length]]) {
     if (m > i || n > j)
@@ -269,9 +221,6 @@ export function differences(old: string, now: string): Differences {
         now: b.slice(j, n).map((l) => l.text),
         at: [m > i ? a[i].at : (a[i - 1]?.at ?? -1) + 1, n > j ? b[j].at : (b[j - 1]?.at ?? -1) + 1],
       });
-    const [from, to] = [a[m]?.knob, b[n]?.knob];
-    if (from && to && from.value !== to.value && valueOf(from.value) !== valueOf(to.value))
-      out.knobs.push({ name: from.name, old: from.value, now: to.value });
     [i, j] = [m + 1, n + 1];
   }
   return out;

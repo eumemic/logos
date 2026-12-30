@@ -3,25 +3,32 @@ import type { Past } from "./births.ts";
 import { compile } from "./compile.ts";
 import type { Compiled } from "./compile.ts";
 import { finished, paid, TooMuch } from "./graph.ts";
+import { inOrder } from "./knobs.ts";
 import { read } from "./laws.ts";
+import { bare } from "./parse.ts";
 import { isInherited } from "./state.ts";
 import type { Field } from "./state.ts";
 import { birthsSayAll } from "./wgsl.ts";
 
-type Text = Pick<Past, "laws" | "set" | "side">;
-const asText = ({ laws, set = {}, side }: Text) =>
-  JSON.stringify([side, Object.entries(set).sort(([a], [b]) => (a < b ? -1 : 1)), laws]);
+type Text = Pick<Past, "laws" | "knobs" | "side">;
+const asText = ({ laws, knobs = {}, side }: Text) => JSON.stringify([side, inOrder(knobs), laws]);
+/** What births note of the laws under which they happen. */
+export const noted = ({ laws, knobs, side }: Compiled): Text => ({
+  laws: bare(laws),
+  ...(Object.keys(knobs).length ? { knobs } : {}),
+  side,
+});
 
 const known = new Map<string, Compiled>();
 /** The laws of a past, compiled, for a card. `now`: those of the world that goes on from it; most often they are the same. */
 export function compiledPast(past: Text, now: Compiled): Compiled {
   const key = asText(past);
-  if (now.about.still && key === asText(now)) return now;
+  if (now.about.still && key === asText(noted(now))) return now;
   const old = known.get(key);
   if (old) return old;
   if (known.size > 2) known.clear(); // they can be large
-  const { laws, set, side } = past,
-    made = compile(laws, { set, side, still: true, memory: 1 }); // (nobody is going to live there, so it needs no places)
+  const { laws, knobs = {}, side } = past,
+    made = compile(laws, { knobs, side, still: true, memory: 1 }); // (nobody is going to live there, so it needs no places)
   known.set(key, made);
   return made;
 }
@@ -40,13 +47,13 @@ const seen = new Map<string, Before>();
 /** The same, without any programs. `effort`: so much work it may take, as in `compile`; if that isn't enough, it throws a TooMuch. Says how much it was. */
 export function lookedAt(past: Text, now: Compiled, effort: number): Before & { work: number } {
   const key = asText(past);
-  if (now.about.still && key === asText(now)) return { genes: genesOf(now.form), births: now.about.births, work: 0 };
+  if (now.about.still && key === asText(noted(now))) return { genes: genesOf(now.form), births: now.about.births, work: 0 };
   const old = seen.get(key);
   if (old) return { ...old, work: 0 };
   if (seen.size > 99) seen.clear();
   try {
-    const { laws, set, side } = past,
-      { world, form } = read(laws, { set, side, effort }),
+    const { laws, knobs = {}, side } = past,
+      { world, form } = read(laws, { knobs, side, effort }),
       its = { genes: genesOf(form), births: birthsSayAll(world) };
     seen.set(key, its);
     return { ...its, work: paid() };

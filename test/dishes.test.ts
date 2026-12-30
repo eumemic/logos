@@ -13,7 +13,14 @@ const TIES = ["cell.front", "cell.back"];
 export function beside(all: State[], across: number): State {
   const D = all[0].side,
     side = D * across,
-    out: State = { side, cells: all.reduce((n, s) => n + s.cells, 0), time: all[0].time, seed: 1, lists: {} };
+    out: State = {
+      side,
+      cells: all.reduce((n, s) => n + s.cells, 0),
+      time: all[0].time,
+      seed: 1,
+      knobs: all[0].knobs,
+      lists: {},
+    };
   for (const [name, first] of Object.entries(all[0].lists)) {
     const Numbers = first.data.constructor as new (n: number) => Float32Array<ArrayBuffer>,
       of = (s: State) => s.lists[name].data as Float32Array<ArrayBuffer>;
@@ -75,7 +82,7 @@ export function dishOf(state: State, D: number, dx: number, dy: number): State {
       lists[name] = { ...l, shape: [who.length, ...l.shape.slice(1)], data };
     }
   }
-  return { side: D, cells: who.length, time: state.time, seed: null, lists };
+  return { side: D, cells: who.length, time: state.time, seed: state.seed, knobs: state.knobs, lists };
 }
 const D = 32;
 for (const name of [
@@ -170,7 +177,7 @@ show
     w = await openHere({
       compiled: compile(laws, { side: 4 * D, dish: D }),
       state: {
-        ...{ side: 4 * D, cells: 3, time: 0, seed: 1 },
+        ...{ side: 4 * D, cells: 3, time: 0, seed: 1, knobs: {} },
         // Exactly on the left edges of the second, third and first dish. A step to the left ends just below the right edges of the same dishes
         lists: {
           "place.grass": { kind: "F32", shape: [4 * D, 4 * D], data: new Float32Array(16 * D * D).fill(1) },

@@ -8,7 +8,7 @@
 import { compile } from "./compile.ts";
 import type { Compiled } from "./compile.ts";
 import { ENTRY, Family, GENERATIONS, generationsIn } from "./births.ts";
-import { compiledPast } from "./past.ts";
+import { compiledPast, noted } from "./past.ts";
 import { roundUp } from "./places.ts";
 import { birthsOf, check, fromCard, hasBirths, toCard } from "./state.ts";
 import type { State } from "./state.ts";
@@ -39,7 +39,7 @@ export interface World {
   state(options?: { genes?: boolean }): Promise<State>;
   /** Only some lists of the state, by their names, and the cells in any order: for those who look often. That is no state that a world could go on from. */
   lists(names: string[]): Promise<Pick<State, "side" | "cells" | "time" | "lists">>;
-  /** Goes on with other numbers in its laws, from the step after the last one, as if it had been opened anew from its state; but the world runs on until the programs are ready, and nothing has to be copied. That works as long as places, cells and genes stay what they are. Otherwise this is refused, and nothing changes. */
+  /** Goes on with other laws, or with knobs that stand elsewhere, from the step after the last one, as if it had been opened anew from its state; but the world runs on until the programs are ready, and nothing has to be copied. That works as long as places, cells and genes stay what they are. Otherwise this is refused, and nothing changes. */
   turn(compiled: Compiled): Promise<void>;
   /** Draws the world. Only if it was opened with a `format`. */
   draw(view: View): void;
@@ -214,7 +214,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   // --- births: what cells inherit follows from them, so whoever wants to keep a state doesn't need all genes (births.ts)
   const family =
     still && about.births && mutations
-      ? new Family(arrival.births, arrival.at, { logos: VERSION, ...told(compiled), seed: luck }, n)
+      ? new Family(arrival.births, arrival.at, { logos: VERSION, ...noted(compiled), seed: luck }, n)
       : null;
   if (!family) state = { ...state, lists: {} }; // (nobody needs it any more)
   if (arrival.rounds.length) await workOut();
@@ -656,10 +656,9 @@ function different(a: Compiled, b: Compiled): string | null {
     ? null
     : "what a step needs in memory";
 }
-const told = ({ laws, set, side }: Compiled) => ({ laws, ...(Object.keys(set).length ? { set } : {}), side });
 /** The same state with the genes of all cells: a card works them out. */
-async function allGenes(device: GPUDevice, { laws, set, side }: Compiled, state: State): Promise<State> {
-  const world = await open({ device, compiled: compile(laws, { set, side, still: true }), state }),
+async function allGenes(device: GPUDevice, { laws, knobs, side }: Compiled, state: State): Promise<State> {
+  const world = await open({ device, compiled: compile(laws, { knobs, side, still: true }), state }),
     whole = await world.state({ genes: true });
   world.close();
   return whole;

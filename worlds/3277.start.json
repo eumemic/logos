@@ -2,6 +2,14 @@
   "side": 512,
   "cells": 80000,
   "rest": 50,
+  "knobs": {
+    "bright": 0.02,
+    "upkeep": 0.02,
+    "pace": 0.3,
+    "help": 0.2,
+    "blur": "20%",
+    "astray": "1%"
+  },
   "place": {
     "matter": 0.17
   },

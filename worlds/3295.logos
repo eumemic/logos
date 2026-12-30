@@ -3,12 +3,13 @@
 # Four foods grow evenly everywhere, and each kind can eat only one of them. All cells smell, and the smell of strangers uses up their strength, so one can only live among one's own kind. These are the laws of 3289, where all four stay about equally many for good.
 # Here food grows slowly and life is dear, so nobody who has become many can stay so. After some thousand steps one kind mostly makes up three quarters of all cells or more, and every few hundred steps it is another one. A search has found these numbers, and that running need not cost anything.
 # A small net smells friends, strangers and food. It decides whether a cell goes to its own, at the strangers or away from them, or after the food, and whether it runs or stays.
+author eumemic
 
-knob bright  = 0.0028 from 0.001 to 0.05     # how much of each food grows on a square in a step, where there is none
-knob gulp    = 0.14   from 0.005 to 0.5      # the most that a cell can eat in a step
-knob upkeep  = 0.025  from 0.002 to 0.1
-knob poison  = 0.25   from 0 to 1            # what the smell of strangers costs in a step, where there is as much of it as half a cell on every square gives off
-knob fast    = 1.8    from 0.02 to 2         # the highest speed, in squares a step
+knob bright  from 0.001 to 0.05     # how much of each food grows on a square in a step, where there is none
+knob gulp    from 0.005 to 0.5      # the most that a cell can eat in a step
+knob upkeep  from 0.002 to 0.1
+knob poison  from 0 to 1            # what the smell of strangers costs in a step, where there is as much of it as half a cell on every square gives off
+knob fast    from 0.02 to 2         # the highest speed, in squares a step
 
 k = 0..3                                      # the four kinds
 

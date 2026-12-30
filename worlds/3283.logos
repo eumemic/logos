@@ -2,13 +2,14 @@
 #
 # Who drums uses up its strength, and it comes back slowly. Who drums alone gets nearly nothing for it, and who swims can't drum. The more empty shells lie on a square, the fewer full ones anybody finds there.
 # A small net hears sound and feels how many shells could be found, and it feels its own strength. It decides how hard to drum, where to turn, and how hard to swim. No rule knows about groups.
+author eumemic
 
-knob bright = 0.005 from 0.001 to 0.03      # how much food grows on a square in a step, where the land is good
-knob loud   = 0.03  from 0.005 to 1         # where there is so much sound, shells open half as well as they can
-knob rests  = 2%    from 0.5% to 20%        # which part of its missing strength comes back in a step
-knob litter = 1.6   from 0.05 to 5          # where there are so many empty shells, a cell finds half of the full ones
-knob upkeep = 0.005 from 0.001 to 0.05
-knob swim   = 0.004 from 0 to 0.05          # what swimming with all its strength costs
+knob bright from 0.001 to 0.03      # how much food grows on a square in a step, where the land is good
+knob loud   from 0.005 to 1         # where there is so much sound, shells open half as well as they can
+knob rests  from 0.5% to 20%        # which part of its missing strength comes back in a step
+knob litter from 0.05 to 5          # where there are so many empty shells, a cell finds half of the full ones
+knob upkeep from 0.001 to 0.05
+knob swim   from 0 to 0.05          # what swimming with all its strength costs
 
 world
   room = 1.5

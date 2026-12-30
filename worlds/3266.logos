@@ -2,12 +2,13 @@
 #
 # Food grows in the light. Besides it everybody needs lime, and there is only so much of it. At first it is all chalk, which everybody can open. A cell makes its shell of a kind of lime that it has inherited; bit by bit the shell crumbles, and stays on the ground.
 # It can open this kind and one more. Any other is in the way: living among it costs much more, and it takes long to grind it down to chalk. So whoever builds of a new kind, but can still open the old one, can drive the others out.
+author eumemic
 
-knob bright  = 0.01 from 0.002 to 0.05      # how much food grows on a square in a step
-knob upkeep  = 0.01 from 0.002 to 0.1
-knob wear    = 1%   from 0.1% to 10%        # the share of its shell that a cell loses in a step
-knob strange = 12   from 0 to 50            # how much dearer life is on a square with so much lime that one can't open
-knob grind   = 2%   from 0% to 25%          # the share of such lime that a cell grinds to chalk in a step
+knob bright  from 0.002 to 0.05      # how much food grows on a square in a step
+knob upkeep  from 0.002 to 0.1
+knob wear    from 0.1% to 10%        # the share of its shell that a cell loses in a step
+knob strange from 0 to 50            # how much dearer life is on a square with so much lime that one can't open
+knob grind   from 0% to 25%          # the share of such lime that a cell grinds to chalk in a step
 
 kind = 0..15                                 # 0 is chalk
 

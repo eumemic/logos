@@ -28,6 +28,30 @@ test("check: what a state needs, and the programs", async () => {
   assert.match(out, /cell\.pace +F16 +cells +0 to 2/);
   assert.ok(existsSync(at("programs/cells.wgsl")));
 });
+test("check: where the knobs stand, in the middle, by --set, in a recipe, and in a state", async () => {
+  const says = async (...args: string[]) => {
+    const { code, out, err } = await logos("check", LAWS, ...args);
+    assert.deepEqual([code, err], [0, ""]);
+    assert.match(out, /^3290, [0-9a-f]{16}, by eumemic: with /m);
+    return out.match(/^ {2}turns +=.*$/m)![0];
+  };
+  assert.match(await says(), /= 25\.5% +from 1% to 50% +# the share of the water/);
+  assert.match(await says("--set", "turns=20%"), /= 20% /);
+  assert.match(await says(RECIPE), /= 10% /);
+  assert.match(await says(RECIPE, "--set", "turns=0.3"), /= 30% /);
+  assert.equal((await logos("start", LAWS, RECIPE, at("set.safetensors"), "--side", "64", "--set", "turns=11%")).code, 0);
+  assert.match(await says(at("set.safetensors")), /= 11% /);
+  assert.match((await logos("state", at("set.safetensors"))).out, /its knobs: apart = 64, .*, turns = 0\.11, warmth = 14/);
+  const other = await logos("run", LAWS, at("set.safetensors"), "0", at("later.safetensors"), "--set", "turns=12%");
+  assert.equal(other.code, 0, other.err);
+  assert.equal(read(readFileSync(at("later.safetensors"))).knobs.turns, 0.12);
+  writeFileSync(at("short.json"), readFileSync(RECIPE, "utf8").replace(/"turns": .*/, ""));
+  for (const command of ["check", "start"]) {
+    const { code, err } = await logos(command, LAWS, at("short.json"), at("none.safetensors"));
+    assert.equal(code, 1);
+    assert.match(err, /^Where does the knob `turns` stand\? It goes from 1% to 50%: the share of the water/);
+  }
+});
 test("check: mistakes are told, and end with 1", async () => {
   writeFileSync(at("bad.logos"), readFileSync(LAWS, "utf8").replace("dies when energy", "dies when enrgy"));
   const { code, err } = await logos("check", at("bad.logos"));
@@ -43,6 +67,7 @@ test("nothing that stands in files gets to the terminal as something that it wou
       cells: 0,
       time: 0,
       seed: 1,
+      knobs: {},
       lists: { "cell.place": { ...empty, shape: [0, 2] }, [`cell.${sign}`]: empty },
     };
   writeFileSync(at("sign.safetensors"), write(state));
@@ -67,13 +92,13 @@ test("--version, and how one command is used", async () => {
   assert.ok(out.startsWith("logos run LAWS") && !out.includes("logos check"), out);
 });
 test("change: writes the new laws, if they are right", async () => {
-  const laws = readFileSync(LAWS, "utf8").replace("= 10%    from", "= 20%    from"),
+  const laws = readFileSync(LAWS, "utf8").replace("room = 4", "room = 3"),
     died = ["--line", "dies when energy < 0.03 => dies when energy < 0.02"],
-    a = await logos("change", LAWS, "--set", "turns=20%", ...died);
+    a = await logos("change", LAWS, "--line", "room = 4 => room = 3", ...died);
   assert.deepEqual(a, { code: 0, out: laws.replace("energy < 0.03", "energy < 0.02"), err: "" });
-  const told = await logos("change", LAWS, "--set", "turns=20%", "--out", at("turned.logos"));
-  assert.deepEqual(told, { code: 0, out: `${at("turned.logos")}:\n  turns = 20%, instead of 10%\n`, err: "" });
-  assert.equal(readFileSync(at("turned.logos"), "utf8"), laws);
+  const told = await logos("change", LAWS, "--line", "room = 4 => room = 3", "--out", at("other.logos"));
+  assert.deepEqual(told, { code: 0, out: `${at("other.logos")}:\n  - room = 4\n  + room = 3\n`, err: "" });
+  assert.equal(readFileSync(at("other.logos"), "utf8"), laws);
   const { code, err } = await logos("change", LAWS, "--line", "has water spreads 20% =>", "--out", at("dry.logos"));
   assert.equal(code, 1);
   assert.match(err, /line \d+: There is no `water`/);
@@ -122,7 +147,7 @@ test("a state of another world is refused", async () => {
   await logos("start", LAWS, RECIPE, at("other.safetensors"), "--side", "64");
   const { code, err } = await logos("run", join(ROOT, "worlds/3291.logos"), at("other.safetensors"), "10", at("no.safetensors"));
   assert.equal(code, 1);
-  assert.match(err, /`place.snow` isn't in the laws/);
+  assert.match(err, /The laws have no knob `falls`/);
   assert.ok(!existsSync(at("no.safetensors")));
 });
 test("try: a world that lives passes", async () => {
@@ -167,13 +192,20 @@ for (const [what, args, words] of [
   ],
   ["a file that there isn't", ["check", "nowhere.logos"], /no such file/],
   ["a side that is no number", ["check", LAWS, "--side", "big"], /--side should be a whole number, and is big/],
-  ["a knob that there isn't", ["change", LAWS, "--set", "turn=1"], /There is no knob `turn`. Did you mean `turns`/],
+  ["a knob that there isn't", ["check", LAWS, "--set", "turn=1"], /The laws have no knob `turn`\. Did you mean `turns`\?/],
+  [
+    "a knob that stands outside",
+    ["check", LAWS, "--set", "turns=3"],
+    /The knob `turns` stands at 300%, and it goes from 1% to 50%/,
+  ],
+  ["a knob without a value", ["check", LAWS, "--set", "turns"], /--set takes KNOB=VALUE, and here is turns/],
+  ["a knob in a change of laws", ["change", LAWS, "--set", "turns=1"], /Where a knob stands isn't said by laws/],
   ["nothing to change", ["change", LAWS], /What is to be changed/],
   ["a line without a new one", ["change", LAWS, "--line", "has water"], /--line takes "OLD => NEW"/],
   [
     "a line that begins with an arrow",
     ["change", LAWS, "--line", "-> snow at 1 =>"],
-    /There is no line `-> snow at 1`. Line 22 is/,
+    /There is no line `-> snow at 1`. Line 23 is/,
   ],
 ] as [string, string[], RegExp][])
   test(`${what}: that is said`, async () => {

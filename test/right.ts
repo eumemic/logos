@@ -192,7 +192,7 @@ const PARTS: Record<string, Parts> = {
   },
   // --- sums over the squares around
   "how many others are around, and on which side": {
-    top: "knob sees = 3 from 1 to 8",
+    top: "knob sees from 1 to 6",
     cell: "  crowd = others",
     step: "    ahead = direction(skin)\n    right = sum(if cross(ahead, there) > 0 then others(there) else 0, there within sees)\n    fear = 0.1 * right - 0.02 * sum(others(there), there within sees) + 0.3 * others(1, 0) + 0.1 * others(1.5 * ahead) + sum(crowd(there), there within 1)",
     divides: "    away = 0.5 * unit(sum(there * grass(there), there within 1))",

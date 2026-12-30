@@ -2,6 +2,14 @@
   "side": 256,
   "cells": 30000,
   "rest": 200,
+  "knobs": {
+    "bright": 0.005,
+    "loud": 0.03,
+    "rests": "2%",
+    "litter": 1.6,
+    "upkeep": 0.005,
+    "swim": 0.004
+  },
   "cell": {
     "energy": 0.7
   }

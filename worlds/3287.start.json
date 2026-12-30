@@ -2,6 +2,14 @@
   "side": 512,
   "cells": 20000,
   "rest": 200,
+  "knobs": {
+    "bright": 0.015,
+    "upkeep": 0.01,
+    "bite": "20%",
+    "ahead": 0.2,
+    "fast": 0.7,
+    "odd": "0.05%"
+  },
   "cell": {
     "energy": 0.6,
     "dyes": {

@@ -225,7 +225,7 @@ const NOTES: Record<string, [parts: Parts, note: string | null]> = {
     "line {time = 0}: `time = 0` is never true. At places `time` is 1 in the first step.",
   ],
   "a condition that a knob decides": [
-    { top: "knob need = 0 from 0 to 1", cell: "  much = 2 * need", step: "    if energy >= much\n      fear = 1" },
+    { top: "knob need from -1 to 1  # how much", cell: "  much = 2 * need", step: "    if energy >= much\n      fear = 1" },
     null,
   ],
   "a condition within a function, which others use in another way": [
@@ -258,8 +258,12 @@ const NOTES: Record<string, [parts: Parts, note: string | null]> = {
     "line {speed =}: angles go from 0 to 1 for a full turn, so 90 is more than one. A quarter is 0.25.",
   ],
   "a half turn back": [{ step: "    speed = 0.3 * turned(speed, -0.5)" }, null],
+  "a knob of which nobody says what it does": [
+    { top: "knob toll from 0 to 1", step: "    energy -> nothing at toll * energy" },
+    "line {knob toll}: what does the knob `toll` do? Say it behind it, for whoever turns it: # how fast food comes back",
+  ],
   "an amount below 0 that a knob has made": [
-    { top: "knob toll = -0.1 from -1 to 1", step: "    energy -> nothing at toll * energy" },
+    { top: "knob toll from -1 to 0  # how much", step: "    energy -> nothing at toll * energy" },
     "line {at toll}: this amount is never above 0, so nothing ever flows.",
   ],
 };
@@ -281,7 +285,7 @@ test("nobody has to read thousands of notes", () => {
 });
 // Not refused, although something like it is
 for (const [what, parts] of Object.entries({
-  "a chance that a knob makes 0": { top: "knob often = 0 from 0 to 1", step: "    if chance(often)\n      fear = 1" },
+  "a chance that a knob makes 0": { top: "knob often from -1 to 1  # how often", step: "    if chance(often)\n      fear = 1" },
   "one's own square left out": {
     step: "    fear = sum(if length(there) > 0 and grass(there) > 0 then grass(there) / length(there) else 0, there within 2)",
   },

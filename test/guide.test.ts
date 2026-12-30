@@ -113,7 +113,7 @@ test("states.md: the lists of world 3290", () => {
 test("states.md: the recipe is that of world 3290", async () => {
   const recipe = JSON.parse(blocks(read("states"), "json")[0]);
   assert.deepEqual({ ...recipe, seed: undefined }, { ...(await recipeOf("3290")), seed: undefined });
-  start(compile(lawsOf("3290"), { side: 512 }), recipe);
+  start(compile(lawsOf("3290"), recipe), recipe);
 });
 test("states.md: what a program imports is there", () => {
   const [example] = blocks(read("states"), "js"),

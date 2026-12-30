@@ -1,15 +1,18 @@
 // Who comes from whom. What a cell inherits follows from its mother's genes, the step and the seed. So a state doesn't have to hold the genes of all cells: those of the first ones are enough, together with all births that lead to living cells. A card
 // works out the others again (`copy` in texts.ts), birth after birth, to the last bit.
 // Cells are counted: first those that were there at the beginning, then the others in the order in which they were born.
+import { inOrder } from "./knobs.ts";
+import type { Knobs } from "./knobs.ts";
 import { hash } from "./math.ts";
 
 /** Under what births have happened. A state can have several of these, one after the other, if somebody has changed the laws on the way. */
 export interface Past {
   /** The version of Logos: it says how genes are copied. */
   logos: number;
+  /** Those that come from here are bare: without remarks and authors, which have no say in this. */
   laws: string;
-  /** Knobs that were turned. */
-  set?: Record<string, number | string>;
+  /** Where the knobs stood; nothing if there are none. */
+  knobs?: Knobs;
   /** How many squares that world had along each side: laws can speak of that, too. */
   side: number;
   seed: number;
@@ -245,4 +248,4 @@ const isSame = (a: Omit<Past, "births">, b: Omit<Past, "births">): boolean =>
   a.laws === b.laws &&
   a.side === b.side &&
   a.seed === b.seed &&
-  JSON.stringify(a.set ?? {}) === JSON.stringify(b.set ?? {});
+  JSON.stringify(inOrder(a.knobs ?? {})) === JSON.stringify(inOrder(b.knobs ?? {}));

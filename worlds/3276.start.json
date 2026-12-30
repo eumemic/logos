@@ -2,6 +2,14 @@
   "side": 512,
   "cells": 40000,
   "rest": 100,
+  "knobs": {
+    "bright": 0.012,
+    "upkeep": 0.01,
+    "eat": "10%",
+    "make": 0.0015,
+    "resist": 0.0008,
+    "harm": 4
+  },
   "cell": {
     "energy": 0.6,
     "makes": {

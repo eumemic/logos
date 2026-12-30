@@ -2,6 +2,14 @@
   "side": 512,
   "cells": 120000,
   "rest": 200,
+  "knobs": {
+    "bright": 0.006,
+    "upkeep": 0.008,
+    "enough": 8,
+    "bite": "30%",
+    "lasts": "1%",
+    "swim": 0.01
+  },
   "cell": {
     "energy": 0.9,
     "hunts": {

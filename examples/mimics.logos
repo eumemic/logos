@@ -2,9 +2,9 @@
 #
 # Nearly a third of the prey stays poisonous, though that costs energy. But hunters gain nothing from their memory yet: there are as many of them if they remember any skin at all (sick = random()). Under which laws would learning pay?
 
-knob price  = 1%    from 0% to 5%       # what it costs in a step to be poisonous
-knob harm   = 0.4   from 0 to 2         # how much energy a hunter loses if it bites into poison
-knob forget = 2%    from 0% to 10%      # how much of its fear a hunter loses in a step
+knob price  from 0% to 5%       # what it costs in a step to be poisonous
+knob harm   from 0 to 2         # how much energy a hunter loses if it bites into poison
+knob forget from 0% to 10%      # how much of its fear a hunter loses in a step
 
 place
   has grass

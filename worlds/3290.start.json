@@ -1,6 +1,15 @@
 {
   "side": 512,
   "cells": 5000,
+  "knobs": {
+    "falls": 0.002,
+    "deep": 4,
+    "warmth": 14,
+    "cools": "12%",
+    "turns": "10%",
+    "spring": 0.4,
+    "apart": 64
+  },
   "place": {
     "snow": 2
   },

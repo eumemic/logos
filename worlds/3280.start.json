@@ -2,6 +2,13 @@
   "side": 1024,
   "cells": 300000,
   "rest": 50,
+  "knobs": {
+    "bright": 0.015,
+    "upkeep": 0.01,
+    "make": "5%",
+    "stand": "30%",
+    "harm": 0.2
+  },
   "cell": {
     "energy": 0.6,
     "makes": {

@@ -30,6 +30,9 @@ export async function recipeOf(name: string): Promise<Recipe & { rest?: number }
     ? JSON.parse(readFileSync(`${file}.json`, "utf8"))
     : (await import(pathToFileURL(`${file}.js`).href)).default;
 }
+/** Where the knobs stand in the recipe of a world, for `compile`. In the small texts they stand in the middle. */
+export const knobsOf = async (name: string): Promise<Pick<Recipe, "knobs">> =>
+  WORLDS.includes(name) ? { knobs: (await recipeOf(name)).knobs ?? {} } : {};
 /** A first state in which there is some of everything, for any laws. */
 export function anything(compiled: Compiled, cells: number, seed = 1): State {
   const place: Record<string, Amount> = {},
@@ -52,7 +55,7 @@ export function anything(compiled: Compiled, cells: number, seed = 1): State {
         return one === number ? 0 : one;
       };
   }
-  return start(compiled, { cells, seed, place, cell });
+  return start(compiled, { cells, seed, knobs: compiled.knobs, place, cell });
 }
 /** A recipe for places that weren't left alone first. */
 export const withoutRest = ({ rest: _, ...recipe }: Recipe & { rest?: number }): Recipe => recipe;

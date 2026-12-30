@@ -2,13 +2,14 @@
 #
 # Grass grows in the light. Where cells meet on a square, each tears something out of the others: most out of those whose kind lies a third of the circle ahead of its own, nearly nothing out of its like.
 # Cells smell which kinds are near. A full one swims to its like, a hungry one to its prey. So the hunter of one is the prey of another, and the best place is always a little behind the many.
+author eumemic
 
-knob bright = 0.02 from 0.002 to 0.05
-knob upkeep = 0.01 from 0.003 to 0.05
-knob eats   = 10%  from 1% to 50%
-knob grip   = 60%  from 0% to 100%          # which part of itself a cell can lose in a step
-knob good   = 70%  from 0% to 100%          # which part of that becomes flesh of the hunter
-knob swim   = 0.2  from 0 to 1
+knob bright from 0.002 to 0.05
+knob upkeep from 0.003 to 0.05
+knob eats   from 1% to 50%
+knob grip   from 0% to 100%          # which part of itself a cell can lose in a step
+knob good   from 0% to 100%          # which part of that becomes flesh of the hunter
+knob swim   from 0 to 1
 
 sides = (0..3) / 4                          # the circle, seen from four sides
 

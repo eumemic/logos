@@ -1,10 +1,12 @@
 // The state of a world: everything that is there at one moment. As a file it has the format safetensors, which is open and has readers in many languages; guide/states.md says what stands in it.
 //
-// Here a state is { side, cells: how many, time, seed, lists: { name: { kind, shape, data } } }. Which lists there are follows from the laws (`form`, from compile). `data` is a typed array, one number after the other, the last place in `shape` first.
+// Here a state is { side, cells: how many, time, seed, knobs, lists: { name: { kind, shape, data } } }. Which lists there are follows from the laws (`form`, from compile). `data` is a typed array, one number after the other, the last place in `shape` first.
 // Numbers of 16 bits (F16) are Float32Arrays here, and rounded when they are written.
-import { nearest, UNSEEN } from "./parse.ts";
+import { bare, nearest, UNSEEN } from "./parse.ts";
 import { GENERATIONS, generationsIn, keysOf, PASTS, plan } from "./births.ts";
 import type { Births, Family, Past, Round } from "./births.ts";
+import { inOrder, otherKnobs } from "./knobs.ts";
+import type { Knobs } from "./knobs.ts";
 import { hash } from "./math.ts";
 import { genesOf, lookedAt } from "./past.ts";
 import type { Before } from "./past.ts";
@@ -33,7 +35,10 @@ export interface State {
   side: number;
   cells: number;
   time: number;
+  /** What all chance is drawn from. Null: nobody has said it, and any will do. */
   seed: number | null;
+  /** Where the knobs of its laws stand. */
+  knobs: Knobs;
   lists: Record<string, List>;
   /** If the state holds births instead of the genes of all cells (births.ts): under what they have happened, one after the other. Then there are lists `first.…` instead of `cell.…` for all that cells inherit, and `birth.…`. */
   past?: Past[];
@@ -167,7 +172,10 @@ function wides(all: Uint16Array): Float32Array<ArrayBuffer> {
 
 // ---------- files
 
-const VERSION = "1";
+const VERSION = "2",
+  pastInOrder = ({ logos, laws, knobs, side, seed, births }: Past): Past => ({
+    ...{ logos, laws, ...(knobs && Object.keys(knobs).length ? { knobs: inOrder(knobs) } : {}), side, seed, births },
+  });
 /** The beginning of a file: how long its head is, and the head; and where each list begins behind it. */
 function headOf(state: State): { bytes: Uint8Array<ArrayBuffer>; from: Record<string, number>; long: number } {
   const names = Object.keys(state.lists).sort(
@@ -178,7 +186,8 @@ function headOf(state: State): { bytes: Uint8Array<ArrayBuffer>; from: Record<st
         logos: VERSION,
         time: String(state.time),
         ...(state.seed == null ? {} : { seed: String(state.seed) }),
-        ...(hasBirths(state) ? { past: JSON.stringify(state.past ?? []) } : {}),
+        ...(Object.keys(state.knobs).length ? { knobs: JSON.stringify(inOrder(state.knobs)) } : {}),
+        ...(hasBirths(state) ? { past: JSON.stringify((state.past ?? []).map(pastInOrder)) } : {}),
       },
     };
   const from: Record<string, number> = {};
@@ -213,18 +222,12 @@ const isFileOf = (state: State, file: Uint8Array): boolean => {
   const { bytes, long } = headOf(state);
   return file.length === bytes.length + long && bytes.every((v, k) => v === file[k]);
 };
-/** The same state as Logos writes it, without a seed: equal states are equal files then. If the file is that already, it comes back as it is. `over`: if only the seed has to go, it goes from the file itself, which takes no memory for a second one. Whoever has read it lazily has to read what comes back. */
-export function plain(file: Uint8Array<ArrayBuffer>, { over = false } = {}): Uint8Array<ArrayBuffer> {
-  const state = read(file, { lazy: true }),
-    seedless = { ...state, seed: null };
-  if (isFileOf(seedless, file)) return file;
-  if (!over || !isFileOf(state, file)) return write(seedless);
-  const { bytes, long } = headOf(seedless);
-  file.copyWithin(bytes.length, file.length - long);
-  file.set(bytes);
-  return file.subarray(0, bytes.length + long);
+/** The same state as Logos writes it: equal states are equal files then. If the file is that already, it comes back as it is. */
+export function plain(file: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
+  const state = read(file, { lazy: true });
+  return isFileOf(state, file) ? file : write(state);
 }
-/** Whether a file is byte for byte what Logos writes for this state, with its seed if it has one: so nothing else is hidden in it. */
+/** Whether a file is byte for byte what Logos writes for this state, so nothing else is hidden in it. */
 export const isPlain = (file: Uint8Array): boolean => isFileOf(read(file, { lazy: true }), file);
 /** Reads such a file. Whether it fits to any laws, `check` says. `lazy`: lists are looked up in the file each time that somebody asks for them, which takes no memory of its own. Nobody may write into them then: that would change the file. */
 export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): State {
@@ -255,7 +258,9 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
   if (!about || typeof about !== "object" || !Object.values(about).every(isPlainText))
     no("what stands under __metadata__ in its head should be texts");
   if (about.logos !== undefined && about.logos !== VERSION)
-    no(`it has version ${about.logos} of this format, and I know version ${VERSION}`);
+    no(
+      `it has version ${about.logos} of this format, and I know version ${VERSION}${String(about.logos) === "1" ? ", in which it says where the knobs of its laws stand" : ""}`,
+    );
   if (Object.keys(rest).length > 2000) no("it has more than 2,000 lists");
   if (Object.keys(rest).some((name) => UNSEEN.test(name))) no("in the name of a list there is a sign that nobody sees");
   // First everything is looked at that the head says, and only then numbers are taken out: a small file could say that it holds very large lists
@@ -296,8 +301,10 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
   };
   const time = number("time", 2 ** 32 - 1) ?? 0,
     seed = number("seed", 2 ** 32 - 1);
-  const past = about.past === undefined ? undefined : readPast(about.past);
+  const past = about.past === undefined ? undefined : readPast(about.past),
+    knobs = about.knobs === undefined ? {} : readKnobs(about.knobs);
   if (typeof past === "string") wrong.push(past);
+  if (!knobs) wrong.push('Where its knobs stand should be said like this, as a text: "knobs": "{ \\"upkeep\\": 0.02 }".');
   if ((past === undefined) === "cell.birth" in rest)
     wrong.push("The list `cell.birth` and `past` in its head belong together: there is one without the other.");
   if (wrong.length) throw new Misfits(wrong);
@@ -334,29 +341,40 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
     cells: lists["cell.place"]?.shape[0] ?? 0,
     time,
     seed,
+    knobs: knobs || {},
     lists,
     ...(Array.isArray(past) ? { past } : {}),
   };
 }
-/** So many knobs can stand elsewhere than laws say, under which births have happened. */
+/** So many knobs a state can speak of. */
 const KNOBS = 1000;
+const areKnobs = (said: unknown): said is Knobs =>
+  !!said &&
+  typeof said === "object" &&
+  !Array.isArray(said) &&
+  Object.keys(said).length <= KNOBS &&
+  Object.entries(said).every(([name, v]) => typeof v === "number" && !UNSEEN.test(name));
+/** Reads where knobs stand, or gives back null if that isn't possible. */
+function readKnobs(text: unknown): Knobs | null {
+  try {
+    const said: unknown = JSON.parse(String(text));
+    return areKnobs(said) ? said : null;
+  } catch {
+    return null;
+  }
+}
 /** Reads under what births have happened, or says what is wrong with that. */
 function readPast(text: unknown): Past[] | string {
-  const whole = (n: unknown, low = 0) => Number.isInteger(n) && (n as number) >= low && (n as number) < 2 ** 32,
-    isSet = (set: unknown) =>
-      !!set &&
-      typeof set === "object" &&
-      Object.keys(set).length <= KNOBS &&
-      Object.values(set).every((v) => typeof v === "number" || (typeof v === "string" && v.length < 60));
+  const whole = (n: unknown, low = 0) => Number.isInteger(n) && (n as number) >= low && (n as number) < 2 ** 32;
   try {
     const all = JSON.parse(String(text));
     if (all.length > PASTS)
       return `Its births have happened under ${all.length} different laws and seeds, and ${PASTS} are the most.`;
-    return (all as Past[]).map(({ logos, laws, set, side, seed, births }) => {
+    return (all as Past[]).map(({ logos, laws, knobs, side, seed, births }) => {
       if (![logos, seed].every((n) => whole(n)) || !whole(births, 1) || !isSide(side) || typeof laws !== "string")
         throw new Error();
-      if (set !== undefined && !isSet(set)) throw new Error();
-      return { logos, laws, ...(set ? { set } : {}), side, seed, births };
+      if (knobs !== undefined && !areKnobs(knobs)) throw new Error();
+      return { logos, laws, ...(knobs ? { knobs } : {}), side, seed, births };
     });
   } catch {
     return "What it says about its births (`past`) can't be read.";
@@ -523,6 +541,7 @@ function allMisfits(compiled: Compiled, state: State, effort: number): string[] 
     wrong.push(
       `This state has ${state.side || "no"} squares along each side, and ${isSide(state.side) ? `the laws were compiled for ${about.side}` : `a world can have ${SIDES}`}.`,
     );
+  wrong.push(...otherKnobs(compiled, state.knobs, "state"));
   if (!lists["cell.place"])
     wrong.push("`cell.place` is missing: it says where each cell is, and how many there are (F32, cells x 2).");
   else if (state.cells > about.most)
@@ -738,7 +757,7 @@ export function fromCard(
         if (cells[8 * a + k] !== cells[8 * b + k]) return cells[8 * a + k] - cells[8 * b + k];
       return 0;
     });
-  const out: State = { side: about.side, cells: live.length, time, seed, lists: {} };
+  const out: State = { side: about.side, cells: live.length, time, seed, knobs: { ...compiled.knobs }, lists: {} };
   let numbers: Uint32Array | null = null; // which number the cell at a place has in this state, counted from 1
   if (since) {
     const { from, first, mother, step, who, past } = since.family.of(live),
@@ -821,11 +840,16 @@ function firstGenes({ form }: Compiled, state: State, seed: number, from: number
   }
   return out;
 }
-/** A checksum of a state (SHA-256, 64 digits) that depends on every bit of it, and on nothing else. The seed doesn't belong to it. Also for a file. */
-export async function checksum(state: State | Uint8Array<ArrayBuffer>): Promise<string> {
-  const file = state instanceof Uint8Array ? plain(state) : write({ ...state, seed: null }),
-    sum = new Uint8Array(await crypto.subtle.digest("SHA-256", file));
+/** A checksum (SHA-256, 64 digits) that depends on every bit of a state, and on nothing else; also for a file with a state in it. Or one of laws: remarks, authors and needless spaces don't count, so two texts that say the same to a world have the same one. */
+export async function checksum(of: State | Uint8Array<ArrayBuffer> | string): Promise<string> {
+  const bytes =
+      typeof of === "string"
+        ? new TextEncoder().encode(JSON.stringify([LAWS, bare(of)]))
+        : of instanceof Uint8Array
+          ? plain(of)
+          : write(of),
+    sum = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return [...sum].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 /** Its first 16 digits. That is short enough to be written down, and long enough that two states never have the same one by accident. (Whoever wants to make two that have can, with much work.) */
-export const mark = async (state: State | Uint8Array<ArrayBuffer>): Promise<string> => (await checksum(state)).slice(0, 16);
+export const mark = async (of: State | Uint8Array<ArrayBuffer> | string): Promise<string> => (await checksum(of)).slice(0, 16);

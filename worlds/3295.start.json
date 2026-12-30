@@ -2,6 +2,13 @@
   "side": 512,
   "cells": 40000,
   "rest": 200,
+  "knobs": {
+    "bright": 0.0028,
+    "gulp": 0.14,
+    "upkeep": 0.025,
+    "poison": 0.25,
+    "fast": 1.8
+  },
   "cell": {
     "energy": 0.6
   }

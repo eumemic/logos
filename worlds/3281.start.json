@@ -1,6 +1,14 @@
 {
   "side": 512,
   "cells": 20000,
+  "knobs": {
+    "grow": 0.01,
+    "cold": 0.065,
+    "warm": 0.15,
+    "swim": 0.01,
+    "bite": "15%",
+    "stubble": 0.08
+  },
   "place": {
     "grass": 1
   },

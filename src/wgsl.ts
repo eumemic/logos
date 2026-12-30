@@ -67,7 +67,6 @@ export interface WorldRule {
   still?: boolean;
   /** After so many squares one is back where one began (dishes.ts). */
   dish?: number;
-  knobs: Record<string, [number, number, number]>;
   waters: (Water | Soup)[];
   /** What cells inherit and carry, in the order of the laws. */
   parts: (Gene | Carried | Net)[];
@@ -1977,7 +1976,6 @@ function aboutOf(world: WorldRule, layout: Layout, law: boolean): Omit<About, "d
     ground: !!world.view.places,
     radius: 0.62,
     settings: settingsOf(world.rate, tablesOf(layout)),
-    knobs: world.knobs,
     floats: layout.floats,
     ...(soup ? { soup: { places: soup.places, each: soupNumbers(soup).each } } : {}),
   };

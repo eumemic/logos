@@ -85,9 +85,10 @@ for (const file of readdirSync(join(ROOT, "examples")).filter((f) => extname(f) 
       recipe = existsSync(`${name}.start.json`)
         ? JSON.parse(readFileSync(`${name}.start.json`, "utf8"))
         : (await import(pathToFileURL(`${name}.start.js`).href)).default,
-      compiled = compile(text(`examples/${file}`), { side: 64 });
+      small = resized(recipe, 64),
+      compiled = compile(text(`examples/${file}`), small);
     assert.deepEqual(compiled.notes, []);
-    assert.ok(start(compiled, resized(recipe, 64)).cells > 0);
+    assert.ok(start(compiled, small).cells > 0);
   });
 test("examples/run.mjs", async () => {
   // With fewer steps

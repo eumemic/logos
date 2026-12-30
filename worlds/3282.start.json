@@ -1,6 +1,15 @@
 {
   "side": 512,
   "cells": 40000,
+  "knobs": {
+    "grow": 0.003,
+    "cut": "20%",
+    "much": 1.6,
+    "upkeep": 0.018,
+    "spits": 0.005,
+    "calls": 0.001,
+    "swim": 0.006
+  },
   "place": {
     "wood": 1
   },

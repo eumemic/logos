@@ -2,14 +2,15 @@
 #
 # Food grows in the light, the same everywhere. Every cell has an inherited mark, an angle. Cells whose marks differ wound each other when they come close, those that are alike don't. Whoever dies of its wounds leaves as bones what energy it had.
 # Bones crumble slowly, and where enough of them lie cells turn back. Cells also gnaw at them, and live on what they gnaw off. How hard a cell hits strangers is inherited, and costs energy all the time.
+author eumemic
 
-knob bright = 0.01 from 0.001 to 0.05       # how much food grows on a square in a step
-knob upkeep = 0.01 from 0.002 to 0.1
-knob hurt   = 0.2  from 0.01 to 5           # the wounds in a step from a stranger with the opposite mark who hits as hard as it can; wounds of 1 kill
-knob heal   = 6%   from 1% to 50%           # the share of its wounds that heals in a step
-knob gnaw   = 2%   from 0% to 25%           # the share of the bones on its square that a cell eats in a step
-knob wall   = 0.5  from 0.1 to 5            # cells turn back from a square with so many bones on it
-knob pace   = 0.3  from 0.01 to 1           # how fast cells go, in squares a step
+knob bright from 0.001 to 0.05       # how much food grows on a square in a step
+knob upkeep from 0.002 to 0.1
+knob hurt   from 0.01 to 5           # the wounds in a step from a stranger with the opposite mark who hits as hard as it can; wounds of 1 kill
+knob heal   from 1% to 50%           # the share of its wounds that heals in a step
+knob gnaw   from 0% to 25%           # the share of the bones on its square that a cell eats in a step
+knob wall   from 0.1 to 5            # cells turn back from a square with so many bones on it
+knob pace   from 0.01 to 1           # how fast cells go, in squares a step
 
 world
   room = 2

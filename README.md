@@ -6,7 +6,7 @@ Logos is a language for worlds of artificial life: a short text says by which ru
 
 _World 3305 ([live](https://logos.garden/3305/1055), [its laws](https://logos.garden/api/laws/3305/text)): red hunters follow the scent of grazers. The yellow cells of a grazer only swim. In the beginning hardly any grazer had them, and evolution has made an organ of them._
 
-**[Logos Garden](https://logos.garden)** shows this world and many others live, in the browser, on your own graphics card. There you can turn the knobs in the laws of a world while it runs, and share what comes of it. You don't need to know how graphics cards are programmed, neither there nor here.
+**[Logos Garden](https://logos.garden)** shows this world and many others live, in the browser, on your own graphics card. There you can turn the knobs of a world while it runs, and share what comes of it. You don't need to know how graphics cards are programmed, neither there nor here.
 
 ## A small world
 
@@ -82,11 +82,12 @@ What else the program can do:
 npx logos check examples/haste.logos
 npx logos run examples/haste.logos examples/haste.start.json 1000 out/later.safetensors
 npx logos state out/later.safetensors
-npx logos change worlds/3290.logos --set turns=20% --out out/mine.logos
+npx logos try worlds/3290.logos worlds/3290.start.json --side 256 --steps 2000 --set turns=20% --out out
+npx logos change worlds/3290.logos --line "room = 4 => room = 3" --out out/mine.logos
 npx logos --help
 ```
 
-`check` only says whether laws are right, and what a state of their world needs. `run` lets a world live and writes down the state in which it is then; with `--picture FILE.png` it draws it, too. `state` says what is in a state, and `change` writes laws in which something is different.
+`check` only says whether laws are right, and what a state of their world needs. `run` lets a world live and writes down the state in which it is then; with `--picture FILE.png` it draws it, too. `state` says what is in a state, and `change` writes laws in which something is different. Some laws leave numbers open that are worth trying out, their knobs; the recipe says where they stand, and `--set` where they are to stand instead.
 
 (`npx logos` finds this program in this folder, and in projects in which it is installed. Elsewhere say `npx @eumemic/logos`: the package that is just called `logos` on npm has nothing to do with this.)
 
@@ -163,14 +164,15 @@ The remarks in `dist/*.d.ts` say what all functions take and give. What else the
 - `openSlowly` (from there, too) lets a small world live without a graphics card, for example in tests. It is slow, and the same comes out.
 - `picture(compiled, state, { width: 1200, height: 900 })` draws a state without a graphics card, also on servers where no program may write another one.
 - `compile(laws, { memory: 500e6 })`: the world takes so many bytes at most, for phones. It stays the same world.
-- `await world.turn(compile(laws, { side, set: { NAME: "20%" } }))` turns a knob while the world runs, for sliders. It goes on without a stop, and comes out as if it had been opened anew from its state.
-- `change(laws, { set: { NAME: "20%" }, lines: [["OLD", "NEW"]] })` gives the same laws with something changed, and `differences(old, now)` says what is different between two texts.
+- `compile(laws, state)`, or `compile(laws, recipe)`, for laws that have knobs: it takes from there how large the world is, and where they stand. `compiled.ranges` says between which numbers each can stand, and what it does.
+- `await world.turn(compile(laws, { side, knobs: { ...state.knobs, NAME: 0.2 } }))` turns a knob while the world runs, for sliders. It goes on without a stop, and comes out as if it had been opened anew from its state.
+- `change(laws, { lines: [["OLD", "NEW"]] })` gives the same laws with something changed, and `differences(old, now)` says what is different between two texts.
 
 For pages one doesn't need the package `webgpu`, which is large: `npm install --omit=optional` leaves it out. TypeScript before version 6 needs `@webgpu/types`; later ones know WebGPU by themselves.
 
 ## What it promises
 
-- **The same everywhere.** The same laws, the same state and the same seed make the same world on every device, bit by bit.
+- **The same everywhere.** The same laws and the same state make the same world on every device, bit by bit.
 - **Nothing comes out of nothing.** Only arrows change amounts, no arrow makes more than it takes, and what comes from outside needs a limit. Laws that break this don't compile.
 - **Fast on any size.** Cells know only what is near, and of others only sums, or a few single ones. So the time that a step takes grows with the number of cells, never with the number of their pairs. On an Apple M4 the small world above makes about 10,000 steps a second with 10,000 cells, and [mimics.logos](examples/mimics.logos) about 3,000 with 58,000.
 - **What doesn't fit is refused.** Mistakes are told with their line and what to do about them; a state that doesn't belong to the laws isn't opened.
@@ -192,7 +194,7 @@ But **a recipe that ends in `.js`, `.mjs` or `.ts` is a program, and may do what
 
 ## How finished it is
 
-This is version 0.1, the first one that others can use. The language can still change; [CHANGELOG.md](CHANGELOG.md) will say what is different. The tests let all worlds in `worlds/` live, and more than a hundred small ones, and compare what comes out with what came out before, to the last bit. So no change to Logos changes a world without anybody noticing.
+This is version 0.2. The language can still change; [CHANGELOG.md](CHANGELOG.md) will say what is different. The tests let all worlds in `worlds/` live, and more than a hundred small ones, and compare what comes out with what came out before, to the last bit. So no change to Logos changes a world without anybody noticing.
 
 It runs on Apple computers and phones; before the last change to its numbers it has also run on an NVIDIA card under Linux and on an Android phone ([numbers.md](guide/numbers.md)). Under Windows and Linux all tests pass on graphics cards made of software (Microsoft's and Mesa's); on a real card under Windows nobody has tried it yet.
 

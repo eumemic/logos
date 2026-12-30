@@ -12,7 +12,7 @@ import { read } from "../src/laws.ts";
 import { openSlowly } from "../src/software.ts";
 import { check, mark } from "../src/state.ts";
 import { all, CLOSED } from "./closed.ts";
-import { anything, first, lawsOf, share, WORLDS } from "./help.ts";
+import { anything, first, knobsOf, lawsOf, share, WORLDS } from "./help.ts";
 import { differences, moment, Step } from "./meaning.ts";
 import { apart } from "./suite.ts";
 
@@ -24,9 +24,10 @@ export async function prove(name: string, laws: string): Promise<void> {
   if (CLOSED[name]) await books(name);
 }
 async function meaning(name: string, laws: string): Promise<void> {
-  const compiled = compile(laws, { side: 32 }),
+  const knobs = await knobsOf(name),
+    compiled = compile(laws, { side: 32, ...knobs }),
     // What laws.ts gives are objects, and they have to be the same ones for the laws and for the state
-    { world, form } = read(laws, { side: 32 }),
+    { world, form } = read(laws, { side: 32, ...knobs }),
     programs = await openSlowly({ compiled, state: await first(name, compiled, 400), seed: 5, mutations: false });
   for (const many of [0, 1, 5]) {
     programs.step(many);
@@ -40,7 +41,7 @@ async function meaning(name: string, laws: string): Promise<void> {
 }
 async function card(name: string, laws: string): Promise<void> {
   const side = WORLDS.includes(name) ? 64 : 32,
-    compiled = compile(laws, { side }),
+    compiled = compile(laws, { side, ...(await knobsOf(name)) }),
     state = await first(name, compiled, side ** 2 / 4),
     here = await openHere({ compiled, state, seed: 7, pictures: true }),
     processor = await openSlowly({ compiled, state, seed: 7, races: true });

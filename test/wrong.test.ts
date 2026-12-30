@@ -2,14 +2,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compile, Mistakes } from "../src/compile.ts";
+import { Misfits } from "../src/state.ts";
 import { DEAR, SIGNAL, world } from "./right.ts";
 import type { Parts } from "./right.ts";
 import { busy } from "./help.ts";
 
 /** What is said against a text, or null if it is understood. */
-function said(text: string, set = {}): Mistakes | null {
+function said(text: string): Mistakes | null {
   try {
-    compile(text, { side: 64, set });
+    compile(text, { side: 64 });
     return null;
   } catch (e) {
     if (e instanceof Mistakes) return e;
@@ -296,12 +297,7 @@ for (const [what, parts, words, at] of [
     "A place knows nothing about the cells",
     "met",
   ],
-  [
-    "whom one meets, before the world runs",
-    { top: "knob a = met from 0 to 1" },
-    "`met` isn't known before the world runs",
-    "met",
-  ],
+  ["whom one meets, before the world runs", { top: "knob a from 0 to met" }, "`met` isn't known before the world runs", "met"],
   [
     "whom another one remembers",
     { cell: BOSS, step: "    fear = met.boss" },
@@ -782,21 +778,64 @@ for (const [line, words] of [
   wrong(`the habit ${line}`, { step: `    ${line}` }, words, line);
 
 // --- knobs
-wrong("a knob that is no number", { top: "knob a = 0 / 0 from 0 to 1" }, "is no number", "knob a");
-for (const [v, words] of [
-  ["2%", null],
-  [0.02, null],
-  ["", "is no number"],
-  ["fast", "is no number"],
+wrong("a knob that goes to no number", { top: "knob a from 0 to 1 / 0" }, "is no number", "knob a");
+wrong("a knob that goes nowhere", { top: "knob a from 1 to 1" }, "from a smaller number to a larger one", "knob a");
+wrong("a knob that goes backwards", { top: "knob a from 5% to 1%" }, "from a smaller number to a larger one", "knob a");
+wrong("a knob without a range", { top: "knob a" }, "says between which numbers it can stand", "knob a");
+for (const [value, like] of [
+  ["0.02", '"knobs": { "a": 0.02 }'],
+  ["2%", '"knobs": { "a": "2%" }'],
+])
+  wrong(
+    `a knob with a value, as in version 0.1: ${value}`,
+    { top: `knob a = ${value} from 0 to 1   # how much` },
+    `Write it like this: knob a from 0 to 1. And in the recipe for a state: ${like}`,
+    "knob a",
+  );
+/** Where these laws let a knob stand. */
+const KNOBS = world({ top: "knob a from 0 to 1  # how fast food comes back\nknob b from 4% to 20%", step: "    fear = a + b" }),
+  stand = (knobs: Record<string, unknown>) => () => compile(KNOBS, { side: 64, knobs: knobs as Record<string, number> });
+for (const [knobs, words] of [
+  [{ a: 0.02, b: "5%" }, null],
+  [{ a: "2%", b: 0.2 }, null],
+  [{ a: 0.5 }, "Where does the knob `b` stand? It goes from 4% to 20%."],
+  [{ b: 0.1 }, "Where does the knob `a` stand? It goes from 0 to 1: how fast food comes back"],
+  [{ a: "", b: 0.1 }, "The knob `a` should stand at a number, and it goes from 0 to 1."],
+  [{ a: "fast", b: 0.1 }, "The knob `a` should stand at a number"],
+  [{ a: 2, b: 0.1 }, "The knob `a` stands at 2, and it goes from 0 to 1."],
+  [{ a: 1, b: 0.3 }, "The knob `b` stands at 30%, and it goes from 4% to 20%."],
+  [{ a: 1, b: 0.1, c: 1 }, "The laws have no knob `c`, only a, b."],
 ] as const)
-  test(`a knob set to "${v}"`, () => {
-    const e = said(world({ top: "knob a = 0.01 from 0 to 1" }), { a: v });
-    if (!words) return assert.equal(e, null);
-    assert.ok(e, "it was understood");
-    assert.ok(e.message.includes(words), e.message);
-    assert.equal(e.list.length, 1);
+  test(`knobs that stand like this: ${JSON.stringify(knobs)}`, () => {
+    if (!words) return assert.deepEqual({ ...stand(knobs)().knobs }, { a: 0.02, b: knobs.b === 0.2 ? 0.2 : 0.05 });
+    assert.throws(stand(knobs), (e) => e instanceof Misfits && e.list.length === 1 && e.message.startsWith(words));
   });
-test("a knob that there isn't", () => assert.match(said(world({}), { b: 1 })!.message, /no knob called `b`/));
+test("knobs of which nobody has said where they stand are in the middle, at whole numbers if they go from one to another", () => {
+  const { knobs, ranges } = compile(
+    world({ top: "knob a from 0 to 1\nknob b from 1 to 8 # so many\nknob c from -1 to 1\nknob d from 4% to 12%" }),
+    { side: 64 },
+  );
+  assert.deepEqual({ ...knobs }, { a: 0.5, b: 4, c: 0, d: 0.08 });
+  assert.deepEqual({ ...ranges.b }, { low: 1, high: 8, about: "so many", share: false });
+  assert.deepEqual({ ...ranges.d }, { low: 0.04, high: 0.12, about: "", share: true });
+});
+
+// --- authors
+wrong("an author without a name", { top: "author" }, "Whose name?", "author");
+wrong("an author with a remark for a name", { top: "author   # me" }, "Whose name?", "author");
+wrong("an author without a letter", { top: "author ..." }, "there is no letter", "author");
+wrong("an author with a very long name", { top: `author ${"x".repeat(81)}` }, "80 letters at most", "author");
+wrong("something called author", { top: "author = 3" }, "`author` is a word of the language", "author");
+wrong("two authors on one line", { top: "author Ada\n  and Charles" }, "it continues that one", "and Charles");
+test("authors can have any names, and change nothing", () => {
+  const names = ["Zoë O'Neill", "大きさ", 'R2-D2 <r2@d2> "the short one"', "author", "1", "from 0 to 1"],
+    laws = world({ top: `# Something\n${names.map((n) => `author ${n}  # ${n}`).join("\n")}` }),
+    { authors, remarks, files } = compile(laws, { side: 64 });
+  assert.deepEqual(authors, names);
+  assert.equal(remarks.at(-1), "Something");
+  assert.deepEqual(files, compile(world({}), { side: 64 }).files);
+  assert.deepEqual(compile(`author Ada\n${laws}`, { side: 64 }).remarks, remarks, "also if a name stands before them");
+});
 
 // --- whole texts
 test("a world without cells", () => {

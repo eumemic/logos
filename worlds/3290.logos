@@ -2,14 +2,15 @@
 #
 # Snow falls everywhere. It melts by itself where it is warm, twice as warm four times as fast, and water freezes again by itself. Here and there a spring keeps a small round of land warm.
 # Cells drink water, and all that they burn becomes heat. One alone starves in the snow; many together melt it before them, and leave bare ground behind.
+author eumemic
 
-knob falls  = 0.002  from 0.0002 to 0.01    # how much snow falls on a square in a step
-knob deep   = 4      from 1 to 20           # how much of it can lie there
-knob warmth = 14     from 2 to 100          # how much heat comes of 1 energy
-knob cools  = 12%    from 2% to 50%         # the share of the heat that is gone after a step
-knob turns  = 10%    from 1% to 50%         # the share of the water that freezes in a step, and of the snow that melts at a heat of 1
-knob spring = 0.4    from 0 to 2            # how much heat comes out of a spring in a step, on each of its squares
-knob apart  = 64     from 32 to 256         # so many squares lie from one spring to the next
+knob falls  from 0.0002 to 0.01    # how much snow falls on a square in a step
+knob deep   from 1 to 20           # how much of it can lie there
+knob warmth from 2 to 100          # how much heat comes of 1 energy
+knob cools  from 2% to 50%         # the share of the heat that is gone after a step
+knob turns  from 1% to 50%         # the share of the water that freezes in a step, and of the snow that melts at a heat of 1
+knob spring from 0 to 2            # how much heat comes out of a spring in a step, on each of its squares
+knob apart  from 32 to 256         # so many squares lie from one spring to the next
 
 world
   room = 4

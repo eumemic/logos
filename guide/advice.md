@@ -18,9 +18,9 @@ Then the world lives once more without anything that comes from outside. There a
 
 `--side` makes a world of another size from the same recipe, with as many cells on a square as before: 5,000 cells on 512 x 512 squares become 1,250 on 256 x 256. `--at 500,1000,1500` looks at other moments, `--seed 2` begins otherwise, `--set upkeep=0.02` turns a knob.
 
-To keep what has proved itself, let the laws be written anew:
+To keep what has proved itself, write into the recipe where the knobs stand. Lines of the laws can be changed from outside, too:
 
-    logos change NAME.logos --set upkeep=2% --line "energy -> scent at 0.1 => energy -> scent at 0.2" > OTHER.logos
+    logos change NAME.logos --line "energy -> scent at 0.1 => energy -> scent at 0.2" > OTHER.logos
 
 `--line` puts one line in the place of another. The old one has to be a whole line that is there only once; spaces and remarks don't count. Without a new one it is taken out. What comes out is a text like any other.
 

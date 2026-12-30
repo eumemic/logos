@@ -28,12 +28,12 @@ export function heirs(wanted: Gene[], state: State, allowance = new Allowance())
     { rounds, places } = plan(births, room),
     known = new Map<string, Read>(),
     // The laws under which births have happened; most often they are the same for all
-    under = past.map(({ laws, side, set }) => {
-      const key = JSON.stringify([laws, side, set]),
+    under = past.map(({ laws, side, knobs = {} }) => {
+      const key = JSON.stringify([laws, side, knobs]),
         old = known.get(key);
       if (old) return old;
       try {
-        const its = read(laws, { side, set, effort: allowance.effort });
+        const its = read(laws, { side, knobs, effort: allowance.effort });
         allowance.work(paid());
         known.set(key, its);
         return its;

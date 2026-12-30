@@ -2,6 +2,15 @@
   "side": 512,
   "cells": 4000,
   "rest": 100,
+  "knobs": {
+    "bright": 0.008,
+    "upkeep": 0.01,
+    "eat": "10%",
+    "worse": "10%",
+    "grow": "6%",
+    "slip": "5%",
+    "begin": 0.0001
+  },
   "cell": {
     "energy": 0.6,
     "body": 0.02,

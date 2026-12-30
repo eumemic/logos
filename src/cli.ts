@@ -7,12 +7,15 @@ import { pathToFileURL } from "node:url";
 import { inspect, parseArgs } from "node:util";
 import { change, differences } from "./change.ts";
 import { compile, Mistakes } from "./compile.ts";
+import type { Compiled } from "./compile.ts";
 import { card, NoCard, openHere, startHere } from "./here.ts";
+import { written } from "./knobs.ts";
+import type { Range } from "./knobs.ts";
 import { nearest } from "./parse.ts";
 import { png } from "./png.ts";
 import { resized } from "./start.ts";
 import type { Recipe } from "./start.ts";
-import { isSide, mark, Misfits, read, SIDES, write } from "./state.ts";
+import { check as fits, isSide, mark, Misfits, read, SIDES, write } from "./state.ts";
 import type { State } from "./state.ts";
 import { tryOut } from "./try.ts";
 import { VERSION } from "./version.ts";
@@ -29,17 +32,17 @@ const seen = (text: string): string => text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9
 
 /** How each command is used, and what it does. */
 const USAGE: Record<string, string> = {
-    check: `logos check LAWS [--side 512] [--set KNOB=VALUE] [--programs FOLDER]
-    are the laws right? What can be said about them, and what does a state of this world need?`,
-    start: `logos start LAWS RECIPE STATE [--side 512] [--seed 1]
-    makes a first state from a recipe (.json, or .js for one with functions)`,
+    check: `logos check LAWS [RECIPE|STATE] [--side 512] [--set KNOB=VALUE] [--programs FOLDER]
+    are the laws right? What can be said about them, and what does a state of this world need? With a recipe or a state: does it fit to them?`,
+    start: `logos start LAWS RECIPE STATE [--side 512] [--seed 1] [--set KNOB=VALUE]
+    makes a first state from a recipe (.json, or .js for one with functions). --set, here and below: a knob stands elsewhere than the recipe or the state says`,
     run: `logos run LAWS RECIPE|STATE STEPS [STATE] [--side 256] [--seed 1] [--set KNOB=VALUE] [--picture FILE.png] [--genes]
     lets a world live for so many steps, and writes down the state that it is in then. If cells have many genes, it holds births instead (guide/states.md); --genes: all genes in any case`,
     try: `logos try LAWS RECIPE|STATE [--steps 20000 | --at 100,500,2000] [--side 256] [--seed 1] [--set KNOB=VALUE] [--out FOLDER] [--no-dark] [--json]
     lets a world live and says what becomes of it, with pictures; for those who write laws. In another size than that of the recipe there are as many cells on a square as there`,
     state: `logos state STATE
     what is in a state?`,
-    change: `logos change LAWS [--set KNOB=VALUE] [--line "OLD => NEW"] [--out FILE]
+    change: `logos change LAWS --line "OLD => NEW" [--out FILE]
     the same laws with something changed, as a whole new text. OLD is a whole line (spaces and remarks don't count) or several, and so is NEW; without NEW it is taken out`,
   },
   ALL = `${Object.values(USAGE).join("\n")}
@@ -107,8 +110,16 @@ function put(file: string, data: string | Uint8Array): void {
   writeFileSync(file, data);
 }
 const nameOf = (file: string) => basename(file, extname(file)),
-  many = (n: number) => n.toLocaleString("en"),
-  set = Object.fromEntries((said.set ?? []).map((s) => [s.slice(0, Math.max(s.indexOf("="), 0)), s.slice(s.indexOf("=") + 1)]));
+  many = (n: number) => n.toLocaleString("en");
+/** Where knobs are to stand, by --set. */
+const setSaid = (): Record<string, string> =>
+  Object.fromEntries(
+    (said.set ?? []).map((s) => {
+      const at = s.indexOf("=");
+      if (at < 1) fail(`--set takes KNOB=VALUE, and here is ${s}.`);
+      return [s.slice(0, at).trim(), s.slice(at + 1)];
+    }),
+  );
 
 const isRecipe = (file: string) => [".json", ".js", ".mjs", ".ts"].includes(extname(file));
 async function recipeIn(file: string): Promise<Recipe & { rest?: number }> {
@@ -122,21 +133,45 @@ async function recipeIn(file: string): Promise<Recipe & { rest?: number }> {
     throw (e as NodeJS.ErrnoException).code ? e : new Wrong(`${file} isn't JSON: ${(e as Error).message}`);
   }
 }
-/** The state in a file, or the one that a recipe makes. */
+/** The state in a file, or the one that a recipe makes, with the knobs where they are to stand. */
 async function stateFrom(laws: string, file: string, side: number | null, seed: number | null): Promise<State> {
   if (!isRecipe(file)) {
     if (side) throw new Wrong("How large a world is stands in its state. Only a recipe can be made for another size.");
-    return read(readFileSync(file));
+    const state = read(readFileSync(file));
+    return said.set
+      ? { ...state, knobs: compile(laws, { side: state.side, knobs: { ...state.knobs, ...setSaid() } }).knobs }
+      : state;
   }
   const recipe = await recipeIn(file);
-  return startHere(laws, { ...(side ? resized(recipe, side) : recipe), ...(seed === null ? {} : { seed }) });
+  return startHere(laws, {
+    ...(side ? resized(recipe, side) : recipe),
+    ...(seed === null ? {} : { seed }),
+    knobs: { ...recipe.knobs, ...setSaid() },
+  });
+}
+/** Compiles laws to look at them: for a recipe or a state, if there is one, and otherwise with the knobs in the middle, but for those that are set. */
+async function looked(laws: string, file: string | undefined, side: number | null): Promise<Compiled> {
+  if (file && !isRecipe(file)) {
+    const state = await stateFrom(laws, file, side, null);
+    const compiled = compile(laws, state);
+    fits(compiled, state);
+    return compiled;
+  }
+  if (file) {
+    const recipe = await recipeIn(file);
+    return compile(laws, { side: side ?? recipe.side, knobs: { ...recipe.knobs, ...setSaid() } });
+  }
+  const compiled = compile(laws, { side: side ?? undefined });
+  return said.set ? compile(laws, { side: side ?? undefined, knobs: { ...compiled.knobs, ...setSaid() } }) : compiled;
 }
 
 const COMMANDS: Record<string, () => Promise<boolean | void>> = {
   async check() {
     const file = given(1, "The file with the laws"),
-      compiled = compile(readFileSync(file, "utf8"), { side: sideSaid() ?? 512, set }),
-      { about, form, notes, files } = compiled;
+      from = positionals[2] as string | undefined,
+      laws = readFileSync(file, "utf8"),
+      compiled = await looked(laws, from, sideSaid()),
+      { about, form, notes, files, knobs, ranges, authors } = compiled;
     for (const n of notes) print(`note: ${n}`);
     // How many numbers of each kind a cell has, without what every cell has
     const numbers = (what: (f: (typeof form)[number]) => boolean) =>
@@ -150,9 +185,25 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
           ("net" in f.lies && f.lies.of === "units"),
       );
     print(
-      `${nameOf(file)}: with ${about.side} x ${about.side} squares there is room for ${many(about.room)} cells, ${Math.round(about.memory / 1e6)} MB in all. A cell inherits ${many(genes)} number${genes === 1 ? "" : "s"}, and has or remembers ${others}`,
+      `${nameOf(file)}, ${await mark(laws)}${authors.length ? `, by ${authors.join(", ")}` : ""}: with ${about.side} x ${about.side} squares there is room for ${many(about.room)} cells, ${Math.round(about.memory / 1e6)} MB in all. A cell inherits ${many(genes)} number${genes === 1 ? "" : "s"}, and has or remembers ${others}`,
     );
     for (const f of compiled.facts()) print(`  ${f}`);
+    const names = Object.keys(ranges),
+      wide = Math.max(...names.map((n) => n.length)),
+      goes = ({ low, high, ...its }: Range) => `from ${written(low, its)} to ${written(high, its)}`,
+      far = Math.max(...names.map((n) => goes(ranges[n]).length));
+    if (names.length)
+      print(
+        from
+          ? "its knobs:"
+          : "a state of this world says where these knobs stand (here they stand in the middle, unless they are set):",
+      );
+    for (const n of names) {
+      const its = ranges[n];
+      print(
+        `  ${n.padEnd(wide)} = ${written(knobs[n], its).padEnd(8)}  ${goes(its).padEnd(far)}  ${its.about && `# ${its.about}`}`.trimEnd(),
+      );
+    }
     print("a state of this world has these lists:");
     const long = Math.max(...form.map((f) => f.name.length));
     for (const f of form) {
@@ -189,7 +240,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
       seed = whole("--seed", said.seed, null);
     if (!to && !said.picture) fail("Where should the state go? Or --picture FILE.png");
     const state = await stateFrom(laws, from, sideSaid(), seed),
-      compiled = compile(laws, { side: state.side, set }),
+      compiled = compile(laws, state),
       world = await openHere({ compiled, state, seed, pictures: !!said.picture });
     await world.go(steps);
     const now = await world.state({ genes: said.genes });
@@ -210,19 +261,19 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
       side = sideSaid(),
       seed = whole("--seed", said.seed, null),
       say = said.json ? () => {} : (line: string) => print(line),
-      compiled = compile(laws, { side: side ?? undefined, set }), // for mistakes and notes, before anything else is done
       out = said.out ?? mkdtempSync(join(tmpdir(), "logos-")),
       picture = join(out, `${nameOf(file)}.png`);
     if (!at.every((s, k) => s > (at[k - 1] ?? 0))) throw new Wrong("--at takes growing numbers of steps: 100,500,2000");
-    compiled.notes.forEach((n) => say(`note: ${n}`));
-    const state = await stateFrom(laws, from, side, seed);
+    const state = await stateFrom(laws, from, side, seed),
+      { notes } = compile(laws, state);
+    notes.forEach((n) => say(`note: ${n}`));
     say(`${(await card()).name}; ${state.side} x ${state.side} squares, ${many(state.cells)} cells at the beginning`);
-    for (const [knob, v] of Object.entries(set)) say(`${knob} is set to ${v}`);
+    for (const [knob, v] of Object.entries(setSaid())) say(`${knob} stands at ${v}`);
     const trial = await tryOut({
-      ...{ laws, state, at, seed, set, say, dark: !said["no-dark"] },
+      ...{ laws, state, at, seed, say, dark: !said["no-dark"] },
       picture: (file) => put(picture, file),
     });
-    if (said.json) print(JSON.stringify({ ...trial, notes: compiled.notes, picture }));
+    if (said.json) print(JSON.stringify({ ...trial, notes, picture }));
     else {
       print(`pictures: ${picture}`);
       print(trial.passed ? "PASSED" : `FAILED: ${trial.problems.join("; ")}`);
@@ -237,6 +288,8 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
     print(
       `${many(state.cells)} cells on ${state.side} x ${state.side} squares, step ${state.time}, ${state.seed === null ? "no seed" : `seed ${state.seed}`}, ${await mark(state)}`,
     );
+    const knobs = Object.entries(state.knobs);
+    if (knobs.length) print(`  its knobs: ${knobs.map(([name, v]) => `${name} = ${v}`).join(", ")}`);
     if (state.past)
       print(
         `  instead of the genes of all cells: ${many(state.lists["birth.mother"].data.length)} births, from ${many(state.lists["first.key"].data.length)} first cells on, under ${state.past.length} kind(s) of laws`,
@@ -257,16 +310,18 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
         if (at < 0) throw new Wrong(`--line takes "OLD => NEW", and there is no => in ${l}`);
         return [l.slice(0, at), l.slice(at + 2).replace(/^ /, "")];
       });
-    if (!said.set && !lines.length) fail('What is to be changed? --set KNOB=VALUE, or --line "OLD => NEW"');
+    if (said.set)
+      throw new Wrong(
+        "Where a knob stands isn't said by laws, but by a state or a recipe. `logos run LAWS STATE 0 OTHER --set KNOB=VALUE` writes a state in which it stands elsewhere.",
+      );
+    if (!lines.length) fail('What is to be changed? --line "OLD => NEW"');
     const old = readFileSync(file, "utf8"),
-      laws = change(old, { set, lines });
+      laws = change(old, { lines });
     for (const n of compile(laws).notes) warn(`note: ${n}`);
     if (!said.out) return void (await new Promise((done) => process.stdout.write(laws, done)));
     put(said.out, laws);
-    const { knobs, lines: others } = differences(old, laws);
     print(`${said.out}:`);
-    for (const k of knobs) print(`  ${k.name} = ${k.now}, instead of ${k.old}`);
-    for (const l of others) {
+    for (const l of differences(old, laws).lines) {
       for (const line of l.old) print(`  - ${line.trim()}`);
       for (const line of l.now) print(`  + ${line.trim()}`);
     }

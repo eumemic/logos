@@ -59,7 +59,8 @@ export interface Declared {
   rows?: Expr[];
 }
 export type Statement = { at: At } & (
-  | { t: "knob"; name: string; nameAt: At; value: Expr; low: Expr; high: Expr }
+  | { t: "knob"; name: string; nameAt: At; low: Expr; high: Expr }
+  | { t: "author"; name: string }
   | { t: "world" | "place" | "cell" | "show"; block: Statement[] }
   | { t: "setting"; name: string; value: Expr; by: Expr | null }
   | { t: "cells" | "places" | "glow"; by: Expr[] }
@@ -85,7 +86,8 @@ export type Statement = { at: At } & (
 export type Of<T extends Statement["t"], S = Statement> = S extends { t: infer U } ? (T extends U ? S : never) : never;
 
 interface Token {
-  kind: "number" | "name" | "sign" | "end" | "broken";
+  /** "words": the name of an author, whatever signs are in it. */
+  kind: "number" | "name" | "sign" | "words" | "end" | "broken";
   text: string;
   value?: number;
   bits?: boolean;
@@ -115,6 +117,7 @@ const KEYWORDS = new Set([
   "inherits",
   "remembers",
   "knob",
+  "author",
 ]);
 /** Habits from other languages, and what to write here. */
 const FOREIGN: Record<string, string> = {
@@ -142,10 +145,19 @@ export function split(line: string): [code: string, remark: string] {
   const at = line.indexOf("#");
   return at < 0 ? [line, ""] : [line.slice(0, at), line.slice(at)];
 }
+/** `author`, and whatever stands behind it up to a remark. Such a line begins at the very left. */
+const AUTHOR = /^author(?!\w)\s*/;
 /** Cuts one line into tokens. */
 export function tokens(text: string, line: number): Token[] {
   const out: Token[] = [],
-    [code] = split(text);
+    [code] = split(text),
+    [before] = AUTHOR.exec(code) ?? [],
+    who = before === undefined ? "" : code.slice(before.length).trimEnd();
+  if (before !== undefined)
+    return [
+      { kind: "name", text: "author", at: { line, from: 0, to: 6 } },
+      ...(who ? [{ kind: "words" as const, text: who, at: { line, from: before.length, to: before.length + who.length } }] : []),
+    ];
   TOKEN.lastIndex = 0;
   while (TOKEN.lastIndex < code.length) {
     const from = TOKEN.lastIndex,
@@ -306,6 +318,7 @@ function lines(text: string, mistakes: Mistake[]): Line[] {
   return root.block;
 }
 
+const areGlued = (a: Token, b: Token): boolean => a.at.line === b.at.line && a.at.to === b.at.from;
 /** Reads the tokens of one line, one after the other. */
 class Reader {
   t: Token[];
@@ -325,6 +338,10 @@ class Reader {
   }
   get next() {
     return this.t[this.k + 1] ?? this.end;
+  }
+  /** Whether nothing stands between this one and the one before. */
+  get glued() {
+    return areGlued(this.t[this.k - 1], this.now);
   }
   get over() {
     return this.k >= this.t.length;
@@ -467,15 +484,15 @@ function after(r: Reader): Expr {
   let a = primary(r);
   for (;;) {
     if (r.is("mod")) r.fail("`mod` stands in front of its two numbers.", MOD); // (no amount can have that name)
-    if (r.is("(") && a.t === "index" && r.now.at.from === r.t[r.k - 1].at.to) {
+    if (r.is("(") && a.t === "index" && r.glued) {
       const [args, end] = list(r, "(", ")"),
         at = span(a.at, end);
       a = { ...a, of: { t: "call", f: a.of, args, at }, at };
-    } else if (r.is("(") && ["name", "dot", "call"].includes(a.t) && r.now.at.from === r.t[r.k - 1].at.to) {
+    } else if (r.is("(") && ["name", "dot", "call"].includes(a.t) && r.glued) {
       const [args, end] = list(r, "(", ")");
       a = { t: "call", f: a, args, at: span(a.at, end) };
     } // the bracket has to stand right behind the name: `slag (1 - x)` isn't a call
-    else if (r.is("[") && r.now.at.from === r.t[r.k - 1].at.to) {
+    else if (r.is("[") && r.glued) {
       const [args, end] = list(r, "[", "]");
       if (args.length !== 1) r.fail("One place in a row at a time: food[2].", "", span(a.at, end));
       a = { t: "index", of: a, k: args[0], at: span(a.at, end) };
@@ -704,7 +721,7 @@ const BEGINNING: Record<string, string> = table({
 const MANY: Record<string, string> = table({ word: "a word", angle: "an angle", direction: "a direction" });
 
 const HELP = {
-  top: "Laws consist of remarks (#), knobs (knob bright = 0.01 from 0.001 to 0.1), formulas (x = ...), and the parts `world`, `place`, `cell` and `show`.",
+  top: "Laws consist of remarks (#), the names of those who have written them (author NAME), knobs (knob bright from 0.001 to 0.1), formulas (x = ...), and the parts `world`, `place`, `cell` and `show`.",
   world: "In `world` stand settings: room = 4, mutation = 5% by 0.3",
   place:
     "In `place` a line is `has NAME ...`, an arrow (-> grass at 0.01), a formula (x = ...), or `if ...` with arrows below it.",
@@ -713,6 +730,19 @@ const HELP = {
   show: "In `show` there are three lines at most: `cells by skin`, `places by grass, scent` and `glow by heat`. They only say what is worth looking at, and change nothing in the world.",
   step: "Here a line is a calculation (x = ...), an arrow (food -> energy at 0.1 * food), `if ...`, `every 2 steps`, or `think with 8 units ...`",
 };
+/** So long the name of an author can be. */
+const NAME = 80;
+/** Until version 0.2 knobs had their values in the laws. Whoever still writes one there is told where it belongs. */
+function withValue(r: Reader, name: string): never {
+  const all = r.t.slice(r.k + 1),
+    ends = all.findIndex((x) => x.text === "from"),
+    said = (some: Token[]) => some.map((x) => x.text).join(" "),
+    [value, rest] = ends < 0 ? [said(all), "from ... to ..."] : [said(all.slice(0, ends)), said(all.slice(ends))];
+  return r.fail(
+    "Laws only say between which numbers a knob can stand. Where it stands belongs to the state.",
+    `Write it like this: knob ${name} ${rest}. And in the recipe for a state: "knobs": { "${name}": ${/^[\d.e+-]+$/i.test(value) ? value : `"${value}"`} }`,
+  );
+}
 /** One line of a block, with what is indented below it. */
 type Where = keyof typeof HELP;
 function statement(line: Line, where: Where, mistakes: Mistake[]): Statement {
@@ -733,12 +763,23 @@ function statement(line: Line, where: Where, mistakes: Mistake[]): Statement {
     if (a === "knob") {
       r.k++;
       const n = r.name("the name of the knob");
-      r.want("=");
-      const v = expression(r);
-      r.want("from", "A knob says between which values it makes sense: knob bright = 0.01 from 0.001 to 0.1");
+      if (r.is("=")) withValue(r, n.text);
+      r.want("from", "A knob says between which numbers it can stand: knob bright from 0.001 to 0.1");
       const { v: low, to: high } = span2(r);
       r.done();
-      return alone({ t: "knob", name: n.text, nameAt: n.at, value: v, low, high, at: span(first, high.at) });
+      return alone({ t: "knob", name: n.text, nameAt: n.at, low, high, at: span(first, high.at) });
+    }
+    if (a === "author") {
+      r.k++;
+      const { kind, text, at } = r.now,
+        like = "One name on each line: author Ada Lovelace";
+      if (kind !== "words") r.fail("Whose name?", like, first);
+      r.k++;
+      if (/^[=(]/.test(text)) r.fail("`author` is a word of the language, take another name.", like, first);
+      if (!/[\p{L}\p{N}]/u.test(text)) r.fail("In this name there is no letter.", like, at);
+      if ([...text].length > NAME) r.fail(`A name has ${NAME} letters at most, and this one has ${[...text].length}.`, like, at);
+      r.done(like);
+      return alone({ t: "author", name: text, at: span(first, at) });
     }
     if ((a === "world" || a === "place" || a === "cell" || a === "show") && (r.t.length === 1 || b === ":")) {
       if (!line.block.length) mistakes.push(new Mistake(`There is nothing in this part.`, first, HELP[a]));
@@ -929,21 +970,35 @@ function block(all: Line[], kind: Where, mistakes: Mistake[]): Statement[] {
   });
 }
 
-/** The tree of a text. remarks: the first lines that begin with #. */
+/** The tree of a text. remarks: the first lines that begin with #, behind the names of authors or before them. */
 export function parse(text: string): { statements: Statement[]; mistakes: Mistake[]; remarks: string[] } {
   text = text.replaceAll("\r\n", "\n");
   const mistakes: Mistake[] = [],
     statements = block(lines(text, mistakes), "top", mistakes),
     remarks: string[] = [];
   for (const l of text.split("\n")) {
-    if (!l.startsWith("#")) {
-      if (l.trim()) break;
-      if (remarks.length) break;
-      continue;
-    }
-    remarks.push(l.replace(/^#\s?/, ""));
+    if (l.startsWith("#")) remarks.push(l.replace(/^#\s?/, ""));
+    else if (remarks.length || (l.trim() && !AUTHOR.test(l))) break;
   }
   return { statements, mistakes, remarks };
+}
+/** What a text says to a world: one statement on each line, without remarks, authors and needless spaces. That is a text of the same laws. */
+export function bare(text: string): string {
+  const out: string[] = [],
+    /** Only a bracket right behind a name, or behind another bracket, says something else there than behind a space. */
+    belongs = (a: Token, b: Token) =>
+      ["(", "["].includes(b.text) &&
+      ((a.kind === "name" && !KEYWORDS.has(a.text)) || [")", "]"].includes(a.text)) &&
+      areGlued(a, b),
+    put = (depth: number) => (l: Line) => {
+      if (l.tokens[0].text === "author") return;
+      out.push(
+        l.tokens.reduce((line, t, k, all) => line + (k && !belongs(all[k - 1], t) ? " " : "") + t.text, "  ".repeat(depth)),
+      );
+      l.block.forEach(put(depth + 1));
+    };
+  lines(text.replaceAll("\r\n", "\n"), []).forEach(put(0));
+  return `${out.join("\n")}\n`;
 }
 /** All mistakes as text, each with the line in which it is. */
 export function told(mistakes: Mistake[], text: string, file = ""): string {

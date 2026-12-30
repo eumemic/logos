@@ -66,7 +66,7 @@ test("numbers, rows, ranges and functions", () => {
 });
 test("the same recipe makes the same state, another seed another one", async () => {
   assert.equal(await mark(made({ seed: 3 })), await mark(made({ seed: 3 })));
-  assert.notEqual(await mark(made({ seed: 3 })), await mark(made({ seed: 4 })));
+  assert.notEqual(await mark(made({ seed: 3 })), await mark({ ...made({ seed: 4 }), seed: 3 }));
 });
 test("what is said about one list changes no other", () => {
   const a = made(),
@@ -163,7 +163,7 @@ test("refused: nothing about what cells live on", () => {
 for (const name of WORLDS)
   test(`${name}: its recipe fits to its laws`, async () => {
     const recipe = await recipeOf(name),
-      its = compile(lawsOf(name), { side: recipe.side });
+      its = compile(lawsOf(name), recipe);
     if ((recipe.side ?? 512) > 512) return assert.ok(its.about.room >= recipe.cells);
     assert.deepEqual(misfits(its, start(its, withoutRest(recipe))), []);
   });

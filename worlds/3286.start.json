@@ -2,6 +2,14 @@
   "side": 512,
   "cells": 400,
   "rest": 200,
+  "knobs": {
+    "grows": 0.06,
+    "upkeep": 0.012,
+    "graze": "25%",
+    "bite": "40%",
+    "crumbles": "0.2%",
+    "shelter": 4
+  },
   "place": {
     "grass": 0.5
   },

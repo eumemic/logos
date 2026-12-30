@@ -31,7 +31,6 @@ export interface TryOptions {
   /** The moments at which it is looked at, in steps from the first state. */
   at: number[];
   seed?: number | null;
-  set?: Record<string, number | string>;
   /** Also let it live without anything that comes from outside. If cells still live then, they make something out of nothing. */
   dark?: boolean;
   /** Hears what happens. */
@@ -127,17 +126,8 @@ function cameBack(counted: [number, number][], last: number): boolean {
   return later.some(([n], k) => n <= 2 * last && later.slice(k).some(([m]) => m > 10 * n));
 }
 
-export async function tryOut({
-  laws,
-  state,
-  at,
-  seed,
-  set = {},
-  dark = true,
-  say = () => {},
-  picture,
-}: TryOptions): Promise<Trial> {
-  const compiled = compile(laws, { side: state.side, set }),
+export async function tryOut({ laws, state, at, seed, dark = true, say = () => {}, picture }: TryOptions): Promise<Trial> {
+  const compiled = compile(laws, state),
     { about } = compiled,
     problems: string[] = [],
     life: Trial["life"] = [],
@@ -213,7 +203,11 @@ export async function tryOut({
   // Without what comes from outside everybody has to die, sooner or later
   let left: number | null = null;
   if (dark && last && !problems.length) {
-    const without = await openHere({ compiled: compile(laws, { side: state.side, set, dark: true }), state, seed });
+    const without = await openHere({
+      compiled: compile(laws, { side: state.side, knobs: state.knobs, dark: true }),
+      state,
+      seed,
+    });
     for (left = 1; left && without.time - from < steps;) {
       await without.go(Math.min(500, steps - (without.time - from)));
       left = await without.count();

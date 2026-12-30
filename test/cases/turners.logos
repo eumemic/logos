@@ -1,8 +1,8 @@
 # Particles that turn by how many others are left and right of them. Out of that alone come clumps that grow and fall apart.
 #
 # In every step each turns by half a turn, and a little more for each neighbour, to the side where more of them are; then it goes ahead.
-knob turns = 0.0472222 from 0 to 0.2     # by so much of a full turn for each neighbour
-knob sees  = 5         from 1 to 8       # as many squares away
+knob turns from 0 to 0.0944444     # by so much of a full turn for each neighbour
+knob sees  from 3 to 8             # as many squares away
 world
   room = 1
 place

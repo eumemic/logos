@@ -3,15 +3,16 @@
 # Each plant holds its leaves over a square nearby, the taller ones farther away. On each square the tallest take the light first, and what they leave goes to those below. A trunk costs more the taller it is. It is of wood, and stays when the plant is dead, but rots.
 # A climber has no trunk and pays for none: where there is enough wood it gets on top of everybody, elsewhere it lies on the ground, below all others, and gets too little light to live.
 # So tall ones starve low ones, climbers starve tall ones, and lose their hold when the wood of the dead has rotted.
+author eumemic
 
-knob bright = 0.015 from 0.005 to 0.05
-knob upkeep = 0.007 from 0.002 to 0.03
-knob trunk  = 0.001 from 0 to 0.01          # what each level of height costs
-knob dense  = 2     from 0.2 to 5           # how much light the leaves of one plant keep back
-knob rot    = 0.2%  from 0.02% to 5%        # which part of the wood is gone after a step
-knob hold   = 0.5   from 0 to 2             # how many trunks a square needs, so that climbers get on top
-knob flat   = 40%   from 0% to 100%         # which part of the light a climber can use that lies on the ground
-knob flip   = 5e-6  from 0 to 0.01          # how often a daughter climbs though her mother doesn't, or the other way round
+knob bright from 0.005 to 0.05
+knob upkeep from 0.002 to 0.03
+knob trunk  from 0 to 0.01          # what each level of height costs
+knob dense  from 0.2 to 5           # how much light the leaves of one plant keep back
+knob rot    from 0.02% to 5%        # which part of the wood is gone after a step
+knob hold   from 0 to 2             # how many trunks a square needs, so that climbers get on top
+knob flat   from 0% to 100%         # which part of the light a climber can use that lies on the ground
+knob flip   from 0 to 0.01          # how often a daughter climbs though her mother doesn't, or the other way round
 
 world
   room = 2

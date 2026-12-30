@@ -2,6 +2,13 @@
   "side": 512,
   "cells": 80000,
   "rest": 100,
+  "knobs": {
+    "bright": 0.015,
+    "upkeep": 0.01,
+    "rob": 0.3,
+    "enough": 0.6,
+    "swim": 0.05
+  },
   "cell": {
     "energy": 0.6
   }
