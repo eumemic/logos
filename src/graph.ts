@@ -20,7 +20,7 @@ export function afresh() {
   made = new Map();
   own = [];
 }
-/** Under which number a Num goes into others. Some constants are older than all worlds, and there can be something else with their number in this one. */
+/** Under which number a Num goes into others. Some constants are older than all worlds, and there can be something else with their number in this one. So whether 0 is always the same Num depends on what is worked out first in a world, and with that depends which calculations are found to be the same, and how some of them are rounded. That isn't beautiful, but there are worlds that are what they are because of it: whoever changes this, or makes other constants that are older than all worlds, changes them. (pairs.ts makes two, 1 and 0, in this order.) */
 const numberOf = (n: Num): number | string => {
   const now = own[n.id];
   return now === n || (now?.constant && n.constant && now.data === n.data && now.kind === n.kind) ? n.id : `old ${n.id}`;

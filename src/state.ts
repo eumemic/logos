@@ -211,10 +211,16 @@ const isFileOf = (state: State, file: Uint8Array): boolean => {
   const { bytes, long } = headOf(state);
   return file.length === bytes.length + long && bytes.every((v, k) => v === file[k]);
 };
-/** The same state as Logos writes it, without a seed: equal states are equal files then. If the file is that already, it comes back as it is. */
-export function plain(file: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
-  const state = { ...read(file, { lazy: true }), seed: null };
-  return isFileOf(state, file) ? file : write(state);
+/** The same state as Logos writes it, without a seed: equal states are equal files then. If the file is that already, it comes back as it is. `over`: if only the seed has to go, it goes from the file itself, which takes no memory for a second one. Whoever has read it lazily has to read what comes back. */
+export function plain(file: Uint8Array<ArrayBuffer>, { over = false } = {}): Uint8Array<ArrayBuffer> {
+  const state = read(file, { lazy: true }),
+    seedless = { ...state, seed: null };
+  if (isFileOf(seedless, file)) return file;
+  if (!over || !isFileOf(state, file)) return write(seedless);
+  const { bytes, long } = headOf(seedless);
+  file.copyWithin(bytes.length, file.length - long);
+  file.set(bytes);
+  return file.subarray(0, bytes.length + long);
 }
 /** Whether a file is byte for byte what Logos writes for this state, with its seed if it has one: so nothing else is hidden in it. */
 export const isPlain = (file: Uint8Array): boolean => isFileOf(read(file, { lazy: true }), file);

@@ -147,6 +147,18 @@ test("a file as Logos writes it, and the mark of a file", async () => {
   assert.deepEqual([file, write(state), other].map(isPlain), [true, true, false]);
   assert.equal(await mark(other), await mark(state));
 });
+test("the seed can go from a file itself", () => {
+  for (const seed of [1, 4294967295, null]) {
+    const file = write({ ...some(), seed }),
+      bare = write({ ...some(), seed: null }),
+      memory = file.slice(),
+      out = plain(memory, { over: true });
+    assert.deepEqual(out, bare);
+    assert.equal(out.buffer, memory.buffer);
+    assert.deepEqual(plain(file), bare);
+    assert.deepEqual(file, write({ ...some(), seed }), "otherwise nobody writes into it");
+  }
+});
 test("reading lazily gives the same", () => {
   const file = write(some()),
     lazy = read(file, { lazy: true });
