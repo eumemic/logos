@@ -19,8 +19,8 @@ import {
   listed,
   max,
   mul,
-  Net,
   need,
+  Net,
   nobody,
   node,
   Num,
@@ -33,6 +33,7 @@ import {
   seen,
   shifted,
   Soup,
+  spotAt,
   squaresWithin,
   sub,
   sum,
@@ -3050,7 +3051,7 @@ export function read(
             soup,
             spot: (k, off) => {
               const s = node("spot", [], 1, "f", k);
-              return off ? add(s, k === "x" ? off.x : off.y) : s;
+              return off ? spotAt(s, k === "x" ? off.x : off.y, dish) : s;
             },
             mem: new Names(),
           },
@@ -3059,7 +3060,7 @@ export function read(
       turn = of("place").filter((s) => ["arrow", "if", "else", "every"].includes(s.t));
       run(turn, env);
       const rule = new Rule(),
-        { after, flows } = flowing(env.arrows, { rule, start: own_ }),
+        { after, flows } = flowing(env.arrows, { rule, start: own_, side: dish }),
         finish = resolved(flows, (label) =>
           fail(`\`${nameOf(label)}\` depends on itself.`, env.arrows.find((a) => a.label === label)?.at),
         );

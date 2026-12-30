@@ -16,6 +16,7 @@ import {
   num,
   seen,
   shifted,
+  spotAt,
   sub,
   sum,
   TooDeep,
@@ -151,11 +152,11 @@ function inTurn(v: Num, met: Num): Num {
   );
 }
 /** Something that a place works out, as the place so far away works it out for itself. */
-const seenFrom = (v: Num, off: Num[], fail: (text: string) => never): Num =>
+const seenFrom = (v: Num, off: Num[], side: number, fail: (text: string) => never): Num =>
   rebuilt(v, (n) => {
     const there = (args: Num[]) => (args.length ? args : HERE).map((a, k) => add(a, off[k]));
     if (["here", "square", "look"].includes(n.op)) return node(n.op, there(n.args), n.shape, n.kind, n.data);
-    if (n.op === "spot") return add(n, off[n.data === "x" ? 0 : 1]);
+    if (n.op === "spot") return spotAt(n, off[n.data === "x" ? 0 : 1], side);
     if (["luck", "much", "strange"].includes(n.op))
       fail(
         n.op === "luck"
@@ -203,7 +204,13 @@ function part(wish: Num, have: Num): Num {
 /** Lets all arrows happen. rule: where takes, gifts, totals ... are written down, start: what there is, charge: hears how much work it is. Gives back what there is afterwards, what a daughter gets, and how much really flowed for each label. */
 export function settle(
   arrows: Arrow[],
-  { rule, start, fail, charge }: { rule: Rule; start: Amounts; fail: Fail; charge: (many: number, at: At) => void },
+  {
+    rule,
+    start,
+    side = 0,
+    fail,
+    charge,
+  }: { rule: Rule; start: Amounts; side?: number; fail: Fail; charge: (many: number, at: At) => void }, // `side`: how large the world is, for what places give to others
 ): { after: Amounts; child: Amounts; flows: Map<string, Num> } {
   const after: Amounts = new Map(start),
     child: Amounts = new Map(),
@@ -452,7 +459,7 @@ export function settle(
     change(
       after,
       t,
-      seenFrom(v, back, (text) => fail(text, a.muchAt ?? a.at)),
+      seenFrom(v, back, side, (text) => fail(text, a.muchAt ?? a.at)),
       1,
     );
   }

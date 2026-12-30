@@ -313,6 +313,15 @@ export function wayTo(who: Num): XY {
   return new XY(along("x"), along("y"));
 }
 
+/** The x or y of a square that lies so far from the own one, in a world with so many squares along each side. Beyond the edge the world goes on at its other side, and so do they. */
+export function spotAt(own: Num, off: Num, side: number): Num {
+  if (off.constant && off.data === 0) return own;
+  const there = add(own, off),
+    left = where(calc("<", there, -side / 2), add(there, side), there);
+  if (!off.constant) return where(calc(">", there, side / 2), sub(there, side), left);
+  return Number(off.data) < 0 ? left : where(calc(">", there, side / 2), sub(there, side), there);
+}
+
 // --- sums over the squares around
 
 /** The squares that a sum goes through: how far each is to the right, and how far down. */

@@ -173,6 +173,13 @@ add(
   }),
 );
 add(
+  "borders, and hills that know where they are",
+  closed("    a -> energy at 0.1 * a\n    energy -> b at 0.1 * energy", {
+    place:
+      "  low = abs(x + y) / side\n  a -> a(1, 0) at if x < side / 2 - 1 then 0.2 * a else 0\n  a -> a(-3, 2) at (0.5 + y / side) * 0.05 * a\n  row -> row(0, -1) at 0.1 * max(low - low(0, -1), 0) * row\n  b -> b(0, 1) at if y > 1 - side / 2 then 0.1 * b else 0\n",
+  }),
+);
+add(
   "rows whose things have different worth",
   closed(
     "    row -> row.next at if 0..4 < 4 then 0.1 * row else 0\n    row[4] -> energy at 0.2 * row[4]\n    energy -> row at 0.05 * softmax((0..4) * g)\n    row -> row.before at if 0..4 > 0 then 0.05 * row else 0",
