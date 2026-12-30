@@ -6,10 +6,10 @@ import { nearest, UNSEEN } from "./parse.ts";
 import { GENERATIONS, generationsIn, keysOf, PASTS, plan } from "./births.ts";
 import type { Births, Family, Past, Round } from "./births.ts";
 import { hash } from "./math.ts";
-import { lookedAt } from "./past.ts";
+import { genesOf, lookedAt } from "./past.ts";
 import type { Before } from "./past.ts";
 import { connectionAt, FRESH, geneAt, roundUp } from "./places.ts";
-import { EFFORT } from "./graph.ts";
+import { EFFORT, TooMuch } from "./graph.ts";
 import type { Carried, Gene, Net, Soup, Water } from "./graph.ts";
 import type { Compiled, NetPlaces } from "./compile.ts";
 import { VERSION as LAWS } from "./version.ts";
@@ -367,7 +367,7 @@ function readPast(text: unknown): Past[] | string {
 
 /** Whether a state holds births instead of the genes of all cells. */
 export const hasBirths = ({ lists }: State): boolean => "cell.birth" in lists;
-const isInherited = ({ lies }: Field) => "gene" in lies || ("net" in lies && lies.of !== "units"),
+export const isInherited = ({ lies }: Field): boolean => "gene" in lies || ("net" in lies && lies.of !== "units"),
   ofFirst = (name: string) => name.replace(/^cell\./, "first.");
 /** Which lists this state has to have: with births it is others. */
 function formFor({ form }: Compiled, state: State): Field[] {
@@ -430,8 +430,7 @@ function wrongBirths(compiled: Compiled, state: State, effort: number): string[]
         : `\`birth.mother\`: birth ${idle - F} leads to no living cell.`,
     ];
   const wrong: string[] = [],
-    inherited = ({ form }: Pick<Compiled, "form">) => new Map(form.filter(isInherited).map((f) => [f.name, f])),
-    now = inherited(compiled);
+    now = genesOf(compiled.form);
   let left = effort; // for all of them together
   for (const p of past) {
     const about = "The laws under which births have happened";
@@ -440,12 +439,15 @@ function wrongBirths(compiled: Compiled, state: State, effort: number): string[]
     try {
       then = lookedAt(p, compiled, left);
     } catch (e) {
-      return [`${about} are wrong: ${(e as Error).message}`];
+      return [
+        e instanceof TooMuch
+          ? `Its births have happened under ${past.length === 1 ? "laws that take" : `${past.length} laws, and all together take`} too long to read. Let the state hold all genes instead: \`logos run ... --genes\`, or world.state({ genes: true }).`
+          : `${about} are wrong: ${(e as Error).message}`,
+      ];
     }
     left -= then.work;
     if (!then.births) return [`${about} set genes from something else than genes and chance, so births don't say enough.`];
-    if (then.form === compiled.form) continue;
-    const old = inherited(then);
+    const old = then.genes;
     for (const name of new Set([...now.keys(), ...old.keys()])) {
       const [a, b] = [now.get(name), old.get(name)];
       if (!a || !b || a.kind !== b.kind || String(a.shape) !== String(b.shape))

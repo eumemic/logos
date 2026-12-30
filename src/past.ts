@@ -2,8 +2,9 @@
 import type { Past } from "./births.ts";
 import { compile } from "./compile.ts";
 import type { Compiled } from "./compile.ts";
-import { finished, paid } from "./graph.ts";
+import { finished, paid, TooMuch } from "./graph.ts";
 import { read } from "./laws.ts";
+import { isInherited } from "./state.ts";
 import type { Field } from "./state.ts";
 import { birthsSayAll } from "./wgsl.ts";
 
@@ -25,25 +26,33 @@ export function compiledPast(past: Text, now: Compiled): Compiled {
   return made;
 }
 
-/** What one has to know about them to say whether they fit: which lists a state had, and whether births say enough about genes. */
+/** What a gene was, or is: as what it is kept, how many numbers it has, and within which bounds they lie. */
+type Was = Pick<Field, "kind" | "shape" | "low" | "high">;
+/** Everything that cells inherit, by its name. */
+export const genesOf = (form: Field[]): Map<string, Was> =>
+  new Map(form.filter(isInherited).map(({ name, kind, shape, low, high }) => [name, { kind, shape, low, high }]));
+/** What one has to know about them to say whether they fit: what cells have inherited there, and whether births say enough about it. (Nothing else is remembered of laws: what reading them makes is large, and there can be many) */
 export interface Before {
-  form: Field[];
+  genes: Map<string, Was>;
   births: boolean;
 }
 const seen = new Map<string, Before>();
-/** The same, without any programs. `effort`: so much work it may take, as in `compile`. Says how much it was. */
+/** The same, without any programs. `effort`: so much work it may take, as in `compile`; if that isn't enough, it throws a TooMuch. Says how much it was. */
 export function lookedAt(past: Text, now: Compiled, effort: number): Before & { work: number } {
   const key = asText(past);
-  if (now.about.still && key === asText(now)) return { form: now.form, births: now.about.births, work: 0 };
+  if (now.about.still && key === asText(now)) return { genes: genesOf(now.form), births: now.about.births, work: 0 };
   const old = seen.get(key);
   if (old) return { ...old, work: 0 };
   if (seen.size > 99) seen.clear();
   try {
     const { laws, set, side } = past,
       { world, form } = read(laws, { set, side, effort }),
-      its = { form, births: birthsSayAll(world) };
+      its = { genes: genesOf(form), births: birthsSayAll(world) };
     seen.set(key, its);
     return { ...its, work: paid() };
+  } catch (e) {
+    if (paid() > effort) throw new TooMuch("There is no time to look at these laws.");
+    throw e;
   } finally {
     finished();
   }

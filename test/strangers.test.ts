@@ -356,7 +356,7 @@ test("the laws under which births have happened are read, too, but all of them t
   );
   assert.match(
     soon(4000, () => told(() => check(now, daughters(laws, before(11), 32, 32)))),
-    /^The laws under which births have happened are wrong: .*Too much has to be worked out/s,
+    /^Its births have happened under 32 laws, and all together take too long to read\. Let the state hold all genes instead/,
   );
 });
 test("whoever draws what strangers send can say how much that may take, and hears of it before it is too late", () => {
