@@ -1,6 +1,6 @@
 // What cells on the same square do to each other. A cell never sees another one, only sums over all of them. So an amount that depends on both ("a quarter of their energy, if my teeth fit their skin") has to be taken apart into products of
 // something that only I know and something that only they know: these can be added up over all cells of a square, and nobody has to look at anybody.
-import { calc, fromBelow, need, node, num, remembering, sub, TURNED, where } from "./graph.ts";
+import { calc, fromBelow, need, node, num, pay, remembering, sub, TURNED, where } from "./graph.ts";
 import type { Num } from "./graph.ts";
 import * as math from "./math.ts";
 
@@ -165,7 +165,7 @@ function boundsOf(n: Num, seen: NonNullable<Parameters<typeof bounds>[1]>): Boun
 }
 /** So many things that lie at places can be tried out together, and so many calculations may have to be done for that: more would take too long. */
 export const TRIED = 6;
-const TRIES = 5_000_000;
+const TRIES = 2_000_000;
 /** The most that this can be, however much lies at places: Infinity if nothing limits it, null if it depends on too much to find out. It is tried out with everything between nothing and very much, in pieces, and in each piece the bounds are certain. */
 export function highest(n: Num): number | null {
   const plain = bounds(n)[1];
@@ -182,7 +182,9 @@ export function highest(n: Num): number | null {
     FAR = 1e5,
     END = 1e7, // more than that never lies on a square
     cuts = [0, ...Array.from({ length: many }, (_, k) => math.exp(math.log(LOW) + (math.log(END / LOW) * k) / (many - 1)))];
-  if (many ** vars.length * need([n]).length > TRIES) return null;
+  const tries = many ** vars.length * need([n]).length;
+  if (tries > TRIES) return null;
+  pay(9 * tries);
   let most = -Infinity,
     near = -Infinity; // the most of all, and the most as long as there is less than FAR of everything
   const go = (k: number, seen: [Num, Bounds][], far: boolean) => {
@@ -231,6 +233,7 @@ export function rebuilt(n: Num, swap: (n: Num) => Num | null, done = new Map<Num
   const left = [n],
     open = new Set<Num>(); // their arguments come first
   for (let x = left.at(-1); x; x = left.at(-1)) {
+    pay(10);
     if (done.has(x)) {
       left.pop();
       continue;

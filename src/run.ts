@@ -60,6 +60,9 @@ export interface Options {
   format?: GPUTextureFormat | null;
 }
 
+/** So large the disc of a cell can be at most, in points from its middle to its edge, if so many cells are drawn: all discs together never cover more than four billion points. Otherwise very many cells at one place, seen from close by, would keep a card busy for a minute with a single picture. Whoever looks closer than that sees them smaller than they are. */
+export const largestDisc = (cells: number): number => Math.sqrt(4e9 / Math.PI / Math.max(cells, 1));
+
 /** The programs of a world, and how a step goes with them. */
 interface Programs {
   files: Compiled["files"];
@@ -501,16 +504,19 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   /** Its picture: the ground in the colours of what lies there, and every cell as a disc. */
   async function pictures(format: GPUTextureFormat) {
     const eye = buffer(32, U.UNIFORM | U.COPY_DST),
-      EYE = "struct Eye { at: vec2f, clip: vec2f, size: f32, soft: f32 }; @group(0) @binding(0) var<uniform> eye: Eye;",
+      EYE =
+        "struct Eye { at: vec2f, clip: vec2f, size: f32, soft: f32, span: f32 }; @group(0) @binding(0) var<uniform> eye: Eye;",
       discs = device.createShaderModule({
         code: `${EYE}
 struct Cell { place: vec2f, speed: vec2f, energy: f32, age: u32, alive: u32, colour: u32 };
 @group(0) @binding(1) var<storage, read> cells: array<Cell>;
+@group(0) @binding(2) var<storage, read> drawn: array<u32>;
 struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) tint: vec3f };
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
   let c = cells[i]; var o: Out; o.at = vec4f(9.0, 9.0, 9.0, 1.0); if (c.alive == 0u) { return o; }
   let uv = vec2f(f32(v & 1u), f32(v >> 1u)) * 2.0 - 1.0; let d = c.place / ${about.side}.0 - eye.at;
-  o.at = vec4f((d - round(d) + uv * eye.size) * eye.clip, 0.0, 1.0); o.uv = uv; o.tint = unpack4x8unorm(c.colour).rgb; return o; }
+  let size = min(eye.size, ${largestDisc(1)} / sqrt(f32(drawn[1])) / eye.span);
+  o.at = vec4f((d - round(d) + uv * size) * eye.clip, 0.0, 1.0); o.uv = uv; o.tint = unpack4x8unorm(c.colour).rgb; return o; }
 @fragment fn fs(o: Out) -> @location(0) vec4f {
   let r = length(o.uv); let a = 1.0 - smoothstep(1.0 - eye.soft, 1.0, r); return vec4f(o.tint * 1.2 * (1.0 - 0.45 * r * r) * a, a); }`,
       }),
@@ -526,7 +532,7 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) 
           layout: p.getBindGroupLayout(0),
           entries: resources.map((resource, binding) => ({ binding, resource })),
         }),
-      cells = ways.map((r) => seen(pipe, [{ buffer: eye }, { buffer: cellsIn(r, "cells") }]));
+      cells = ways.map((r) => seen(pipe, [{ buffer: eye }, { buffer: cellsIn(r, "cells") }, { buffer: drawn }]));
     let ground: { back: GPURenderPipeline; onto: GPUBindGroup; seen: GPUBindGroup } | null = null;
     if (about.ground) {
       const texture = device.createTexture({
@@ -566,7 +572,7 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
       q.writeBuffer(
         eye,
         0,
-        new Float32Array([x, y, (2 * span) / width, (-2 * span) / height, size, Math.min(0.9, 1.5 / (size * span)), 0, 0]),
+        new Float32Array([x, y, (2 * span) / width, (-2 * span) / height, size, Math.min(0.9, 1.5 / (size * span)), span, 0]),
       );
       const c = enc.beginComputePass();
       c.setBindGroup(0, life[room][side], [0]);

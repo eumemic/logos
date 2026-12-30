@@ -1,4 +1,5 @@
 // What one can say about a world before it lives: how far a scent reaches, and how much there would be of everything if there were no cells. For whoever writes worlds; nothing else depends on it.
+import { pay, TooMuch } from "./graph.ts";
 import type { Num, Water } from "./graph.ts";
 import * as math from "./math.ts";
 
@@ -98,6 +99,10 @@ class Plan {
     if (from.length === 3) return () => (v[i] = f(v[p], v[q], v[r]));
     return () => (v[i] = f(...from.map((x) => v[x])));
   }
+  /** How many numbers there are in it, those of rows each by itself. */
+  get many(): number {
+    return [...this.where.keys()].reduce((all, n) => all + n.shape, 0);
+  }
   run(): void {
     for (const step of this.steps) step();
   }
@@ -107,14 +112,16 @@ export function fixed(n: Num): any {
   try {
     const plan = new Plan(() => undefined), // (whatever depends on something isn't in CALC, so it stops here)
       at = plan.add(n);
+    pay(3 * plan.many + 30 * plan.where.size);
     plan.run();
     return plan.values[at];
-  } catch {
+  } catch (e) {
+    if (e instanceof TooMuch) throw e;
     return null;
   }
 }
 /** So many numbers are worked out for that at most. */
-const ENOUGH = 20_000_000;
+const ENOUGH = 10_000_000;
 /** How much of something there would be on a square after a while: the mean, the least and the most over the places that were tried, and the mean halfway. */
 interface Later {
   mean: number;
@@ -160,10 +167,7 @@ function later(waters: Water[], law: [{ water: Water }, Num][], side: number, fr
       });
     }
     // As long as it takes until something has gathered; but not longer than one can wait, however much there is to work out
-    const long = Math.min(
-      4000,
-      Math.ceil(ENOUGH / (some.length * [...plan.where.keys()].reduce((all, n) => all + n.shape, waters.length))),
-    );
+    const long = Math.min(4000, Math.ceil(ENOUGH / (some.length * (plan.many + waters.length))));
     for (let calm = false; step < long && !calm; step++) {
       calm = step > 0; // nothing changes any more
       for (square of some) {

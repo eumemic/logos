@@ -1,8 +1,8 @@
 // What cells have inherited, if a state holds births instead (births.ts): some of their genes, worked out again on a processor, birth after birth. A card does the same with all of them (`copy` in texts.ts, `Copying` in wgsl.ts), to the last bit. Here a number may differ in its last digit, which is good enough for looking at cells.
-import { AT_ONCE, chance, Columns, turn, worthOf } from "./columns.ts";
+import { Allowance, AT_ONCE, chance, Columns, turn, worthOf } from "./columns.ts";
 import type { Rows, Source, Turn } from "./columns.ts";
 import { ENTRY, plan } from "./births.ts";
-import { Gene, need, Net, Water } from "./graph.ts";
+import { finished, Gene, need, Net, paid, Water } from "./graph.ts";
 import type { Num } from "./graph.ts";
 import { hash } from "./math.ts";
 import { read } from "./laws.ts";
@@ -19,19 +19,27 @@ const decides = ({ splits, size }: WorldRule, gene: Gene): Num | null =>
 const genesIn = (ends: Num[]): Gene[] => need(ends).flatMap((n) => (n.op === "gene" ? [n.data as Gene] : []));
 
 /** These genes of all cells that live in a state with births. (Whoever hasn't checked the state gets Misfits if its births lead nowhere) */
-export function heirs(wanted: Gene[], state: State): Map<string, Rows> {
+export function heirs(wanted: Gene[], state: State, allowance = new Allowance()): Map<string, Rows> {
   const births = birthsOf(state),
-    { first, mother, who, past } = births,
-    // Places are used again as soon as nobody needs the genes there any more, as on a card. So this takes room for the living, however many have lived before
+    { first, mother, who, past } = births;
+  allowance.take(64 * mother.length); // (what `plan` writes down of each birth)
+  const // Places are used again as soon as nobody needs the genes there any more, as on a card. So this takes room for the living, however many have lived before
     room = who.length + Math.min(SPARE, mother.length + 1),
     { rounds, places } = plan(births, room),
     known = new Map<string, Read>(),
     // The laws under which births have happened; most often they are the same for all
     under = past.map(({ laws, side, set }) => {
       const key = JSON.stringify([laws, side, set]),
-        its = known.get(key) ?? read(laws, { side, set });
-      known.set(key, its);
-      return its;
+        old = known.get(key);
+      if (old) return old;
+      try {
+        const its = read(laws, { side, set, effort: allowance.effort });
+        allowance.work(paid());
+        known.set(key, its);
+        return its;
+      } finally {
+        finished();
+      }
     }),
     names = new Set(wanted.map((g) => g.name)),
     taken = rounds.reduce((sum, r) => sum + r.births.length / ENTRY, 0),
@@ -53,13 +61,15 @@ export function heirs(wanted: Gene[], state: State): Map<string, Rows> {
   const genes = new Map<string, Rows & { all: Uint16Array }>();
   for (const name of names) {
     const { kind, data, bits } = state.lists[`first.${name}`],
-      row = data.length / first.length,
-      all = new Uint16Array(room * row);
+      row = data.length / first.length;
+    allowance.take(2 * room * row);
+    allowance.work(6 * mother.length * row);
+    const all = new Uint16Array(room * row);
     if (bits) all.set(bits);
     else for (let k = 0; k < data.length; k++) all[k] = kind === "U16" ? data[k] : kept(data[k]);
     genes.set(name, { all, row, worth: kind === "U16" ? null : worthOf(), at: places });
   }
-  const bear = under.map((its) => birth(its, state, genes)),
+  const bear = under.map((its, p) => birth(its, state, genes, allowance, past[p].births)),
     t = turn(),
     daughters = new Uint32Array(AT_ONCE);
   for (const { past: p, births: some } of rounds) {
@@ -84,6 +94,8 @@ function birth(
   { world, form }: Read,
   state: State,
   genes: Map<string, Rows & { all: Uint16Array }>,
+  allowance: Allowance,
+  many: number,
 ): (t: Turn, daughters: Uint32Array) => void {
   const all = world.parts.filter((p): p is Gene | Net => p instanceof Gene || p instanceof Net),
     ours = all.filter((g): g is Gene => g instanceof Gene && genes.has(g.name)),
@@ -96,7 +108,7 @@ function birth(
     ends = ours.flatMap((g) => decides(world, g) ?? []),
     // (here a cell is called by its place)
     inherited = new Map(ours.map((g): [Gene, Rows] => [g, { ...genes.get(g.name)!, at: undefined }])),
-    source: Source = { form, rate: world.rate, state, seed: 0, inherited },
+    source: Source = { form, rate: world.rate, state, seed: 0, inherited, allowance, usual: new Map() },
     columns = new Columns(ends, source),
     // Now and then two substances trade places in all genes that have a number for each
     among = Math.max(...world.waters.map((w) => (w instanceof Water && !w.turns ? w.n : 1))),
@@ -109,6 +121,7 @@ function birth(
         ? { g, its, row, set: by!, k, moved: null, by }
         : { g, its, row, set: null, k, moved: swap ? trading(g, among, world) : null, by };
     });
+  allowance.work(columns.many * many);
   return (t, daughters) => {
     columns.work(t);
     for (const { g, its, row, set, k, moved, by } of ways) {

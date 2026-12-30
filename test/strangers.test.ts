@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GENERATIONS, keysOf } from "../src/births.ts";
 import { compile } from "../src/compile.ts";
+import type { Compiled } from "../src/compile.ts";
+import { TooMuch } from "../src/graph.ts";
 import { Mistakes } from "../src/laws.ts";
 import { picture } from "../src/picture.ts";
 import { openSlowly } from "../src/software.ts";
@@ -40,7 +42,7 @@ const soon = <T>(most: number, f: () => T): T => {
   assert.ok(took < most, `${Math.round(took)} ms`);
   return out;
 };
-const tried = (laws: string) => told(() => compile(laws, { side: 64 }));
+const tried = (laws: string, side = 64) => told(() => compile(laws, { side }));
 
 // ---------- laws
 
@@ -54,50 +56,97 @@ test("formulas that double fill nobody's memory", () => {
       TOO_MUCH,
     );
 });
-test("sums over many squares again and again would keep a card busy for too long", () => {
-  const laws = (n: number) =>
-    world({
-      place: "  has mud[128]",
-      step: `${lines(n, (k) => `    v${k} = sum(sum(mud(there) * ${k + 1}.5, there within 8))`)}\n    fear = ${Array.from({ length: n }, (_, k) => `v${k}`).join(" + ")}`,
-    });
-  assert.equal(tried(laws(3)), "");
+/** Something that takes a card long to work out for a single cell or square: so many sums over 197 squares of 128 numbers. */
+const sums = (many: number): string =>
+  Array.from({ length: many }, (_, k) => `sum(sum(mud(there) * ${k + 1}.5, there within 8))`).join(" + ");
+test("nobody keeps a card busy for seconds with one step: all passes count, with everything that they call, for as many cells as there can be", () => {
+  const cell = (many: number) => world({ place: "  has mud[128]", step: `    fear = ${sums(many)}` }),
+    place = (many: number) => world({ place: `  has mud[128]\n  -> food[0] at 0.01 * (1 - food[0]) * tanh(${sums(many)})` }),
+    // Cells that know of others what these know of others: a pass for each
+    passes = (many: number) =>
+      world({
+        place: "  has mud[128]",
+        cell: `  m0 = ${sums(3)}\n${lines(many, (k) => `  m${k + 1} = sum(other.m${k}) * 0.001`)}`,
+        step: `    fear = m${many}`,
+      }),
+    // The same sum, but behind a function that is called: words in a soup are looked up one by one
+    called = (many: number) =>
+      world({
+        step: `    fear = ${Array.from({ length: many }, (_, k) => `sum(sum(soup(there)[(0..127) + ${k + 1}]), there within 8)`).join(" + ")}`,
+      });
+  for (const laws of [cell, place, passes, called]) {
+    assert.equal(
+      soon(3000, () => tried(laws(1), 256)),
+      "",
+      String(laws),
+    );
+    assert.match(
+      soon(3000, () => tried(laws(60), 512)),
+      TOO_MUCH,
+      String(laws),
+    );
+  }
+  // On little ground there is time for more
+  assert.equal(tried(cell(30), 32), "");
+  assert.match(tried(cell(30), 1024), TOO_MUCH);
+});
+test("the same goes for what one sees", () => {
+  const show = (much: string) => world({ place: "  has mud[128]", show: `show\n  cells by ${much}\n  places by ${much}` });
+  assert.equal(tried(show("sum(grass(there), there within 8)")), "");
   assert.match(
-    soon(6000, () => tried(laws(90))),
+    soon(3000, () => tried(show(sums(90)))),
     TOO_MUCH,
   );
 });
-test("the same goes for what places do, and for what one sees", () => {
-  const long = (n: number) =>
-      Array.from({ length: n }, (_, k) => `sum(sum(mud(there) * ${k + 1}.5, there within 8))`).join(" + "),
-    place = (much: string) => world({ place: `  has mud[128]\n  -> food[0] at 0.01 * (1 - food[0]) * tanh(${much})` }),
-    show = (much: string) => world({ place: "  has mud[128]", show: `show\n  cells by ${much}\n  places by ${much}` });
-  for (const laws of [place, show]) {
-    assert.equal(tried(laws("sum(grass(there), there within 8)")), "");
-    assert.match(
-      soon(6000, () => tried(laws(long(90)))),
-      TOO_MUCH,
-    );
-  }
-});
 test("what comes from outside may depend on six things, but nobody tries out for minutes where it ends", () => {
   const things = [..."abcdef"],
-    laws = (long: number) => {
-      const parts = Array.from({ length: long }, (_, j) => {
-        const inner = Array.from({ length: 30 }).reduce<string>((s, _, k) => `sin(${s}*${things[k % 6]}+${j})`, "x");
-        return `  p${j + 1}(x) = ${inner}`;
+    wave = (long: number) => Array.from({ length: long }).reduce<string>((s, _, k) => `sin(${s} * ${things[k % 6]})`, "a"),
+    limited = things.map((x) => `max(${x} * (1 - ${x}), 0)`).join(" * "),
+    laws = (long: number, arrows = 1) =>
+      world({
+        place: `  has a, b, c, d, e, f\n  m = ${limited}\n${lines(arrows, (k) => `  -> ${things[k % 6]} at 0.1 * m * (${k + 2} + ${wave(long)})`)}`,
       });
-      const all = parts.reduce((s, _, j) => `p${j + 1}(${s})`, "a");
-      return world({
-        place: `  has a, b, c, d, e, f\n  m = ${things.map((x) => `max(${x} * (1 - ${x}), 0)`).join(" * ")}\n${parts.join("\n")}\n  -> a at 0.1 * m * (2 + ${all})`,
-      });
-    };
   assert.equal(
-    soon(6000, () => tried(laws(1))),
+    soon(2000, () => tried(laws(3))),
     "",
   );
   assert.match(
-    soon(6000, () => tried(laws(4))),
+    soon(2000, () => tried(laws(60))),
     /^How much of `a` comes from outside depends on too much at once/,
+  );
+  // Many arrows of which each could be tried out by itself
+  assert.match(
+    soon(3000, () => tried(laws(3, 200))),
+    TOO_MUCH,
+  );
+});
+test("small laws don't make large programs, and nothing is worked out again and again before the world begins", () => {
+  // Each amount at places has a law of its own, and all of them are long
+  const lights = (many: number) =>
+      `place\n  has grass\n${lines(many, (k) => `  has a${k} fades 1%`)}\n${doubles(10, "sin(x * k + time)")}\n  if x < 9999\n    q = 0.001 * sigmoid(h10(1))\n${lines(many, (k) => `    -> a${k} at q`)}\n  -> grass at 0.01 * (1 - grass)\ncell\n  has energy\n  each step\n    grass -> energy at 0.1 * grass\n  divides when energy > 1\n  dies when energy = 0\n`,
+    // What a unit is worth is known before, but has to be worked out for each arrow
+    shares = (many: number) =>
+      world({
+        place: "  has mud[128]",
+        cell: `  has load[128]\n${doubles(11, "sin((0..127) * k)")}`,
+        step: `    q = 0.001 * sigmoid(h11(1))\n${lines(many, (k) => `    mud -> q load at 0.0001${k} * mud`)}`,
+      });
+  for (const laws of [lights, shares]) {
+    assert.equal(
+      soon(3000, () => tried(laws(1))),
+      "",
+      String(laws),
+    );
+    assert.match(
+      soon(3000, () => tried(laws(400))),
+      TOO_MUCH,
+      String(laws),
+    );
+  }
+  // A server that takes laws from everybody can allow less
+  assert.match(
+    told(() => compile(lights(5), { side: 64, effort: 1e6 })),
+    TOO_MUCH,
   );
 });
 test("what will lie at places is only looked at for a while, however much there is to work out", () => {
@@ -260,6 +309,107 @@ test("genes that follow from very many generations are refused, before anybody w
     soon(3000, () => drawn(GENERATIONS + 1)),
     /generations, and 50,000 are the most/,
   );
+});
+/** Cells of which each is a daughter of the first one, born under laws of its own. `cells`: how many of them live. */
+function daughters(laws: string, before: (k: number) => string, cells: number, pasts: number, side = 32): State {
+  const c = compile(laws, { side }),
+    each = cells / pasts,
+    past = Array.from({ length: pasts }, (_, k) => ({ logos: VERSION, laws: before(k), side, seed: 1, births: each })),
+    whole = (data: Uint32Array): List => ({ kind: "U32", shape: [data.length], data: Uint32Array.from(data) }),
+    first = Uint32Array.of(7),
+    mother = new Uint32Array(cells),
+    step = Uint32Array.from({ length: cells }, (_, b) => b),
+    keys = keysOf({ first, mother, step, who: new Uint32Array(0), past }),
+    lists: Record<string, List> = {};
+  for (const f of c.form) {
+    const gene = "gene" in f.lies;
+    if (!gene && f.usual !== undefined) continue;
+    const shape = f.shape.map((n) => (n === "side" ? side : n === "cells" ? (gene ? 1 : cells) : (n as number))),
+      data = new Float32Array(shape.reduce((a, b) => a * b, 1)).fill(0.5);
+    lists[gene ? f.name.replace("cell.", "first.") : f.name] = {
+      kind: f.kind,
+      shape,
+      data: f.kind === "U16" ? new Uint16Array(data) : data,
+    };
+  }
+  return {
+    ...{ side, cells, time: cells, seed: 1, past },
+    lists: {
+      ...lists,
+      "first.key": whole(first),
+      "first.kin": { kind: "F16", shape: [1], data: Float32Array.of(0.5) },
+      "birth.mother": whole(mother),
+      "birth.step": whole(step),
+      "cell.birth": whole(Uint32Array.from({ length: cells }, (_, k) => k + 1)),
+      "cell.key": whole(keys.slice(1)),
+    },
+  };
+}
+test("the laws under which births have happened are read, too, but all of them together may take no longer than those of one world", () => {
+  const laws = world({ step: "    speed = (teeth, 0)" }),
+    before = (long: number) => (k: number) =>
+      world({ cell: doubles(long, `sin(teeth * k + ${k})`), step: `    speed = (h${long}(1), 0)` }),
+    now = compile(laws, { side: 32 });
+  assert.equal(
+    soon(3000, () => told(() => check(now, daughters(laws, before(3), 32, 32)))),
+    "",
+  );
+  assert.match(
+    soon(4000, () => told(() => check(now, daughters(laws, before(11), 32, 32)))),
+    /^The laws under which births have happened are wrong: .*Too much has to be worked out/s,
+  );
+});
+test("whoever draws what strangers send can say how much that may take, and hears of it before it is too late", () => {
+  const draw = (laws: string, state: (c: Compiled) => State, side: number) => {
+    const c = compile(laws, { side }),
+      its = state(c),
+      before = process.memoryUsage().arrayBuffers;
+    let said = "drawn";
+    soon(1500, () => {
+      try {
+        picture(c, its, { width: 1200, height: 900, effort: 40e6, memory: 40e6 });
+      } catch (e) {
+        if (!(e instanceof TooMuch)) throw e;
+        said = e.message;
+      }
+    });
+    assert.ok(process.memoryUsage().arrayBuffers - before < 150e6);
+    return said;
+  };
+  const many = (cells: number) => (c: Compiled) => start(c, { side: c.side, cells, cell: { energy: 0.5 } }),
+    // Colours that depend on a gene out of a large table, which has to be worked out for each cell
+    table = world({ top: "world\n  room = 42", cell: "  inherits claws[32][128]", show: "show\n  cells by claws[0][0]" }),
+    // Lists that somebody has left out, and that have to be made for the picture
+    names = Array.from({ length: 100 }, (_, k) => `f${k}`),
+    ties = world({
+      top: "world\n  room = 42",
+      cell: `${names.map((x) => `  remembers ${x} cell`).join("\n")}\n  s = ${names.map((x) => `(if ${x} then 1 else 0)`).join(" + ")}`,
+      step: names.map((x) => `    ${x} = met`).join("\n"),
+      show: "show\n  cells by s",
+    }),
+    without = (cells: number) => (c: Compiled) => {
+      const state = many(cells)(c);
+      for (const x of names) delete state.lists[`cell.${x}`];
+      return state;
+    },
+    // Colours of places that take long to work out, on much ground
+    ground = (long: number) =>
+      world({ show: `show\n  places by h${long}(1)`, cell: "" }).replace(
+        "  -> grass at",
+        `${doubles(long, "sin(grass * k)")}\n  -> grass at`,
+      );
+  assert.equal(
+    draw(table, () => daughters(table, () => table, 100, 1, 64), 64),
+    "drawn",
+  );
+  assert.match(
+    draw(table, () => daughters(table, () => table, 20_000, 1, 64), 64),
+    /too much memory|too long/,
+  );
+  assert.equal(draw(ties, without(2000), 128), "drawn");
+  assert.match(draw(ties, without(200_000), 128), /too much memory/);
+  assert.equal(draw(ground(3), many(10), 512), "drawn");
+  assert.match(draw(ground(9), many(10), 1024), /too long/);
 });
 test("a picture of very many large discs, all at one place, is drawn soon", () => {
   const full = compile(world({ top: "world\n  room = 60" }), { side: 32 }),

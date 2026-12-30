@@ -15,10 +15,27 @@ let made = new Map<string, Num>(),
   own: Num[] = [], // all of them, by their numbers
   things = new WeakMap<object, number>(),
   count = 0;
-/** Forgets everything. To be called before each world. */
-export function afresh() {
+export class TooMuch extends Error {}
+/** So much work it may take to compile the laws of a world, in steps of which a processor does a hundred millions in a second or so. (Those that there are need 5 millions at most.) One can't just stop after a second: on some servers clocks stand still while a program works. */
+export const EFFORT = 100_000_000;
+let spent = 0,
+  enough = Infinity;
+/** Counts work. Whatever could take long calls this, for all that is done for one world counts together. */
+export function pay(work: number): void {
+  if ((spent += work) > enough) throw new TooMuch(`${enough} steps of work are the most for one world.`);
+}
+/** How much work there was since the last world was begun. */
+export const paid = (): number => spent;
+/** Forgets everything. To be called before each world. `effort`: so much work it may take. */
+export function afresh(effort: number) {
   made = new Map();
   own = [];
+  spent = 0;
+  enough = effort;
+}
+/** The world is done: nobody counts any more what is done with it. */
+export function finished(): void {
+  enough = Infinity;
 }
 /** Under which number a Num goes into others. Some constants are older than all worlds, and there can be something else with their number in this one. So whether 0 is always the same Num depends on what is worked out first in a world, and with that depends which calculations are found to be the same, and how some of them are rounded. That isn't beautiful, but there are worlds that are what they are because of it: whoever changes this, or makes other constants that are older than all worlds, changes them. (pairs.ts makes two, 1 and 0, in this order.) */
 const numberOf = (n: Num): number | string => {
@@ -55,7 +72,6 @@ export const DEEPEST = 1000;
 export class TooDeep extends Error {}
 /** So many calculations can go into one world. Those that there are have some 1,500. Without an end to that a few hundred bytes could fill the memory of whoever compiles them, and keep a computer busy for hours. */
 const MOST = 50_000;
-export class TooMuch extends Error {}
 const keyOf = (d: any): string =>
   d === null || typeof d !== "object"
     ? typeof d + String(d)
@@ -64,6 +80,7 @@ const keyOf = (d: any): string =>
       : `#${things.get(d) ?? (things.set(d, ++count), count)}`;
 /** The Num with these properties. If no shape is given, it is that of the arguments. */
 export function node(op: string, args: Num[] = [], shape: number | null = null, kind: NumKind = "f", data: any = null): Num {
+  pay(30);
   let key = `${op} ${kind} ${shape} ${keyOf(data)}`;
   for (const a of args) key += ` ${own[a.id] === a ? a.id : numberOf(a)}`;
   const old = made.get(key);
@@ -73,6 +90,7 @@ export function node(op: string, args: Num[] = [], shape: number | null = null, 
     if (wide.size > 1) throw new Error(`These rows have different lengths: ${[...wide].sort((a, b) => a - b).join(" and ")}`);
     shape = wide.size ? [...wide][0] : 1;
   }
+  pay(500);
   const n = new Num(op, args, shape, kind, data, own.length);
   own.push(n);
   if (own.length > MOST) throw new TooMuch(`${MOST} calculations can go into one world.`);
@@ -96,6 +114,7 @@ export function need(
     out.push(n);
   };
   for (const n of ends) visit(n);
+  pay(10 * seen.size);
   return out;
 }
 

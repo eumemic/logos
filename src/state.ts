@@ -6,8 +6,10 @@ import { nearest, UNSEEN } from "./parse.ts";
 import { GENERATIONS, generationsIn, keysOf, PASTS, plan } from "./births.ts";
 import type { Births, Family, Past, Round } from "./births.ts";
 import { hash } from "./math.ts";
-import { compiledPast } from "./past.ts";
+import { lookedAt } from "./past.ts";
+import type { Before } from "./past.ts";
 import { connectionAt, FRESH, geneAt, roundUp } from "./places.ts";
+import { EFFORT } from "./graph.ts";
 import type { Carried, Gene, Net, Soup, Water } from "./graph.ts";
 import type { Compiled, NetPlaces } from "./compile.ts";
 import { VERSION as LAWS } from "./version.ts";
@@ -395,7 +397,7 @@ export const birthsOf = ({ lists, past = [] }: State): Births => ({
   past,
 });
 /** What is wrong with births, as far as one can say without working out any genes: do they lead to these cells, and have they happened under laws that fit? */
-function wrongBirths(compiled: Compiled, state: State): string[] {
+function wrongBirths(compiled: Compiled, state: State, effort: number): string[] {
   const births = birthsOf(state),
     { first, mother, who, past } = births,
     F = first.length,
@@ -427,19 +429,21 @@ function wrongBirths(compiled: Compiled, state: State): string[] {
         : `\`birth.mother\`: birth ${idle - F} leads to no living cell.`,
     ];
   const wrong: string[] = [],
-    inherited = (c: Compiled) => new Map(c.form.filter(isInherited).map((f) => [f.name, f])),
+    inherited = ({ form }: Pick<Compiled, "form">) => new Map(form.filter(isInherited).map((f) => [f.name, f])),
     now = inherited(compiled);
+  let left = effort; // for all of them together
   for (const p of past) {
     const about = "The laws under which births have happened";
     if (p.logos !== LAWS) return [`${about} are for version ${p.logos} of Logos, and this is version ${LAWS}.`];
-    let then: Compiled;
+    let then: Before & { work: number };
     try {
-      then = compiledPast(p, compiled);
+      then = lookedAt(p, compiled, left);
     } catch (e) {
       return [`${about} are wrong: ${(e as Error).message}`];
     }
-    if (!then.about.births) return [`${about} set genes from something else than genes and chance, so births don't say enough.`];
-    if (then === compiled) continue;
+    left -= then.work;
+    if (!then.births) return [`${about} set genes from something else than genes and chance, so births don't say enough.`];
+    if (then.form === compiled.form) continue;
     const old = inherited(then);
     for (const name of new Set([...now.keys(), ...old.keys()])) {
       const [a, b] = [now.get(name), old.get(name)];
@@ -497,11 +501,15 @@ function outside(l: List, f: Field, side: number): [first: number, many: number]
 /** How many squares a world can have along each side. */
 export const SIDES = "32, 64, 128, 256, 512, 1024, 2048 or 4096";
 export const isSide = (side: number): boolean => side >= 32 && side <= 4096 && Number.isInteger(Math.log2(side));
-/** Everything in which a state doesn't fit to laws that have been compiled for its size, 40 things at most; an empty list if it fits. */
-export function misfits(compiled: Compiled, state: State): string[] {
-  return allMisfits(compiled, state).slice(0, 40);
+interface Looking {
+  /** So much work it may take to read the laws under which births have happened, all of them together, as in `compile`. */
+  effort?: number;
 }
-function allMisfits(compiled: Compiled, state: State): string[] {
+/** Everything in which a state doesn't fit to laws that have been compiled for its size, 40 things at most; an empty list if it fits. */
+export function misfits(compiled: Compiled, state: State, { effort = EFFORT }: Looking = {}): string[] {
+  return allMisfits(compiled, state, effort).slice(0, 40);
+}
+function allMisfits(compiled: Compiled, state: State, effort: number): string[] {
   const { about } = compiled,
     form = formFor(compiled, state),
     counts = { ...state, first: state.lists["first.key"]?.shape[0], births: state.lists["birth.mother"]?.shape[0] },
@@ -571,11 +579,11 @@ function allMisfits(compiled: Compiled, state: State): string[] {
       );
     }
   }
-  return wrong.length || !hasBirths(state) ? wrong : wrongBirths(compiled, state);
+  return wrong.length || !hasBirths(state) ? wrong : wrongBirths(compiled, state, effort);
 }
 /** Refuses a state that doesn't fit, with all that is wrong. */
-export function check(compiled: Compiled, state: State): State {
-  const wrong = misfits(compiled, state);
+export function check(compiled: Compiled, state: State, options: Looking = {}): State {
+  const wrong = misfits(compiled, state, options);
   if (wrong.length) throw new Misfits(wrong);
   return state;
 }

@@ -19,6 +19,7 @@ import {
   isStored,
   need,
   Net,
+  pay,
   Soup,
   TooMuch,
   XY,
@@ -599,8 +600,6 @@ function check(world: WorldRule, layout: Layout, rule: Rule) {
 /** What the passes of a file have in common: what is declared in front of them, each thing once, and rows of constants, which have names. */
 class Shared {
   prefix: string;
-  /** How long the passes are together. */
-  long = 0;
   declared = new Set<string>();
   rows = new Map<string, string>();
   /** For how many words at a time somebody asks how much there is of all others. */
@@ -758,8 +757,9 @@ class Lines {
   }
 }
 
-/** So many characters a program may have. (Those that there are have 160,000 at most.) What a card has to do for them grows faster than they do: with a million it would be minutes. */
-const LONGEST = 1_000_000;
+/** So many characters the programs of a world may have together, and so many they have so far. (Those that there are have 160,000 at most.) What a card has to do for them grows faster than they do: with a million it would be minutes. */
+const LONGEST = 600_000;
+let long = 0;
 /** A pass while it is written: its lines so far, and the names of the numbers that are known. */
 class Pass {
   layout: Layout;
@@ -797,7 +797,8 @@ class Pass {
   }
   say(line: string) {
     this.lines.push(this.indent + line);
-    if ((this.shared.long += line.length) > LONGEST) throw new TooMuch(`${LONGEST} characters are the most for a program.`);
+    pay(10 * line.length);
+    if ((long += line.length) > LONGEST) throw new TooMuch(`${LONGEST} characters are the most for the programs of a world.`);
   }
 
   // --- numbers
@@ -1672,6 +1673,11 @@ const setByGenes = (layout: Layout, { child }: Divided): [Gene, Num][] =>
 /** Whether all that a new cell inherits follows from its mother's genes, chance and the step. */
 const followsFromGenes = (layout: Layout, born: Divided): boolean =>
   [...layout.genes.keys()].filter((gene) => born.child.has(gene.name)).length === setByGenes(layout, born).length;
+/** The same for laws of which nobody needs the programs: whether births say enough about the genes in a world like this. */
+export function birthsSayAll(world: WorldRule): boolean {
+  const layout = new Layout({ ...world, still: true, memory: 1 }, world.lives.rule);
+  return !world.splits.from && followsFromGenes(layout, world.splits);
+}
 /** Works out what a birth changes, and gives back the lines that do it, for when it is certain that there is one. Rows are worked out before anything is
  *  stored, because they may depend on what the mother has carried so far. */
 function birth(pass: Alone, layout: Layout, { rule, away, mine, child }: Divided): string[] {
@@ -1953,7 +1959,7 @@ function headsOf(layout: Layout): Heads {
 
 // ---------- what run.ts and state.ts have to know
 
-function aboutOf(world: WorldRule, layout: Layout, law: boolean): Omit<About, "dish" | "busy"> {
+function aboutOf(world: WorldRule, layout: Layout, law: boolean): Omit<About, "dish" | "work"> {
   const { side, cells, room, words, state, soup, waters } = layout,
     sizes = sizesOf(layout),
     largest = Math.max(...Object.values(sizes));
@@ -2044,6 +2050,7 @@ function settingsOf(rate: number, tables: Map<string, number[]>): number[] {
  *  Gives back { files: { water, cells, ... }, about, places }: the text of each program, what run.ts has to know about them, and where everything lies in memory, for state.ts.
  */
 export function write(world: WorldRule): { files: Record<string, string>; about: About; places: Places } {
+  long = 0;
   const layout = new Layout(world, world.lives.rule),
     lived = { ...world.lives, rule: withTaken(world.lives.rule) };
   check(world, layout, lived.rule);
@@ -2064,30 +2071,45 @@ export function write(world: WorldRule): { files: Record<string, string>; about:
   for (const [name, text] of Object.entries(files)) files[name] = strict(whole(text));
   files.view = whole(viewFile(layout, world.view, heads)); // how it looks may differ a little from card to card
   const { waters, genes, carried, nets } = layout,
-    busy = statementsIn(files.cells);
-  for (const [name, text] of Object.entries(files)) {
-    const most = name === "view" ? LOOKED : BUSY;
-    if (statementsIn(text) > most) throw new TooMuch(`${name}: ${most} statements are the most for one cell or one square.`);
-  }
-  return { files, about: { ...aboutOf(world, layout, !!law), dish, busy }, places: { waters, genes, carried, nets } };
+    work = workOf(files, layout);
+  if (work > WORK) throw new TooMuch(`${WORK} statements are the most for one step, and this could take ${work}.`);
+  if (Math.max(...statementsOf(files.view).values()) > LOOKED)
+    throw new TooMuch(`${LOOKED} statements are the most for a point of a picture.`);
+  return { files, about: { ...aboutOf(world, layout, !!law), dish, work }, places: { waters, genes, carried, nets } };
 }
-/** So many statements a card may have to go through in one program for one cell, one square or one birth in a step, and so many for one point of a picture. (The worlds that there are need 7,000 for a cell, 2,200 for a square, 500 for a birth and 1,200 for a point at most.) With more, a step of a full world would take seconds, and the card would hear nobody in the meantime. */
-const BUSY = 500_000,
-  LOOKED = 20_000;
-/** How many statements the longest function of a program goes through, if every loop goes around as often as it can. */
-function statementsIn(program: string): number {
-  let most = 0,
-    now = 0,
-    times = 1;
-  const around: number[] = [];
-  for (const [part, ends, by] of program.matchAll(
-    /fn \w+\(|for \([^;]*;[^;<]*(?:<=? *\(?(\d+)u)?[^;]*;(?:[^;{)]*\+= *(\d+)u)?|[{};]/g,
-  )) {
-    if (part.startsWith("fn")) [now, times, around.length] = [0, 1, 0];
-    else if (part.startsWith("for")) times = Math.ceil(Number(ends ?? 32) / Number(by ?? 1));
-    else if (part === "{") (around.push((around.at(-1) ?? 1) * times), (times = 1));
-    else if (part === "}") around.pop();
-    else most = Math.max(most, (now += around.at(-1) ?? 1));
-  }
-  return most;
+/** So many statements a card may have to go through in one step, if there are as many cells as there can be; and so many for one cell or one point when somebody looks. A card for games does some hundred billions in a second, that of a phone much less. (The worlds that there are need 30 billions at most, and 6,000 for a point.) With more the card would hear nobody for seconds, neither this page nor any other program. */
+const WORK = 300e9,
+  LOOKED = 50_000;
+/** What laws make a card do in one step: all passes over cells, and the one in which they say what becomes of the places. (What spreads and stirs is the same for all laws, and never much) */
+function workOf(files: Record<string, string>, { room, squares }: Layout): number {
+  const sum = (file: string | undefined, name: RegExp) =>
+    file === undefined ? 0 : [...statementsOf(file)].reduce((all, [pass, many]) => (name.test(pass) ? all + many : all), 0);
+  return sum(files.cells, /./) * mostOf(room) + (sum(files.water, /^change$/) + sum(files.law, /./)) * squares;
+}
+/** How many statements each pass of a program goes through at most, by its name: every loop as often as it can go around, and whatever is called with all that it does itself. */
+function statementsOf(program: string): Map<string, number> {
+  const known = new Map<string, number>(),
+    bodies = new Map<string, string>(),
+    names = [...program.matchAll(/^((?:@\w+(?:\([^)]*\))? )*)fn (\w+)\(/gm)];
+  names.forEach(([, , name], k) => bodies.set(name, program.slice(names[k].index + names[k][0].length, names[k + 1]?.index)));
+  const of = (name: string): number => {
+    const old = known.get(name);
+    if (old !== undefined) return old;
+    let all = 0,
+      times = 1;
+    const around: number[] = [];
+    for (const [part, ends, by, called] of bodies
+      .get(name)!
+      .matchAll(/for \([^;]*;[^;<]*(?:<=? *\(?(\d+)u)?[^;]*;(?:[^;{)]*\+= *(\d+)u)?|\b([A-Za-z_]\w*)(?=\()|[{};]/g)) {
+      const now = around.at(-1) ?? 1;
+      if (part.startsWith("for ")) times = Math.ceil(Number(ends ?? 32) / Number(by ?? 1));
+      else if (part === "{") (around.push(now * times), (times = 1));
+      else if (part === "}") around.pop();
+      else if (part === ";") all += now;
+      else if (called !== name && bodies.has(called)) all += now * of(called);
+    }
+    known.set(name, all);
+    return all;
+  };
+  return new Map(names.flatMap(([, marks, name]) => (marks.includes("@") ? [[name, of(name)]] : [])));
 }

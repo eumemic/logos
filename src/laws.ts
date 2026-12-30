@@ -10,6 +10,7 @@ import {
   div,
   does,
   each,
+  EFFORT,
   fromBelow,
   Gene,
   isBySquare,
@@ -25,6 +26,7 @@ import {
   Num,
   num,
   overSquares,
+  pay,
   real,
   remembering,
   Rule,
@@ -392,8 +394,11 @@ const asNumber = (v: number | string): number => {
 };
 
 /** Reads the laws of a world. side: how many squares it has along each side, set: other values for knobs, dark: without the sources of the places. Gives back { world, form, notes, remarks, things, spots, facts } or throws Mistakes. */
-export function read(text: string, { side: SIDE = 512, dark = false, set = {}, dish = SIDE }: CompileOptions = {}): Read {
-  afresh();
+export function read(
+  text: string,
+  { side: SIDE = 512, dark = false, set = {}, dish = SIDE, effort = EFFORT }: CompileOptions = {},
+): Read {
+  afresh(effort);
   const { statements, mistakes, remarks } = parse(text),
     stop = () => {
       const seen = new Set(),
@@ -717,6 +722,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   function charge(many: number, at: At): void {
     if (worked >= ENOUGH) throw new Skip(); // that has been said
     worked += many;
+    pay(60 * many);
     if (worked >= ENOUGH) fail(TOO_MUCH[0], at, TOO_MUCH[1]);
   }
   /** Counts how much has been worked out, and how deep a part of something else it is. (Whoever calls this takes one off `within` afterwards.) */

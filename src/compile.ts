@@ -5,7 +5,7 @@ import type { Read } from "./laws.ts";
 import { isDish } from "./dishes.ts";
 import { write } from "./wgsl.ts";
 import type { WorldRule } from "./wgsl.ts";
-import { TooDeep, TooMuch } from "./graph.ts";
+import { finished, TooDeep, TooMuch } from "./graph.ts";
 import type { Carried, Gene, Net, Water } from "./graph.ts";
 import { isSide, Misfits, SIDES } from "./state.ts";
 import type { Field } from "./state.ts";
@@ -38,8 +38,8 @@ export interface About {
   rounds: number;
   /** In how many rounds cells say what they want. */
   asks: number;
-  /** So many statements a card goes through for a cell in a step, at most. */
-  busy: number;
+  /** So many statements a card goes through in a step if there are as many cells as there can be. */
+  work: number;
   /** Bytes. */
   sizes: Record<string, number>;
   buffers: string[];
@@ -119,6 +119,8 @@ export interface CompileOptions {
   still?: boolean;
   /** Many small worlds side by side instead of one large one: each has so many squares along each side (a power of 2 from 16 on), and wraps around by itself. `side` in laws is that of a dish then, and x and y begin in its middle. For trials: a state doesn't say so, and `room` is for all together. */
   dish?: number;
+  /** So much work it may take to compile this, in steps of which a processor does a hundred millions in a second or so; more is refused. Usually 100 millions, and the worlds that there are need 5 at most. For servers that others send laws to. */
+  effort?: number;
 }
 
 /** Whatever goes wrong while a world is written is told like any other mistake, with the line that it is about, if one knows that. */
@@ -150,18 +152,20 @@ function mistakeIn(e: unknown, spots: Read["spots"] = {}): Mistake {
 /** Compiles laws for a world of this size, or throws Mistakes; Misfits if there are no worlds of this size. */
 export function compile(
   text: string,
-  { name = "world", side = 512, dark = false, set = {}, memory, still, dish = side }: CompileOptions = {},
+  { name = "world", side = 512, dark = false, set = {}, memory, still, dish = side, effort }: CompileOptions = {},
 ): Compiled {
   if (!isSide(side)) throw new Misfits([`A world can have ${SIDES} squares along each side, and not ${side}.`]);
   if (!isDish(dish, side)) throw new Error(`A dish has 16, 32, 64 ... squares along each side, up to ${side}, and not ${dish}.`);
   let its: Read | null = null,
     written: Pick<Compiled, "files" | "about" | "places">;
   try {
-    its = read(text, { side, dark, set, dish });
+    its = read(text, { side, dark, set, dish, effort });
     written = write({ ...its.world, memory, still, dish });
   } catch (e) {
     if (e instanceof Mistakes || e instanceof Misfits) throw e;
     throw new Mistakes([mistakeIn(e, its?.spots)], text, "");
+  } finally {
+    finished();
   }
   const { world, form, notes, remarks, things, facts } = its;
   return { name, laws: text, set, side, ...written, form, view: world.view, notes, remarks, things, facts };

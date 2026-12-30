@@ -303,7 +303,13 @@ All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a
 
 ## How much there can be
 
-Laws are refused if there is no end to them in practice: if formulas use other formulas so often that more than 200,000 expressions, or 50,000 different calculations, have to be worked out, if more than 1,000 calculations need each other one after the other, or if the graphics card would have to go through more than 500,000 lines of a program for one cell or one square in a step (20,000 for what `show` says). The worlds that there are stay far below: they have about 1,500 calculations, and 7,000 lines at most.
+Laws are refused if there is no end to them in practice:
+
+- if a compiler would need more than about a second for them, or more than 200,000 expressions, 50,000 different calculations or 600,000 characters of programs come of them. That happens when formulas use other formulas again and again, because these are worked out anew each time;
+- if more than 1,000 calculations need each other one after the other;
+- if a graphics card would have to go through more than 300 billion statements in one step, with as many cells as there is room for. A sum over the 197 squares of `near(8)` counts for each of them, and each cell counts. So on little ground there can be more for each cell than on much. For one cell or one point of what `show` says it may be 50,000.
+
+The worlds that there are stay far below: they need 40 milliseconds, 260,000 characters and 40 billion statements at most (one of them 160 billions on 1024 x 1024 squares).
 
 ## What is worth looking at
 

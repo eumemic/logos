@@ -952,7 +952,7 @@ for (const [what, parts, words] of [
         ...Array.from({ length: 300 }, (_, k) => `    boss.energy -> energy at 0.0001 * sigmoid(${k} + long) * boss.energy`),
       ].join("\n"),
     },
-    null,
+    /Too much has to be worked out/,
   ],
   [
     "sums over all squares around",

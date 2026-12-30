@@ -1,5 +1,5 @@
 // A picture of a state, drawn by a processor: for whoever has no graphics card, like a server that wants to show what a link leads to. run.ts draws the same on a card.
-import { AT_ONCE, Columns, rowsOf, turn } from "./columns.ts";
+import { Allowance, AT_ONCE, Columns, rowsOf, turn } from "./columns.ts";
 import type { Source } from "./columns.ts";
 import type { Compiled } from "./compile.ts";
 import { need } from "./graph.ts";
@@ -20,17 +20,22 @@ export interface PictureOptions {
   zoom?: number;
   /** The seed with which the world runs, for laws whose colours depend on chance. */
   seed?: number;
+  /** For servers that draw what others send: so much work it may take, in steps of which a processor does a hundred millions in a second or so, and so many bytes of memory. If it would take more, this throws a TooMuch before it begins with that. Usually it takes what it needs. */
+  effort?: number;
+  memory?: number;
 }
 /** A picture of a state: red, green, blue and 255 for each point, row by row. */
 export function picture(compiled: Compiled, state: State, options: PictureOptions): Uint8Array<ArrayBuffer> {
-  check(compiled, state);
-  const { width, height, x = 0.5, y = 0.5, zoom = 1, seed = state.seed ?? 0 } = options,
+  const { width, height, x = 0.5, y = 0.5, zoom = 1, seed = state.seed ?? 0, effort, memory } = options,
     { form, view, about } = compiled,
-    span = Math.min(width, height) * zoom, // so many points the world has along each side
+    allowance = new Allowance(effort, memory);
+  check(compiled, state, { effort });
+  const span = Math.min(width, height) * zoom, // so many points the world has along each side
     genes = need(view.cells).flatMap((n) => (n.op === "gene" ? [n.data as Gene] : [])),
-    known = hasBirths(state) ? heirs(genes, state) : null,
+    known = hasBirths(state) ? heirs(genes, state, allowance) : null,
     inherited = new Map(known ? genes.map((g) => [g, known.get(g.name)!]) : []),
-    source: Source = { form, state, seed, inherited, rate: new Float32Array(Uint32Array.of(about.settings[2]).buffer)[0] },
+    rate = new Float32Array(Uint32Array.of(about.settings[2]).buffer)[0],
+    source: Source = { form, state, seed, inherited, rate, allowance, usual: new Map() },
     out = new Uint8ClampedArray(4 * width * height); // (whatever is put into it is rounded, and never above 255)
   /** Where on the ground a point of the picture lies, in squares. */
   const across = Float64Array.from({ length: width }, (_, k) => (x + (k + 0.5 - width / 2) / span) * state.side),
@@ -73,6 +78,7 @@ function ground(
     place = new Map(seen.map((i, k) => [i, 3 * k])),
     sides = beside.map(([l, r, a]) => [place.get(l)!, place.get(r)!, a]),
     rows = new Map<number, Uint8ClampedArray>();
+  source.allowance.work(columns.many * seen.length * new Set(Array.from(down, nearest).flatMap(([j, k]) => [j, k])).size);
   t.time.fill(time);
   const rowOf = (j: number): Uint8ClampedArray => {
     const old = rows.get(j);
@@ -109,7 +115,7 @@ function ground(
   }
 }
 
-/** So many points all discs together may cover, some of them many times: more would take too long. */
+/** So many points all discs together may cover, some of them many times: more would take too long. If there is little time, half of it is for them. */
 const COVERED = 60_000_000;
 /** Every cell is a disc. */
 function cells(
@@ -164,9 +170,12 @@ function cells(
     },
     isSeen = ([u, v]: [number, number]) => !(u < -r || v < -r || u > width + r || v > height + r);
   // If they would cover too much, only the last ones are drawn: those lie on top of the others
-  let left = Math.floor(COVERED / (Math.PI * r * r)),
+  const { allowance } = source,
+    most = Math.floor(Math.min(COVERED, allowance.effort / 2) / (Math.PI * r * r));
+  let left = most,
     from = keys.length;
   while (from > 0 && left > 0) if (isSeen(place(--from))) left--;
+  allowance.work(columns.many * (most - left));
   for (let k = from; k < keys.length; k++) {
     const [cx, cy] = [at[2 * k], at[2 * k + 1]],
       [u, v] = place(k);

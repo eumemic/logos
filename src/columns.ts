@@ -1,6 +1,6 @@
 // Works out numbers of a graph (graph.ts) for many cells or squares at once, on a processor. No program is written for that, because not everybody lets programs write programs: each calculation is a loop over a few hundred of them.
 // It calculates like a card, but isn't exact: exp, sin and others may differ in the last digits. So it is good for looking at a world, not for letting one go on.
-import { isBySquare, need } from "./graph.ts";
+import { isBySquare, need, TooMuch } from "./graph.ts";
 import type { Gene, Num, Squares } from "./graph.ts";
 import { hash } from "./math.ts";
 import { usual, worths } from "./state.ts";
@@ -35,6 +35,21 @@ export interface Rows {
   worth: Float32Array | null;
   at?: ArrayLike<number>;
 }
+/** So much work a picture may still take, in steps of which a processor does about a hundred millions in a second, and so many bytes. Whatever takes much of either says so here before it begins. */
+export class Allowance {
+  effort: number;
+  memory: number;
+  constructor(effort = Infinity, memory = Infinity) {
+    this.effort = effort;
+    this.memory = memory;
+  }
+  work(much: number): void {
+    if ((this.effort -= much) < 0) throw new TooMuch("Drawing this takes too long here.");
+  }
+  take(bytes: number): void {
+    if ((this.memory -= bytes) < 0) throw new TooMuch("Drawing this takes too much memory here.");
+  }
+}
 /** Where numbers are to be looked up. `rate`: how often genes change, `inherited`: genes that the state doesn't hold itself (heirs.ts). */
 export interface Source {
   form: Field[];
@@ -42,15 +57,26 @@ export interface Source {
   state: State;
   seed: number;
   inherited: Map<Gene, Rows>;
+  allowance: Allowance;
+  /** Lists that somebody has left out, once they have been made. */
+  usual: Map<string, ArrayLike<number>>;
 }
 let halves: Float32Array | null = null;
 /** What numbers of 16 bits are worth on a card: the smallest ones are nothing there (exact.ts). */
 export const worthOf = (): Float32Array => (halves ??= worths().map((v) => (Math.abs(v) < 2 ** -14 ? 0 : v)));
 /** A list of a state, or what stands in its place if somebody has left it out. */
-export function rowsOf(f: Field, { state, seed }: Pick<Source, "state" | "seed">): Rows {
+export function rowsOf(f: Field, { state, seed, allowance, usual: made }: Source): Rows {
   const list = state.lists[f.name],
     bits = f.kind === "F16" ? list?.bits : undefined,
-    all = bits ?? list?.data ?? usual(f, state, seed);
+    left = () => {
+      const old = made.get(f.name);
+      if (old) return old;
+      allowance.take(4 * state.cells * f.shape.reduce<number>((all, n) => (typeof n === "number" ? all * n : all), 1)); // (only cells can be without some lists)
+      const its = usual(f, state, seed);
+      made.set(f.name, its);
+      return its;
+    },
+    all = bits ?? list?.data ?? left();
   return {
     all,
     row: all.length / (f.name.startsWith("place.") ? state.side ** 2 : state.cells || 1),
@@ -121,6 +147,9 @@ export class Columns {
   private steps: Step[];
   /** In a sum over the squares around: the how manyth it is. */
   private at = 0;
+  /** So many numbers have to be worked out for each cell or square, those in sums over squares once for each of these. */
+  many = 0;
+  private times = 1;
   constructor(ends: Num[], source: Source) {
     this.source = source;
     this.steps = this.stepsFor(need(ends).filter((n) => !isBySquare(n)));
@@ -128,6 +157,9 @@ export class Columns {
   /** What has to be done to know these. */
   private stepsFor(all: Num[]): Step[] {
     return all.flatMap((n) => {
+      this.source.allowance.take(4 * AT_ONCE * n.shape);
+      const row = n.op === "much" || n.op === "strange" ? 64 : Math.max(...n.args.map((a) => a.shape), 1);
+      this.many += this.times * Math.max(n.shape, 1) * (["sum", "most", "which"].includes(n.op) ? row : row === 64 ? 64 : 1);
       const its = n.kind === "f" ? new Float32Array(AT_ONCE * n.shape) : new Uint32Array(AT_ONCE * n.shape),
         how = (n.kind === "i" && WHOLE[n.op]) || PLAIN[n.op],
         step = this.known(n, its) ? [] : [how ? this.plain(n, its, how) : this.special(n, its)];
@@ -313,9 +345,11 @@ export class Columns {
   /** A sum over the squares around. What is another number for each of them is worked out for one after the other. */
   private around(n: Num, its: Column): Step {
     const many = (n.data as Squares).x.length,
-      [what] = n.args,
-      inner = this.stepsFor(need([what]).filter(isBySquare)),
+      [what] = n.args;
+    this.times *= many;
+    const inner = this.stepsFor(need([what]).filter(isBySquare)),
       each = this.of(what);
+    this.times /= many;
     return (t) => {
       its.fill(0);
       for (this.at = 0; this.at < many; this.at++) {
