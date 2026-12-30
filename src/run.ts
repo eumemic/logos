@@ -442,10 +442,10 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     let end = (await counts())[1];
     const waits = sent === before,
       wanted = all(names, waits ? end : n).slice(0, places ? undefined : names.length),
-      at = time,
+      [at, its] = [time, compiled], // (as they are at this moment: the world may go on, and somebody may turn a knob)
       [list, ...got] = await fetched([[B.list, waits ? 0 : 24], ...wanted]);
     if (!waits) end = right(new Uint32Array(list))[1];
-    return { got, end, time: at };
+    return { got, its, end, time: at };
   }
   const inMemory = ([cells, carried, water, soup]: ArrayBuffer[], genes?: ArrayBuffer) => ({
     cells: new Uint32Array(cells),
@@ -459,7 +459,8 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       const enc = device.createCommandEncoder(),
         read = note(enc),
         parts = copied(enc, [[B.list, 24], ...all(["cells", "state"], n)]),
-        at = time;
+        at = time,
+        its = compiled; // (somebody may turn a knob before all of it is there)
       let made: State | null = null;
       q.submit([enc.finish()]);
       read();
@@ -467,7 +468,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       await then(parts(), ([list, ...rest]) => {
         right(new Uint32Array(list));
         if (family.lost) return;
-        made = fromCard(compiled, inMemory(rest), {
+        made = fromCard(its, inMemory(rest), {
           ...{ end: n, time: at, seed: luck },
           since: { family, first: state, seed: luck },
         });
@@ -475,9 +476,9 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       });
       if (made) return made;
     }
-    const { got, ...when } = await moment(["cells", "state", "genes"]),
-      [cells, carried, its, ...rest] = got;
-    return fromCard(compiled, inMemory([cells, carried, ...rest], its), { ...when, seed: luck });
+    const { got, its, ...when } = await moment(["cells", "state", "genes"]),
+      [cells, carried, genome, ...rest] = got;
+    return fromCard(its, inMemory([cells, carried, ...rest], genome), { ...when, seed: luck });
   }
 
   async function some(names: string[]): Promise<State> {
@@ -490,7 +491,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
         ...(where(["gene", "net"]) ? (["genes"] as const) : []),
       ],
       places = where(["water", "soup"]),
-      { got, ...when } = await moment(parts, places),
+      { got, its: _, ...when } = await moment(parts, places),
       none = new ArrayBuffer(0),
       of = (name: "cells" | "state" | "genes") => (parts.includes(name) ? got[parts.indexOf(name)] : none);
     return fromCard(
@@ -610,10 +611,18 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
       );
     const next = await ready(to, programs);
     if (mine !== turns) return;
+    // The births so far have happened under other laws. If genes are copied in another way now, they are taken over before the next ones come; no step lies in between
+    if (family && !family.lost && !copiesAlike(compiled, to)) {
+      const enc = device.createCommandEncoder(),
+        read = note(enc),
+        now = { logos: VERSION, ...noted(to), seed: luck };
+      q.submit([enc.finish()]);
+      read();
+      then(Promise.resolve(), () => family.turn(now));
+    }
     programs = next;
     settings = settingsOf(to);
     compiled = to;
-    if (family) family.lost = true; // the births so far have happened under other laws, so from now on a state holds all genes
   }
 
   return {
@@ -639,6 +648,9 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
   };
 }
 
+/** Whether genes are copied in the same way under both, although other knobs may stand elsewhere: then it makes no difference under which of them somebody was born. */
+const copiesAlike = (a: Compiled, b: Compiled): boolean =>
+  a.files.births === b.files.births && String(a.about.settings) === String(b.about.settings);
 /** What these laws lay out in memory in another way, or null if they are the same up to numbers. */
 function different(a: Compiled, b: Compiled): string | null {
   const same = (what: (c: Compiled) => unknown) => JSON.stringify(what(a)) === JSON.stringify(what(b));

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { compile } from "../src/compile.ts";
 import { openSlowly } from "../src/software.ts";
 import { start } from "../src/start.ts";
-import { mark } from "../src/state.ts";
+import { hasBirths, mark } from "../src/state.ts";
 import type { State } from "../src/state.ts";
 import { anything } from "./help.ts";
 import { world } from "./right.ts";
@@ -296,7 +296,9 @@ for (const still of [false, true])
       await assert.rejects(openSlowly({ compiled: other, state, seed: 5 }), /The laws were compiled with `/);
       const right = await openSlowly({ compiled: other, state: { ...state, knobs: other.knobs }, seed: 5 });
       await w.turn(other);
-      assert.deepEqual((await w.state()).knobs, other.knobs);
+      const turned = await w.state();
+      assert.deepEqual(turned.knobs, other.knobs);
+      assert.equal(hasBirths(turned), still);
       for (const many of [1, 18]) {
         w.step(many);
         right.step(many);
@@ -306,6 +308,30 @@ for (const still of [false, true])
       }
     }
   });
+test("whoever moves a slider through many places leaves only those under which somebody was born", async () => {
+  const laws = (odd: number) => compile(KNOBBED, { side: 32, still: true, knobs: { ...STAND, odd } }),
+    w = await openSlowly({ compiled: laws(0.1), state: anything(laws(0.1), 150), seed: 5 });
+  w.step(20);
+  for (let k = 0; k < 60; k++) await w.turn(laws(0.1 + k / 200));
+  w.step(20);
+  const state = await w.state(),
+    all = await w.state({ genes: true });
+  assert.deepEqual([hasBirths(state), state.past!.length, state.past!.at(-1)!.knobs!.odd], [true, 2, 0.1 + 59 / 200]);
+  const again = await openSlowly({ compiled: compile(KNOBBED, { ...state, still: true }), state });
+  assert.equal(await mark(await again.state({ genes: true })), await mark(all));
+});
+test("a state has the knobs of the moment that it shows, also if somebody turns one before it is there", async () => {
+  for (const still of [false, true]) {
+    const laws = (pace: number) => compile(KNOBBED, { side: 32, still, knobs: { ...STAND, pace } }),
+      w = await openSlowly({ compiled: laws(0.1), state: anything(laws(0.1), 100), seed: 5 });
+    w.step(5);
+    const before = w.state(),
+      turned = w.turn(laws(0.9)).then(() => w.step(5));
+    assert.deepEqual([(await before).knobs.pace, (await before).time], [0.1, 5]);
+    await turned;
+    assert.deepEqual([(await w.state()).knobs.pace, (await w.state()).time], [0.9, 10]);
+  }
+});
 test("a world runs on while others are made ready for it, and gets the last ones", async () => {
   const laws = (pace: number) => compile(KNOBBED, { side: 32, knobs: { ...STAND, pace } }),
     state = anything(laws(0), 100),

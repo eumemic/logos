@@ -156,6 +156,14 @@ export class Family {
     if (!last || !isSame(last, now)) this.past.push({ ...now, births: 0 });
     if (this.past.length > PASTS) this.lost = true;
   }
+  /** From now on births happen under other laws, or with knobs that stand elsewhere. */
+  turn(now: Omit<Past, "births">): void {
+    // Whoever moves a slider goes through many places, and under some of them nobody was born
+    while (this.past.length && !this.past.at(-1)!.births) this.past.pop();
+    const last = this.past.at(-1);
+    if (!last || !isSame(last, now)) this.past.push({ ...now, births: 0 });
+    if (this.past.length > PASTS) this.lost = true;
+  }
   /** Takes over what the card has noted: `many` births, in the order of their steps. */
   take(log: Uint32Array, many: number): void {
     const { at, mother, step } = this,

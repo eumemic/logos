@@ -2,6 +2,11 @@
 
 What is different for those who use Logos. If the same laws, state and seed come out differently than before, it is said here, and the version of the laws (`logos --version`) goes up. Only for a fault that no world at [logos.garden](https://logos.garden) depends on it doesn't: a new version refuses all states with births from the one before.
 
+## 0.2.1
+
+- `world.state()` stays small after somebody has turned a knob: it goes on holding births instead of all genes. Until now a world whose cells have large nets could take hundreds of megabytes from then on.
+- A state has the knobs of the moment that it shows, also if somebody turns one before `world.state()` has given it back.
+
 ## 0.2.0, December 2026
 
 **Laws no longer say where a knob stands. The state does.** So whoever turns a knob has another state of the same laws, and not other laws. All worlds come out as before, to the last bit, but texts, recipes and states of version 0.1 have to be changed:
