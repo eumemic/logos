@@ -149,7 +149,7 @@ A gene can be set in the same way, `child.teeth = 0.5 * teeth`, and is then copi
 2. Those that go on living move by their `speed` and are one step older.
 3. `divides when` is asked, where they are now. New cells can't do anything before the next step.
 4. `time` goes on by one. (So at places it is 1 in the first step, and never 0.)
-5. Places change: what lies there fades, and what cells have given or taken is added; then the arrows in `place` happen, all together; then things spread.
+5. Places change: what cells have taken is gone, and of what is left so much fades as is said; what cells have given is added; then the arrows in `place` happen, all together; then things spread.
 
 ## Others
 
