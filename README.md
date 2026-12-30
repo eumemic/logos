@@ -194,6 +194,6 @@ But **a recipe that ends in `.js`, `.mjs` or `.ts` is a program, and may do what
 
 This is version 0.1, the first one that others can use. The language can still change; [CHANGELOG.md](CHANGELOG.md) will say what is different. The tests let all worlds in `worlds/` live, and more than a hundred small ones, and compare what comes out with what came out before, to the last bit. So no change to Logos changes a world without anybody noticing.
 
-It runs on Apple computers and phones; before the last change to its numbers it has also run on an NVIDIA card under Linux and on an Android phone ([numbers.md](guide/numbers.md)). Under Windows nobody has tried it yet.
+It runs on Apple computers and phones; before the last change to its numbers it has also run on an NVIDIA card under Linux and on an Android phone ([numbers.md](guide/numbers.md)). Under Windows and Linux all tests pass on graphics cards made of software (Microsoft's and Mesa's); on a real card under Windows nobody has tried it yet.
 
 If a law does something else than the guide says, or a message doesn't help, please [say so](https://github.com/eumemic/logos/issues). [CONTRIBUTING.md](CONTRIBUTING.md) says how Logos is made inside, and how to change it.

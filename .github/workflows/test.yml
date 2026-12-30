@@ -16,7 +16,6 @@ jobs:
     name: ${{ matrix.os }}, Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
-    continue-on-error: ${{ matrix.untried || false }}
     strategy:
       fail-fast: false
       matrix:
@@ -24,8 +23,7 @@ jobs:
           - { os: ubuntu-latest, node: "26", card: llvmpipe }
           - { os: ubuntu-latest, node: "22.18", card: llvmpipe } # the oldest that package.json promises
           - { os: macos-latest, node: "26" }
-          # Whether all tests pass here nobody knows yet. As long as `untried` stands here, they can fail without holding up anything
-          - { os: windows-latest, node: "26", card: Microsoft, untried: true }
+          - { os: windows-latest, node: "26", card: Microsoft }
     env:
       CARD: ${{ matrix.card }}
       SLOWER: 4 # than the computer for which the limits of time in the tests were made
