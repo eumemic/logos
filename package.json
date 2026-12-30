@@ -1,7 +1,6 @@
 {
   "name": "@eumemic/logos",
   "version": "0.1.0",
-  "private": true,
   "description": "A language for worlds of artificial life, and the program that runs them on graphics cards",
   "keywords": [
     "artificial-life",

@@ -2,9 +2,11 @@
 
 What is different for those who use Logos. If the same laws, state and seed come out differently than before, it is said here, and the version of the laws (`logos --version`) goes up.
 
-## Not yet published
+## 0.1.0, December 2026
 
-All worlds stay the same. What is new is for those who open what strangers have made:
+The first version that others can use: the language ([guide](guide/laws.md)), the program `logos`, the library for pages and for Node, and 28 worlds. Version 1 of the laws, version 1 of states. On npm it is called `@eumemic/logos`.
+
+Whoever has installed it from GitHub before 30 December 2026 finds something new in it. All worlds stay the same; it is for those who open what strangers have made:
 
 - Laws that would need very much memory or time are refused with a message, instead of keeping the compiler or the graphics card busy ([how much there can be](guide/laws.md)). None of the worlds that there are comes near these limits. `compile(laws, { effort })` allows less than usual, for servers that others send laws to, `check(compiled, state, { effort })` for the laws under which the births of a state have happened, and `picture(compiled, state, { effort, memory })` for pictures.
 - Laws with signs that nobody sees (control characters, and those that turn the direction of writing) are refused. They could make a terminal do something, or let a line look different from what it says.
@@ -13,7 +15,3 @@ All worlds stay the same. What is new is for those who open what strangers have 
 - A state holds births for 50,000 generations at most, and all genes from then on.
 - Pictures of very many cells, seen from close by, no longer take seconds or minutes. `picture` only draws those that lie on top, and on a graphics card discs get no larger than `largestDisc(cells)`.
 - `about.work`: so many statements a card goes through in a step of a full world, at most.
-
-## 0.1.0, December 2026
-
-The first version that others can use: the language ([guide](guide/laws.md)), the program `logos`, the library for pages and for Node, and 28 worlds. Version 1 of the laws, version 1 of states.

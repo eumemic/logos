@@ -2,7 +2,7 @@
 
 Logos is a language for worlds of artificial life: a short text says by which rules cells live, and a program lets the world run on a graphics card, so that you can watch what evolution makes of it.
 
-![A creature with a large yellow head swims away from red hunters that come after it, and gets away in the end](pictures/3305.webp)
+![A creature with a large yellow head swims away from red hunters that come after it, and gets away in the end](https://raw.githubusercontent.com/eumemic/logos/HEAD/pictures/3305.webp)
 
 _World 3305 ([live](https://logos.garden/3305/1055), [its laws](https://logos.garden/api/laws/3305/text)): red hunters follow the scent of grazers. The yellow cells of a grazer only swim. In the beginning hardly any grazer had them, and evolution has made an organ of them._
 
@@ -35,7 +35,7 @@ show
   places by grass
 ```
 
-![The same world three times: at first rings of all colours, in the end nearly all of them are red](pictures/haste.webp)
+![The same world three times: at first rings of all colours, in the end nearly all of them are red](https://raw.githubusercontent.com/eumemic/logos/HEAD/pictures/haste.webp)
 
 _After 500, 2,000 and 8,000 steps._
 
@@ -88,12 +88,12 @@ npx logos --help
 
 `check` only says whether laws are right, and what a state of their world needs. `run` lets a world live and writes down the state in which it is then; with `--picture FILE.png` it draws it, too. `state` says what is in a state, and `change` writes laws in which something is different.
 
-(`npx logos` finds this program in this folder, and in projects in which it is installed. Elsewhere it would load another one: the package that is just called `logos` on npm has nothing to do with this.)
+(`npx logos` finds this program in this folder, and in projects in which it is installed. Elsewhere say `npx @eumemic/logos`: the package that is just called `logos` on npm has nothing to do with this.)
 
 ## In your own programs
 
 ```sh
-npm install git+https://github.com/eumemic/logos.git
+npm install @eumemic/logos
 ```
 
 (npm may warn that install scripts aren't covered by `allowScripts`. Logos works all the same.)
