@@ -234,7 +234,14 @@ export const functions: Record<string, Word> = table({
   },
   best: {
     args: [1, 2],
-    f: ([v, other], c) => node("real", [best(isRow(v, c, "best"), other ?? 0)]),
+    f: ([v, none = num(0)], c) => {
+      const row = isRow(v, c, "best"),
+        place = (none: Num) => node("real", [best(row, none)]);
+      // A place is a whole number from 0 on. Any other one, -1 for example, comes in afterwards
+      if (none.kind === "i" || (none.constant && Number.isInteger(+none.data) && +none.data >= 0)) return place(none);
+      const at = place(num(row.shape));
+      return where(calc("<", at, row.shape), at, none);
+    },
     like: "best(row)",
     says: "the place of the largest number in a row; best(row, 5): 5 if none is above 0 (without that, 0)",
   },

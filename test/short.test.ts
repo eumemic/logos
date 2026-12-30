@@ -120,6 +120,20 @@ const squareOf = ({ lists }: State, i: number, dx = 0, dy = 0): [number, number]
   },
   byKey = ({ lists }: State) => new Map(Array.from(lists["cell.key"].data, (key, i) => [key, i])),
   TURN = 2 * Math.PI;
+test("best() gives back whatever is asked for if nothing in a row is above 0", async () => {
+  const none = ["", ", 5", ", -1", ", 0.5", ", fear - 2", ", teeth"],
+    laws = world({
+      cell: `  remembers found[${none.length}]\n  remembers there_[${none.length}]\n  remembers teeth_`,
+      step: `    fear = 0\n    teeth_ = teeth\n    found = [${none.map((other) => `best(0 * taste${other})`).join(", ")}]\n    there_ = [${none.map((other) => `best((if 0..3 = 2 then 1 else 0)${other})`).join(", ")}]`,
+    }),
+    [now] = await after(laws, [2]),
+    [found, there, teeth] = ["found", "there_", "teeth_"].map((name) => now.lists[`cell.${name}`].data);
+  for (let i = 0; i < now.cells; i++) {
+    if (!now.lists["cell.age"].data[i]) continue; // it has only just been born
+    assert.deepEqual([...found.subarray(6 * i, 6 * i + 6)], [0, 5, -1, 0.5, -2, teeth[i]]);
+    assert.deepEqual([...there.subarray(6 * i, 6 * i + 6)], [2, 2, 2, 2, 2, 2]);
+  }
+});
 test("how many others are near: counted one by one", async () => {
   const laws = world({
       cell: "  remembers seen[4]\n  remembers up direction\n  ahead = 3 * direction(skin)\n  close = near(2)",
