@@ -17,7 +17,7 @@ export const world = ({ top, place, cell, step, divides, dies = "energy = 0", sh
     "place",
     "  has grass fades 1%",
     "  has food[4]",
-    "  has soup[word]",
+    "  has soup[word]  spreads 50%",
     "  -> grass at 0.01",
     place,
     "cell",

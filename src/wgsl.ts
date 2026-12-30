@@ -81,6 +81,8 @@ export interface WorldRule {
 interface Round {
   takes: Num[];
   scoops: Num[];
+  /** The words that cells will put into the soup, unless they depend on what a cell gets. */
+  words: Num[];
   totals: number[];
   /** What is wanted of single cells (their numbers in the rule), and what others may know of a cell. */
   wants: number[];
@@ -511,9 +513,10 @@ const allOf = ({ takes, scoops, totals, wants }: Rule, { living, born }: Later):
     ...born,
   ]);
 /** What cells ask for, in rounds. Something can depend on what others put down in the same step: then it has to wait until all have done that, and comes in the
- *  round after them. `later`: what is needed after all of them, `still`: whether cells stay where they are. Gives back [{ takes, scoops, totals, wants, tells }, ...], with the numbers of totals and wants in the rule. */
+ *  round after them. `later`: what is needed after all of them, `still`: whether cells stay where they are. Gives back [{ takes, scoops, words, totals, wants, tells }, ...], with the numbers of totals and wants in the rule. */
 function askingRounds(rule: Rule, later: Later, still: boolean): Round[] {
-  const { takes, scoops, totals, wants } = rule,
+  const { takes, scoops, pours, totals, wants } = rule,
+    words = pours.map(([, word]) => word).filter((word) => !dependsOn([word], GETS)),
     rounds: Round[] = [],
     found = new Map<Num | string, number>(),
     told = new Set<Num>(),
@@ -547,12 +550,13 @@ function askingRounds(rule: Rule, later: Later, still: boolean): Round[] {
     ofWanted = (k: number): number =>
       once(`wanted ${k}`, () => Math.max(...wants.filter(([what]) => what === k).map(([, who, much]) => roundOf([who, much]))));
   const round = (k: number) => {
-    while (rounds.length <= k) rounds.push({ takes: [], scoops: [], totals: [], wants: [], tells: [] });
+    while (rounds.length <= k) rounds.push({ takes: [], scoops: [], words: [], totals: [], wants: [], tells: [] });
     return rounds[k];
   };
   round(0);
   for (const t of takes) round(roundOf(t.args)).takes.push(t);
   for (const n of scoops) round(roundOf(n.args)).scoops.push(n);
+  for (const word of words) round(roundOf([word])).words.push(word);
   totals.forEach((_, k) => round(ofTotal(k)).totals.push(k));
   wants.forEach(([, who, much], k) => round(roundOf([who, much])).wants.push(k));
   /** What others may know has to be put down, unless it can be read where it lies (`lies`). */
@@ -570,16 +574,6 @@ function askingRounds(rule: Rule, later: Later, still: boolean): Round[] {
   if (all.some((n) => n.op === "met")) round(1);
   return rounds;
 }
-/** In which round the word that a cell puts into the soup is known, or -1 if that depends on what the cell gets. */
-const roundOfWord = (word: Num, rounds: Round[]): number => {
-  const totals = need([word])
-    .filter((n) => n.op === "total")
-    .map((n) => n.data);
-  return dependsOn([word], GETS)
-    ? -1
-    : 1 + Math.max(-1, ...totals.map((k) => rounds.findIndex((round) => round.totals.includes(k))));
-};
-
 // ---------- what can't be compiled, for now: it is better to say so than to write a program that does something else
 
 function check(world: WorldRule, layout: Layout, rule: Rule) {
@@ -1547,9 +1541,8 @@ const ofMine = ({ known, singles }: Layout, at: number): string => `list[${known
 const MEETS = "let met_ = met_by(own, i);";
 function askAlone(layout: Layout, rule: Rule, round: Round, k: number, shared: Shared): string {
   const ask = new Alone(layout, shared, { when: "asking" }),
-    { takes, totals, scoops, tells, wants } = round,
+    { takes, totals, scoops, words, tells, wants } = round,
     { singles } = layout,
-    words = rule.pours.map(([, word]) => word),
     ends = asked(rule, round);
   if (singles && !k) {
     for (const tie of singles.ties) ask.say(`state[${layout.own(tie)}] = tended(u32(state[${layout.own(tie)}]), here);`);
@@ -1557,15 +1550,14 @@ function askAlone(layout: Layout, rule: Rule, round: Round, k: number, shared: S
     if (singles.meets) ask.say("draw(own, pt.alive);");
   }
   if (singles?.meets && k === 1) ask.say("claim(own, pt.alive, i);");
-  if (dependsOn(ends, ["met"])) ask.say(MEETS);
+  if (dependsOn([...ends, ...words], ["met"])) ask.say(MEETS);
   ask.run(ends);
   for (const t of takes) ask.wish(t);
   for (const {
     args: [word, chance],
   } of scoops)
     ask.say(`want(own, ${ask.value(word)}, eager(${ask.value(chance)}));`);
-  for (const word of words.filter((word) => roundOfWord(word, layout.rounds) === k)) {
-    // which words cells will put into the soup
+  for (const word of words) {
     ask.run([word]);
     ask.say(`announce(own, ${ask.value(word)});`);
   }

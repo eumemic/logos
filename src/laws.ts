@@ -2025,7 +2025,7 @@ export function read(
               name: d.name,
               places,
               fade: p.fades ? share(p.fades, 1, "What fades") : 0,
-              stir: p.spreads ? share(p.spreads, 1, "What spreads") : 0.5,
+              stir: p.spreads ? share(p.spreads, 1, "What spreads") : 0,
             });
             waters.push(soup);
             return declare(d.name, d.at, {

@@ -74,6 +74,36 @@ test("whom a cell meets is drawn anew in each step, and nobody is drawn more oft
       else assert.ok(many > 70 && many < 130, `${many} of 600 times`); // (each of the 6 pairs in one of 6 steps)
     }
 });
+test("what a cell puts into a soup may be a word of the one it meets, and stays where nothing spreads", async () => {
+  const laws = `
+place
+  has marks[word] worth 0
+  has air
+cell
+  has energy
+  inherits name_ word changes 0%
+  remembers other_ word
+  each step
+    other_ = met.name_
+    -> marks[met.name_] at 0.5
+  divides when energy < 0
+  dies when energy = 0
+`,
+    now = await after(laws, begin(laws, { cells: 1500, cell: { energy: 1, name_: ({ number }) => number } }), 1),
+    [other, at] = [list(now, "other_"), list(now, "place")],
+    [words, amounts] = ["words", "amounts"].map((of) => now.lists[`place.marks.${of}`].data);
+  let met = 0;
+  for (let k = 0; k < now.cells; k++) {
+    if (!other[k]) continue;
+    const from = 15 * (32 * Math.floor(at[2 * k + 1]) + Math.floor(at[2 * k])),
+      place = words.subarray(from, from + 15).indexOf(other[k]);
+    assert.ok(place >= 0, `${other[k]} isn't there`);
+    assert.equal(amounts[from + place], 32768);
+    met++;
+  }
+  assert.ok(met > 500);
+  assert.equal(words.filter(Boolean).length, met);
+});
 test("two cells with the same key can't be told apart, so on their square nobody meets", async () => {
   const at = [1, 1, 1, 7, 7, 9, 9, 9, 20],
     state = named(at.length, {
