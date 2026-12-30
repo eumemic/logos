@@ -23,8 +23,8 @@ jobs:
         include:
           - { os: ubuntu-latest, node: "26", card: llvmpipe }
           - { os: ubuntu-latest, node: "22.18", card: llvmpipe } # the oldest that package.json promises
-          # Whether all tests pass on these two nobody knows yet. As long as `untried` stands here, they can fail without holding up anything
-          - { os: macos-latest, node: "26", untried: true }
+          - { os: macos-latest, node: "26" }
+          # Whether all tests pass here nobody knows yet. As long as `untried` stands here, they can fail without holding up anything
           - { os: windows-latest, node: "26", card: Microsoft, untried: true }
     env:
       CARD: ${{ matrix.card }}

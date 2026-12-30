@@ -1,5 +1,6 @@
 // What the tests share: the worlds that come with this repository, small cases, and states to begin with.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import type { Compiled } from "../src/compile.ts";
 import { start } from "../src/start.ts";
 import type { Amount, Recipe } from "../src/start.ts";
@@ -25,7 +26,9 @@ export const lawsOf = (name: string): string =>
 export async function recipeOf(name: string): Promise<Recipe & { rest?: number }> {
   if (name === "large") return { side: 128, cells: 2000, seed: 1, place: { food: 1 }, cell: { energy: 0.6 } };
   const file = `${HERE}/../worlds/${name}.start`;
-  return existsSync(`${file}.json`) ? JSON.parse(readFileSync(`${file}.json`, "utf8")) : (await import(`${file}.js`)).default;
+  return existsSync(`${file}.json`)
+    ? JSON.parse(readFileSync(`${file}.json`, "utf8"))
+    : (await import(pathToFileURL(`${file}.js`).href)).default;
 }
 /** A first state in which there is some of everything, for any laws. */
 export function anything(compiled: Compiled, cells: number, seed = 1): State {
