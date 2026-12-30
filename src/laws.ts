@@ -3078,8 +3078,12 @@ export function read(
       return where(
         c,
         rebuilt(x.args[1], (y) =>
-          y.shape > 1 ? y : y.op === "pick" && y.args[0].op === "here" && y.data === k ? y.args[0] : null,
-        ), // (other rows stay as they are: they may have another length)
+          y.shape > 1
+            ? y
+            : y.op === "pick" && y.args[0].op === "here" && y.data === k && y.args[0].shape === x.shape
+              ? y.args[0]
+              : null,
+        ), // (other rows stay as they are, and so do numbers of rows with another length)
         each_alone(x.args[2], done),
       );
     };

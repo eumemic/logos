@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compile } from "../src/compile.ts";
 import { openSlowly } from "../src/software.ts";
+import { start } from "../src/start.ts";
 import type { State } from "../src/state.ts";
 import { anything } from "./help.ts";
 import { world } from "./right.ts";
@@ -120,6 +121,20 @@ const squareOf = ({ lists }: State, i: number, dx = 0, dy = 0): [number, number]
   },
   byKey = ({ lists }: State) => new Map(Array.from(lists["cell.key"].data, (key, i) => [key, i])),
   TURN = 2 * Math.PI;
+test("a number of a row can change by numbers of a shorter one", async () => {
+  const laws = world({
+      place:
+        "  has pair[2]  worth 0\n  has three[3]  worth 0\n  -> three[0] at min(0.1 * pair[0] + 0.2 * pair[1], 0.1)\n  if three[1] = 0\n    pair[0] -> nothing at 50% * pair[0]",
+    }),
+    compiled = compile(laws, { side: SIDE }),
+    w = await openSlowly({ compiled, state: start(compiled, { cells: 0, place: { pair: [0.25, 0.125] } }), seed: 7 });
+  w.step(2);
+  const { lists } = await w.state(),
+    [pair, three] = ["pair", "three"].map((name) => lists[`place.${name}`].data);
+  assert.deepEqual([...pair.subarray(0, 2)], [0.0625, 0.125]);
+  assert.ok(Math.abs(three[0] - (0.1 * 0.25 + 0.1 * 0.125 + 2 * 0.2 * 0.125)) < 1e-7);
+  assert.deepEqual([...three.subarray(1, 3)], [0, 0]);
+});
 test("best() gives back whatever is asked for if nothing in a row is above 0", async () => {
   const none = ["", ", 5", ", -1", ", 0.5", ", fear - 2", ", teeth"],
     laws = world({
