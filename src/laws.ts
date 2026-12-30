@@ -35,6 +35,7 @@ import {
   sub,
   sum,
   TooDeep,
+  TooMuch,
   TURNED,
   unit,
   Water,
@@ -46,7 +47,7 @@ import {
 } from "./graph.ts";
 import type { Squares } from "./graph.ts";
 import { myPart, resolved, settle } from "./flows.ts";
-import { Mistake, nearest, parse, told } from "./parse.ts";
+import { Mistake, nearest, parse, table, told } from "./parse.ts";
 import type { At, Declared, Expr, Of, Prop, SideText, Statement } from "./parse.ts";
 import type { Arrow, Side } from "./flows.ts";
 import type { Divided, WorldRule } from "./wgsl.ts";
@@ -97,31 +98,47 @@ export const tooDeep = (at?: At): Mistake =>
     at ?? NAMED.at,
     "Let cells remember something in between, and go on with it in the next step. (Arrows from the same amount, or to it, build on one another, too.)",
   );
+/** What is said if there is too much of everything together. */
+const TOO_MUCH = [
+  "Too much has to be worked out for these laws.",
+  "Formulas that use other formulas several times double with each one. Give what lies in between a name below `each step`, or in the law of places: there it is worked out only once. Arrows between parts of rows count once for each place, and near(8) for all 197 squares.",
+] as const;
+export const tooMuch = (at?: At): Mistake => new Mistake(TOO_MUCH[0], at ?? NAMED.at, TOO_MUCH[1]);
+/** What is said about anything else that goes wrong here: that is a fault of the compiler, and no laws should ever come to this. `cause`: what has gone wrong. */
+export const fault = (e: unknown, at?: At): Mistake =>
+  Object.assign(
+    new Mistake(
+      `The compiler has a fault here: ${(e as Error).message}`,
+      at ?? NAMED.at,
+      "That isn't your mistake. Write it in another way, and tell us, please: https://github.com/eumemic/logos/issues",
+    ),
+    { cause: e },
+  );
 const COUNT = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
   amount = (n: number, what: string) => `${COUNT[n] ?? n} ${what}${n === 1 ? "" : "s"}`;
 
-const SETTINGS: Record<string, { from: number; to: number; says: string }> = {
+const SETTINGS: Record<string, { from: number; to: number; says: string }> = table({
   room: { from: 0.001, to: 60, says: "for how many cells there is room, on a square on the average" },
   mutation: { from: 0, to: 1, says: "how often a gene changes when it is copied, and by how much: 5% by 0.3" },
   swap: { from: 0, to: 0.5, says: "how often two places of a row are exchanged in all genes that have one number for each" },
   rounds: { from: 1, to: 32, says: "in how many rounds amounts spread in a step (usually worked out)" },
-};
+});
 /** Settings of worlds from before, and where that belongs now. */
-const ELSEWHERE_NOW: Record<string, string> = {
+const ELSEWHERE_NOW: Record<string, string> = table({
   side: "How large a world is stands in its state: the laws are the same for all sizes.",
   first: "How many cells there are at the beginning stands in the state from which a world goes on.",
   rest: "What happens before the first cells come is up to whoever makes the first state.",
   small: "How large a world is stands in its state: the laws are the same for all sizes.",
-};
+});
 /** What every cell has without being told, and how that is called in a state. */
-export const EVERY_CELL: Record<string, string> = {
+export const EVERY_CELL: Record<string, string> = table({
   place: "where a cell is",
   speed: "where it goes",
   age: "how many steps it has lived",
   key: "what its luck is drawn from",
   kin: "the mark by which relatives look alike",
   birth: "which of the births in its state led to it, if there are any",
-};
+});
 
 type Fail = (text: string, at?: At, hint?: string) => never;
 /** What a name stands for. */
@@ -369,7 +386,8 @@ export interface Read {
 
 /** What somebody wants a knob to be: 0.02, "0.02" or "2%". */
 const asNumber = (v: number | string): number => {
-  const [, digits, percent] = /^\s*([-+.\de]+)\s*(%?)\s*$/i.exec(String(v)) ?? [];
+  const text = String(v).trim(),
+    [, digits, percent] = (text.length < 60 && /^([-+.\de]+)\s*(%?)$/i.exec(text)) || [];
   return digits === undefined ? NaN : Number(digits) / (percent ? 100 : 1);
 };
 
@@ -392,10 +410,11 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     used = new Set<string>(),
     ids = new WeakMap<object, number>(),
     lucky = new Map<string, number>(),
-    knobs: Record<string, [number, number, number]> = {};
+    knobs: Record<string, [number, number, number]> = table();
   const crowds = new Map<string, Num>(); // how many others are near, for each distance and each place from which that has been asked
   let idCount = 0,
     worked = 0, // how many expressions have been worked out
+    full = false, // is there no room for anything more?
     looking = ENOUGH, // so much may still be looked at only to find what is hardly meant. Whoever writes more than that isn't told everything, but isn't refused either
     within = 0, // so many are just being worked out, each a part of the one before
     here: At | undefined, // the last one of these
@@ -416,12 +435,15 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   const attempt = <T>(f: () => T, broken: (string | false | undefined)[] | null = null): T | null => {
     const was = { within, here, lineNow };
     try {
-      if (mistakes.length >= MANY) throw new Skip(); // nobody reads more than that at once
+      if (full || mistakes.length >= MANY) throw new Skip(); // nobody reads more than that at once
       return f();
     } catch (e) {
       if (e instanceof Mistake) mistakes.push(e);
       else if (e instanceof TooDeep) mistakes.push(tooDeep(here));
-      else if (!(e instanceof Skip)) throw e;
+      else if (e instanceof TooMuch) {
+        if (!full) mistakes.push(tooMuch(here));
+        full = true;
+      } else if (!(e instanceof Skip)) mistakes.push(fault(e, here));
       for (const n of broken ?? []) if (n && !names.has(n)) names.set(n, { what: "broken" });
       return null;
     } finally {
@@ -695,12 +717,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
   function charge(many: number, at: At): void {
     if (worked >= ENOUGH) throw new Skip(); // that has been said
     worked += many;
-    if (worked >= ENOUGH)
-      fail(
-        "Too much has to be worked out for these laws.",
-        at,
-        "Formulas that use other formulas several times double with each one. Give what lies in between a name below `each step`, or in the law of places: there it is worked out only once. Arrows between parts of rows count once for each place, and near(8) for all 197 squares.",
-      );
+    if (worked >= ENOUGH) fail(TOO_MUCH[0], at, TOO_MUCH[1]);
   }
   /** Counts how much has been worked out, and how deep a part of something else it is. (Whoever calls this takes one off `within` afterwards.) */
   function deeper(at: At): void {
@@ -1320,13 +1337,19 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     const { shift } = inner;
     return shift && (isBySquare(shift.x) || isBySquare(shift.y)) ? { ...inner, there: env.there } : inner;
   };
+  /** All names that stand in a part of the text, each part looked at once. */
+  const spokenIn = (n: any): Set<string> => {
+    if (!n || typeof n !== "object") return new Set();
+    const old = spoken.get(n);
+    if (old) return old;
+    const all = new Set<string>(n.t === "name" ? [n.name] : []);
+    for (const [k, x] of Object.entries(n)) if (k !== "at") for (const name of spokenIn(x)) all.add(name);
+    spoken.set(n, all);
+    return all;
+  };
+  const spoken = new WeakMap<object, Set<string>>();
   /** Whether a function may get to know through these which square it is. */
-  const handsOn = (n: any, env: Env): boolean =>
-    !!n &&
-    typeof n === "object" &&
-    (Array.isArray(n)
-      ? n.some((x) => handsOn(x, env))
-      : (n.t === "name" && !!env.params?.has(n.name)) || Object.entries(n).some(([k, x]) => k !== "at" && handsOn(x, env)));
+  const handsOn = (n: Expr[], env: Env): boolean => [...(env.params?.keys() ?? [])].some((name) => spokenIn(n).has(name));
   /** The squares that are no farther away than this. */
   function within_(n: Expr): Squares {
     const far = constant(n, "How far");
@@ -1847,7 +1870,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
         high = constant(k.high);
       if (!(low <= v && v <= high)) fail(`This knob stands at ${v}, outside of ${low} to ${high}.`, k.value.at);
       let value = v;
-      if (k.name in set) {
+      if (Object.hasOwn(set, k.name)) {
         value = asNumber(set[k.name]);
         if (!Number.isFinite(value))
           fail(`\`${k.name}\` was to be set to something that is no number.`, k.at, `For example: --set ${k.name}=${v}`);
@@ -1856,15 +1879,21 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       declare(k.name, k.nameAt, { what: "knob", value, inside: null, ...NAMED });
       knobs[k.name] = [value, low, high];
     }, [k.name]);
-  for (const k of Object.keys(set))
-    if (!part("knob").some((s) => s.name === k))
-      mistakes.push(
-        new Mistake(`This world has no knob called \`${k}\`, only ${Object.keys(knobs).join(", ") || "none"}.`, {
+  const known_ = new Set(part("knob").map((s) => s.name)),
+    called_ = Object.keys(knobs);
+  for (const k of Object.keys(set)
+    .filter((k) => !known_.has(k))
+    .slice(0, MANY))
+    mistakes.push(
+      new Mistake(
+        `This world has no knob called \`${k.slice(0, 60)}\`, only ${called_.slice(0, MANY).join(", ") || "none"}${called_.length > MANY ? " ..." : ""}.`,
+        {
           line: 0,
           from: 0,
           to: 1,
-        }),
-      );
+        },
+      ),
+    );
   for (const [list, inside] of [
     [statements, null],
     [of("place"), "place"],
@@ -2953,7 +2982,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
       used.add(e.name);
       held = e.gene;
     }
-    const says: Record<string, number> = {};
+    const says: Record<string, number> = table();
     for (const o of s.says) {
       const e = o.many?.t === "name" ? names.get(o.many.name) : undefined,
         row = e && "n" in e && e.n > 1 && !(e.what === "gene" && e.rows) ? e : null,
@@ -3307,7 +3336,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     note(at, `whoever dies ${name === "speed" ? "goes nowhere any more" : `forgets \`${name}\``}, so this changes nothing.`);
   for (const [name, at] of named_)
     if (!heard.has(name)) {
-      const meant = nearest(name, ["speed", ...memories.map((e) => e.name)]);
+      const meant = notes.length < MANY && nearest(name, ["speed", ...memories.map((e) => e.name)]);
       note(at, `\`${name}\` is never used.${meant ? ` Did you mean \`${meant}\`?` : ""}`);
     }
   // --- what is never used
@@ -3352,7 +3381,7 @@ export function read(text: string, { side: SIDE = 512, dark = false, set = {}, d
     size: by,
     waters,
     parts,
-    knobs,
+    knobs: { ...knobs },
     view,
     lives: { rule, sets },
     splits: parted,

@@ -113,6 +113,8 @@ export function fixed(n: Num): any {
     return null;
   }
 }
+/** So many numbers are worked out for that at most. */
+const ENOUGH = 20_000_000;
 /** How much of something there would be on a square after a while: the mean, the least and the most over the places that were tried, and the mean halfway. */
 interface Later {
   mean: number;
@@ -157,14 +159,19 @@ function later(waters: Water[], law: [{ water: Water }, Num][], side: number, fr
         lies[w] = (Array.isArray(x) ? x : [x]).map((y) => Math.max(y, 0));
       });
     }
-    for (let calm = false; step < 4000 && !calm; step++) {
+    // As long as it takes until something has gathered; but not longer than one can wait, however much there is to work out
+    const long = Math.min(
+      4000,
+      Math.ceil(ENOUGH / (some.length * [...plan.where.keys()].reduce((all, n) => all + n.shape, waters.length))),
+    );
+    for (let calm = false; step < long && !calm; step++) {
       calm = step > 0; // nothing changes any more
       for (square of some) {
         lies = square.now.map((row, w) => row.map((x, k) => x * (1 - waters[w].fade[k])));
         plan.run();
         calm &&= lies.every((row, w) => row.every((x, k) => Math.abs(x - square.now[w][k]) <= 1e-7 * (1 + x)));
         square.now = lies;
-        if (step < 2000) square.half = lies;
+        if (step < long / 2) square.half = lies;
       }
     }
   } catch {

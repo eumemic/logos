@@ -527,7 +527,7 @@ function portions(a: Arrow, fail: Fail): Num[] {
         most = highest(all.shape > 1 ? sum(all) : all);
       if (most === null)
         return fail(
-          `How much of \`${name(dear)}\` comes from outside depends on more than ${TRIED} things that lie at places, so it can't be found out where that ends.`,
+          `How much of \`${name(dear)}\` comes from outside depends on too much at once, so it can't be found out where that ends: ${TRIED} things that lie at places are the most, and fewer if the formula is long.`,
           a.muchAt ?? a.at,
           "Write it as several arrows, or let it depend on fewer things.",
         );

@@ -7,10 +7,10 @@
 // less. Neither the order of cells nor when they are sorted changes anything in the world.
 import { compile } from "./compile.ts";
 import type { Compiled } from "./compile.ts";
-import { ENTRY, Family } from "./births.ts";
+import { ENTRY, Family, GENERATIONS, generationsIn } from "./births.ts";
 import { compiledPast } from "./past.ts";
 import { roundUp } from "./places.ts";
-import { check, fromCard, hasBirths, toCard } from "./state.ts";
+import { birthsOf, check, fromCard, hasBirths, toCard } from "./state.ts";
 import type { State } from "./state.ts";
 import { VERSION } from "./version.ts";
 
@@ -468,6 +468,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
           ...{ end: n, time: at, seed: luck },
           since: { family, first: state, seed: luck },
         });
+        if (generationsIn(birthsOf(made)) > GENERATIONS) [made, family.lost] = [null, true]; // from now on a state holds all genes
       });
       if (made) return made;
     }

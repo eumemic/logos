@@ -163,9 +163,10 @@ function boundsOf(n: Num, seen: NonNullable<Parameters<typeof bounds>[1]>): Boun
   };
   return of();
 }
-/** So many things that lie at places can be tried out together: more would take too long. */
+/** So many things that lie at places can be tried out together, and so many calculations may have to be done for that: more would take too long. */
 export const TRIED = 6;
-/** The most that this can be, however much lies at places: Infinity if nothing limits it, null if it depends on too many things to find out. It is tried out with everything between nothing and very much, in pieces, and in each piece the bounds are certain. */
+const TRIES = 5_000_000;
+/** The most that this can be, however much lies at places: Infinity if nothing limits it, null if it depends on too much to find out. It is tried out with everything between nothing and very much, in pieces, and in each piece the bounds are certain. */
 export function highest(n: Num): number | null {
   const plain = bounds(n)[1];
   if (plain < 1e29) return plain;
@@ -181,6 +182,7 @@ export function highest(n: Num): number | null {
     FAR = 1e5,
     END = 1e7, // more than that never lies on a square
     cuts = [0, ...Array.from({ length: many }, (_, k) => math.exp(math.log(LOW) + (math.log(END / LOW) * k) / (many - 1)))];
+  if (many ** vars.length * need([n]).length > TRIES) return null;
   let most = -Infinity,
     near = -Infinity; // the most of all, and the most as long as there is less than FAR of everything
   const go = (k: number, seen: [Num, Bounds][], far: boolean) => {

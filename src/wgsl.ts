@@ -10,7 +10,23 @@
 //   square, and that is in a file of its own, law.wgsl.
 // - A pass writes down everything that it needs, line by line, and gives each number a name: v1, v2 and so on.
 // - How things look has no effect on anything, so it is in a file of its own, view.wgsl.
-import { bySquare, Carried, fromBelow, Gene, isBySquare, isStored, need, Net, Soup, XY, mul, node, num, Water } from "./graph.ts";
+import {
+  bySquare,
+  Carried,
+  fromBelow,
+  Gene,
+  isBySquare,
+  isStored,
+  need,
+  Net,
+  Soup,
+  TooMuch,
+  XY,
+  mul,
+  node,
+  num,
+  Water,
+} from "./graph.ts";
 import type { Num, NumKind, Rule, Squares } from "./graph.ts";
 import { strict } from "./exact.ts";
 import { bounds } from "./pairs.ts";
@@ -583,6 +599,8 @@ function check(world: WorldRule, layout: Layout, rule: Rule) {
 /** What the passes of a file have in common: what is declared in front of them, each thing once, and rows of constants, which have names. */
 class Shared {
   prefix: string;
+  /** How long the passes are together. */
+  long = 0;
   declared = new Set<string>();
   rows = new Map<string, string>();
   /** For how many words at a time somebody asks how much there is of all others. */
@@ -740,6 +758,8 @@ class Lines {
   }
 }
 
+/** So many characters a program may have. (Those that there are have 160,000 at most.) What a card has to do for them grows faster than they do: with a million it would be minutes. */
+const LONGEST = 1_000_000;
 /** A pass while it is written: its lines so far, and the names of the numbers that are known. */
 class Pass {
   layout: Layout;
@@ -777,6 +797,7 @@ class Pass {
   }
   say(line: string) {
     this.lines.push(this.indent + line);
+    if ((this.shared.long += line.length) > LONGEST) throw new TooMuch(`${LONGEST} characters are the most for a program.`);
   }
 
   // --- numbers
@@ -1932,7 +1953,7 @@ function headsOf(layout: Layout): Heads {
 
 // ---------- what run.ts and state.ts have to know
 
-function aboutOf(world: WorldRule, layout: Layout, law: boolean): Omit<About, "dish"> {
+function aboutOf(world: WorldRule, layout: Layout, law: boolean): Omit<About, "dish" | "busy"> {
   const { side, cells, room, words, state, soup, waters } = layout,
     sizes = sizesOf(layout),
     largest = Math.max(...Object.values(sizes));
@@ -2042,6 +2063,25 @@ export function write(world: WorldRule): { files: Record<string, string>; about:
     whole = (text: string) => (dish < side ? inDishes(text, dish) : text);
   for (const [name, text] of Object.entries(files)) files[name] = strict(whole(text));
   files.view = whole(viewFile(layout, world.view, heads)); // how it looks may differ a little from card to card
-  const { waters, genes, carried, nets } = layout;
-  return { files, about: { ...aboutOf(world, layout, !!law), dish }, places: { waters, genes, carried, nets } };
+  const { waters, genes, carried, nets } = layout,
+    busy = statementsIn(files.cells);
+  if (busy > BUSY) throw new TooMuch(`A cell can go through ${BUSY} statements in a step.`);
+  return { files, about: { ...aboutOf(world, layout, !!law), dish, busy }, places: { waters, genes, carried, nets } };
+}
+/** So many statements a card may have to go through for one cell in a step. (The worlds that there are need 22,000 at most.) With more, a step of a full world would take seconds, and the card would hear nobody in the meantime. */
+const BUSY = 500_000;
+/** How many statements the longest function of a program goes through, if every loop goes around as often as it can. */
+function statementsIn(program: string): number {
+  let most = 0,
+    now = 0,
+    times = 1;
+  const around: number[] = [];
+  for (const [part, ends] of program.matchAll(/fn \w+\(|for \([^;]*;[^;<]*(?:<=? *\(?(\d+)u)?[^;]*;|[{};]/g)) {
+    if (part.startsWith("fn")) [now, times, around.length] = [0, 1, 0];
+    else if (part.startsWith("for")) times = Number(ends ?? 32);
+    else if (part === "{") (around.push((around.at(-1) ?? 1) * times), (times = 1));
+    else if (part === "}") around.pop();
+    else most = Math.max(most, (now += around.at(-1) ?? 1));
+  }
+  return most;
 }

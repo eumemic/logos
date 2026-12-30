@@ -109,6 +109,8 @@ function ground(
   }
 }
 
+/** So many points all discs together may cover, some of them many times: more would take too long. */
+const COVERED = 60_000_000;
 /** Every cell is a disc. */
 function cells(
   colours: Num[],
@@ -156,12 +158,19 @@ function cells(
     }
     t.many = 0;
   };
-  for (let k = 0; k < keys.length; k++) {
+  const place = (k: number): [u: number, v: number] => {
+      const [dx, dy] = [at[2 * k] / side - x, at[2 * k + 1] / side - y];
+      return [width / 2 + (dx - Math.round(dx)) * span, height / 2 + (dy - Math.round(dy)) * span];
+    },
+    isSeen = ([u, v]: [number, number]) => !(u < -r || v < -r || u > width + r || v > height + r);
+  // If they would cover too much, only the last ones are drawn: those lie on top of the others
+  let left = Math.floor(COVERED / (Math.PI * r * r)),
+    from = keys.length;
+  while (from > 0 && left > 0) if (isSeen(place(--from))) left--;
+  for (let k = from; k < keys.length; k++) {
     const [cx, cy] = [at[2 * k], at[2 * k + 1]],
-      [dx, dy] = [cx / side - x, cy / side - y],
-      u = width / 2 + (dx - Math.round(dx)) * span,
-      v = height / 2 + (dy - Math.round(dy)) * span;
-    if (u < -r || v < -r || u > width + r || v > height + r) continue;
+      [u, v] = place(k);
+    if (!isSeen([u, v])) continue;
     const q = t.many++;
     [t.who[q], t.x[q], t.y[q], t.luck[q], us[q], vs[q]] = [k, cx, cy, luck(keys[k]), u, v];
     if (t.many === AT_ONCE) draw();

@@ -53,6 +53,9 @@ export class Num {
 /** So many calculations may build on one another. Everything that goes through a graph follows each of them down to the first one, and calls itself for that; no device may run out of room there, or laws would hold on one and not on another. */
 export const DEEPEST = 1000;
 export class TooDeep extends Error {}
+/** So many calculations can go into one world. Those that there are have some 1,500. Without an end to that a few hundred bytes could fill the memory of whoever compiles them, and keep a computer busy for hours. */
+const MOST = 50_000;
+export class TooMuch extends Error {}
 const keyOf = (d: any): string =>
   d === null || typeof d !== "object"
     ? typeof d + String(d)
@@ -72,6 +75,7 @@ export function node(op: string, args: Num[] = [], shape: number | null = null, 
   }
   const n = new Num(op, args, shape, kind, data, own.length);
   own.push(n);
+  if (own.length > MOST) throw new TooMuch(`${MOST} calculations can go into one world.`);
   if (n.depth > DEEPEST) throw new TooDeep(`${DEEPEST} calculations can build on one another.`);
   made.set(key, n);
   return n;

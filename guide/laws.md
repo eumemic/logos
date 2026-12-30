@@ -301,6 +301,10 @@ All of them can be left out, and `world` with them; then `room` is 1.5 (0.4 in a
 
 `knob upkeep = 0.01 from 0.002 to 0.1` gives a number a name and a range. A search can turn knobs, and so can you: `--set upkeep=0.02`.
 
+## How much there can be
+
+Laws are refused if there is no end to them in practice: if formulas use other formulas so often that more than 200,000 expressions, or 50,000 different calculations, have to be worked out, if more than 1,000 calculations need each other one after the other, or if a cell would go through more than 500,000 lines of its program in a step. The worlds that there are stay far below: they have about 1,500 calculations, and 22,000 lines at most.
+
 ## What is worth looking at
 
 `show` has nothing to do with the laws of a world. It only says what one should see; which colours that gets isn't said. `cells by hunter` (now: blue is little, then green, yellow, red), `cells by skin, hunter` (an angle goes around all colours; a second thing makes cells paler), `cells by speed`. `places by grass, stone` is the ground below them, and `glow by heat` something that shines; both are bright where there is about 1 of it. Take a share of it if it is too bright: `places by grass / 4`. In the pictures that Logos draws itself, the first of the places is green, the second brown, the third blue and the fourth violet; in a row each place has a colour of its own, from all around the circle. Without it, or with `cells by kin`, cells are coloured by kinship: relatives look alike.

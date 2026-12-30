@@ -2,6 +2,17 @@
 
 What is different for those who use Logos. If the same laws, state and seed come out differently than before, it is said here, and the version of the laws (`logos --version`) goes up.
 
+## Not yet published
+
+All worlds stay the same. What is new is for those who open what strangers have made:
+
+- Laws that would need very much memory or time are refused with a message, instead of keeping the compiler or the graphics card busy ([how much there can be](guide/laws.md)). None of the worlds that there are comes near these limits.
+- Laws with signs that nobody sees (control characters, and those that turn the direction of writing) are refused. They could make a terminal do something, or let a line look different from what it says.
+- Everything that can go wrong with laws, recipes and states is told as `Mistakes` or `Misfits`. If the compiler itself has a fault, the message says so.
+- A name can be a word that JavaScript uses itself, such as `constructor`.
+- A state holds births for 50,000 generations at most, and all genes from then on.
+- `picture` draws at most as much as it can in about a second: of very many large discs, those on top.
+
 ## 0.1.0, December 2026
 
 The first version that others can use: the language ([guide](guide/laws.md)), the program `logos`, the library for pages and for Node, and 28 worlds. Version 1 of the laws, version 1 of states.

@@ -175,6 +175,12 @@ For pages one doesn't need the package `webgpu`, which is large: `npm install --
 - **Fast on any size.** Cells know only what is near, and of others only sums, or a few single ones. So the time that a step takes grows with the number of cells, never with the number of their pairs. On an Apple M4 the small world above makes about 10,000 steps a second with 10,000 cells, and [mimics.logos](examples/mimics.logos) about 3,000 with 58,000.
 - **What doesn't fit is refused.** Mistakes are told with their line and what to do about them; a state that doesn't belong to the laws isn't opened.
 
+## Worlds of strangers
+
+Laws can only say what happens in their world. They can't read a file, open a connection or reach anything else, and no name or remark in them gets into a program. States and recipes in JSON are only numbers. So you can open what others have made. Laws, states and recipes that would keep the compiler or a graphics card busy without an end are refused.
+
+But **a recipe that ends in `.js`, `.mjs` or `.ts` is a program, and may do whatever you may do.** Only use your own ones. And a large world keeps a graphics card busy, whoever has made it: if your computer reacts slowly, close it.
+
 ## The guide
 
 - [laws.md](guide/laws.md): the language

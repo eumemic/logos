@@ -276,6 +276,8 @@ if (said.help || !command) {
   console.log(usage(command));
   process.exit(said.help ? 0 : 2);
 }
+/** What comes from files, without the signs that a terminal would obey. */
+const seen = (text: string): string => text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "\ufffd");
 try {
   if (!Object.hasOwn(COMMANDS, command)) {
     const near = nearest(command, Object.keys(COMMANDS));
@@ -287,6 +289,6 @@ try {
 } catch (e) {
   // What is wrong with laws or states is no fault of this program, and neither is a computer without a card, so nobody has to see where in it that was found
   const theirs = [Mistakes, Misfits, Wrong, NoCard].some((c) => e instanceof c) || (e as NodeJS.ErrnoException).code === "ENOENT";
-  console.error(theirs ? (e as Error).message : e);
+  console.error(theirs ? seen((e as Error).message) : e);
   process.exit(e instanceof Wrong ? 2 : 1);
 }

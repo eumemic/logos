@@ -1,5 +1,6 @@
 // The functions and values that every world may use. `like`: how one writes it, `says`: what it is; the guide and the messages take their words from here.
 import { bounds } from "./pairs.ts";
+import { table } from "./parse.ts";
 import {
   add,
   best,
@@ -68,7 +69,7 @@ export interface Word {
 
 export const TURN = 2 * Math.PI;
 /** What functions of other languages are called here, or what to write instead. */
-export const ELSEWHERE: Record<string, string> = {
+export const ELSEWHERE: Record<string, string> = table({
   normalize: "unit",
   normalized: "unit",
   norm: "length",
@@ -106,7 +107,7 @@ export const ELSEWHERE: Record<string, string> = {
   heaviside: "if x > 0 then 1 else 0",
   neighbors: "`others` says how many other cells are on the square, and near(2) how many there are within 2 squares.",
   neighbours: "`others` says how many other cells are on the square, and near(2) how many there are within 2 squares.",
-};
+});
 const hasTime: (n: Num) => boolean = fromBelow((n) => (n.op === "tick" && !n.data) || n.args.some(hasTime));
 /** What is left of x when it is divided by n. Time is divided as a whole number: as any other one it has 24 bits, and from step 16,777,216 on nobody could tell one step from the next. `charge` hears of each calculation that is made anew for that. */
 export function left(x: Num, n: Num, charge: (many: number) => void): Num {
@@ -165,7 +166,7 @@ const inTurns = (c: Call, k: number): void => {
 const isRow = (v: Num | XY, c: Call, f: string): Num =>
   v instanceof Num && v.shape > 1 ? v : c.fail(`${f}() is for rows, and this is ${c.kind(v)}.`);
 
-export const functions: Record<string, Word> = {
+export const functions: Record<string, Word> = table({
   min: { ...many(min, "min"), like: "min(a, b, ...)", says: "the smallest; of a single row its smallest number" },
   max: { ...many(max, "max"), like: "max(a, b, ...)", says: "the largest; of a single row its largest number" },
   clamp: {
@@ -463,9 +464,9 @@ export const functions: Record<string, Word> = {
     like: "besides(soup, words)",
     says: "how much there is of everything in a soup except these words; besides(soup(1, 0), words): one square to the right",
   },
-};
+});
 /** What is there without being declared. */
-export const values: Record<string, string> = {
+export const values: Record<string, string> = table({
   speed: "how a cell moves: a direction, squares a step (at most 8); it is kept until something else is said",
   age: "how many steps a cell has lived",
   others: "how many other cells are on the same square; others(1, 0): on the one to the right; near(2): within 2 squares",
@@ -479,6 +480,6 @@ export const values: Record<string, string> = {
   nobody: "no cell: front = nobody",
   me: "the cell itself, for a daughter who is to remember her mother: child.front = me",
   there: "in a sum over the squares around: the way to the one whose turn it is; sum(grass(there), there within 5)",
-};
+});
 /** Those that came later than others, so something in the laws may have the same name, and goes first. */
 export const LATER = ["met", "nobody", "me", "there"];

@@ -1,10 +1,11 @@
 // From the laws of a world to programs for the graphics card. Works in a page, in Node and wherever else JavaScript runs.
 import { Mistake } from "./parse.ts";
-import { Mistakes, read, tooDeep } from "./laws.ts";
+import { fault, Mistakes, read, tooDeep, tooMuch } from "./laws.ts";
+import type { Read } from "./laws.ts";
 import { isDish } from "./dishes.ts";
 import { write } from "./wgsl.ts";
 import type { WorldRule } from "./wgsl.ts";
-import { TooDeep } from "./graph.ts";
+import { TooDeep, TooMuch } from "./graph.ts";
 import type { Carried, Gene, Net, Water } from "./graph.ts";
 import { isSide, Misfits, SIDES } from "./state.ts";
 import type { Field } from "./state.ts";
@@ -37,6 +38,8 @@ export interface About {
   rounds: number;
   /** In how many rounds cells say what they want. */
   asks: number;
+  /** So many statements a card goes through for a cell in a step, at most. */
+  busy: number;
   /** Bytes. */
   sizes: Record<string, number>;
   buffers: string[];
@@ -118,6 +121,32 @@ export interface CompileOptions {
   dish?: number;
 }
 
+/** Whatever goes wrong while a world is written is told like any other mistake, with the line that it is about, if one knows that. */
+function mistakeIn(e: unknown, spots: Read["spots"] = {}): Mistake {
+  if (e instanceof TooDeep) return tooDeep(spots.deepest);
+  if (e instanceof TooMuch) return tooMuch();
+  // What the writer can't do (yet)
+  const why = (e as Error).message,
+    about = /those who know it/.test(why)
+      ? "known"
+      : /squares around/.test(why)
+        ? "around"
+        : /net|units/i.test(why)
+          ? "net"
+          : /soup/i.test(why)
+            ? "soup"
+            : /room|side/i.test(why)
+              ? "room"
+              : null,
+    gap = /^This can't be used here|^A row of|^A number in this world/.test(why);
+  return (about && spots[about]) || gap
+    ? new Mistake(
+        why,
+        (about && spots[about]) ?? { line: 0, from: 0, to: 1 },
+        gap ? "This is a gap in the compiler, not your mistake. Write it in another way." : "",
+      )
+    : fault(e);
+}
 /** Compiles laws for a world of this size, or throws Mistakes; Misfits if there are no worlds of this size. */
 export function compile(
   text: string,
@@ -125,38 +154,15 @@ export function compile(
 ): Compiled {
   if (!isSide(side)) throw new Misfits([`A world can have ${SIDES} squares along each side, and not ${side}.`]);
   if (!isDish(dish, side)) throw new Error(`A dish has 16, 32, 64 ... squares along each side, up to ${side}, and not ${dish}.`);
-  const { world, form, notes, remarks, things, spots, facts } = read(text, { side, dark, set, dish });
-  let written: Pick<Compiled, "files" | "about" | "places">;
+  let its: Read | null = null,
+    written: Pick<Compiled, "files" | "about" | "places">;
   try {
-    written = write({ ...world, memory, still, dish });
+    its = read(text, { side, dark, set, dish });
+    written = write({ ...its.world, memory, still, dish });
   } catch (e) {
-    if (e instanceof TooDeep) throw new Mistakes([tooDeep(spots.deepest)], text, "");
-    // What the writer can't do (yet) is told like any other mistake, with the line that it is about
-    const why = (e as Error).message,
-      about = /those who know it/.test(why)
-        ? "known"
-        : /squares around/.test(why)
-          ? "around"
-          : /net|units/i.test(why)
-            ? "net"
-            : /soup/i.test(why)
-              ? "soup"
-              : /room|side/i.test(why)
-                ? "room"
-                : null,
-      gap = /^This can't be used here|^A row of|^A number in this world/.test(why);
-    if (!about && !gap) throw e;
-    throw new Mistakes(
-      [
-        new Mistake(
-          why,
-          (about && spots[about]) ?? { line: 0, from: 0, to: 1 },
-          gap ? "This is a gap in the compiler, not your mistake. Write it in another way." : "",
-        ),
-      ],
-      text,
-      "",
-    );
+    if (e instanceof Mistakes || e instanceof Misfits) throw e;
+    throw new Mistakes([mistakeIn(e, its?.spots)], text, "");
   }
+  const { world, form, notes, remarks, things, facts } = its;
   return { name, laws: text, set, side, ...written, form, view: world.view, notes, remarks, things, facts };
 }

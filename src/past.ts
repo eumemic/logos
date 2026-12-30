@@ -12,7 +12,7 @@ export function compiledPast(past: Pick<Past, "laws" | "set" | "side">, now: Com
   if (now.about.still && key === asText(now)) return now;
   const old = known.get(key);
   if (old) return old;
-  if (known.size > 20) known.clear();
+  if (known.size > 2) known.clear(); // they can be large
   const { laws, set, side } = past,
     made = compile(laws, { set, side, still: true, memory: 1 }); // (nobody is going to live there, so it needs no places)
   known.set(key, made);

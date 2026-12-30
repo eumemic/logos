@@ -133,7 +133,7 @@ function checkRecipe(recipe: Recipe, about: Compiled["about"]): void {
     isWhole = (v: unknown, most: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most,
     KNOWN = ["side", "cells", "seed", "place", "cell"];
   for (const k of Object.keys(more)) {
-    const near = nearest(k, KNOWN);
+    const near = wrong.length < 10 && nearest(k, KNOWN);
     wrong.push(`A recipe has no \`${k}\`, only ${KNOWN.join(", ")} and rest.${near ? ` Did you mean \`${near}\`?` : ""}`);
   }
   if (side !== about.side)
@@ -165,10 +165,12 @@ export function start(
     ...Object.fromEntries(Object.entries(cell).map(([k, v]) => [`cell.${k}`, v])),
   };
   const hint = (name: string) => {
-    const near = nearest(
-      name,
-      form.map((f) => f.name),
-    );
+    const near =
+      wrong.length < 10 && // (whoever has more of them wrong isn't helped by that, and comparing takes long)
+      nearest(
+        name,
+        form.map((f) => f.name),
+      );
     return near ? ` Did you mean \`${near}\`?` : "";
   };
   for (const name of Object.keys(says))

@@ -3,7 +3,7 @@
 // Here a state is { side, cells: how many, time, seed, lists: { name: { kind, shape, data } } }. Which lists there are follows from the laws (`form`, from compile). `data` is a typed array, one number after the other, the last place in `shape` first.
 // Numbers of 16 bits (F16) are Float32Arrays here, and rounded when they are written.
 import { nearest } from "./parse.ts";
-import { keysOf, PASTS, plan } from "./births.ts";
+import { GENERATIONS, generationsIn, keysOf, PASTS, plan } from "./births.ts";
 import type { Births, Family, Past, Round } from "./births.ts";
 import { hash } from "./math.ts";
 import { compiledPast } from "./past.ts";
@@ -240,9 +240,12 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
   }
   if (!head || typeof head !== "object" || Array.isArray(head)) no("its head has no lists");
   const { __metadata__: about = {}, ...rest } = head as Record<string, any>,
+    isPlainText = (v: unknown) => typeof v === "string" || typeof v === "number",
     lists: Record<string, List> = {},
     wrong: string[] = [],
     whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0;
+  if (!about || typeof about !== "object" || !Object.values(about).every(isPlainText))
+    no("what stands under __metadata__ in its head should be texts");
   if (about.logos !== undefined && about.logos !== VERSION)
     no(`it has version ${about.logos} of this format, and I know version ${VERSION}`);
   if (Object.keys(rest).length > 2000) no("it has more than 2,000 lists");
@@ -251,7 +254,8 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
     room = bytes.length - 8 - long;
   for (const [name, d] of Object.entries(rest)) {
     const { dtype: kind, shape, data_offsets: ends } = d ?? {};
-    if (!Array.isArray(shape) || !shape.every(whole) || !Array.isArray(ends) || ends.length !== 2 || !ends.every(whole)) {
+    const isShape = typeof kind === "string" && Array.isArray(shape) && shape.every(whole);
+    if (!isShape || !Array.isArray(ends) || ends.length !== 2 || !ends.every(whole)) {
       wrong.push(`${name}: its shape or its place in the file is missing.`);
       continue;
     }
@@ -261,7 +265,7 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
       wrong.push(
         `${name}: ${size(shape)} numbers of the kind ${kind} take ${Math.max(bytes, 0)} bytes, and the file has ${Math.min(to, room) - from} for them.`,
       );
-    else found.push({ name, kind, shape, from, to });
+    else found.push({ name, kind: kind as Kind, shape, from, to });
   }
   // Each number of the file belongs to one list, as the format says
   let at = 0;
@@ -324,11 +328,16 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
     ...(Array.isArray(past) ? { past } : {}),
   };
 }
+/** So many knobs can stand elsewhere than laws say, under which births have happened. */
+const KNOBS = 1000;
 /** Reads under what births have happened, or says what is wrong with that. */
 function readPast(text: unknown): Past[] | string {
   const whole = (n: unknown, low = 0) => Number.isInteger(n) && (n as number) >= low && (n as number) < 2 ** 32,
     isSet = (set: unknown) =>
-      !!set && typeof set === "object" && Object.values(set).every((v) => typeof v === "number" || typeof v === "string");
+      !!set &&
+      typeof set === "object" &&
+      Object.keys(set).length <= KNOBS &&
+      Object.values(set).every((v) => typeof v === "number" || (typeof v === "string" && v.length < 60));
   try {
     const all = JSON.parse(String(text));
     if (all.length > PASTS)
@@ -388,6 +397,11 @@ function wrongBirths(compiled: Compiled, state: State): string[] {
     return [`There are ${mother.length} births, and \`past\` speaks of ${past.reduce((sum, p) => sum + p.births, 0)}.`];
   for (let b = 0; b < mother.length; b++)
     if (mother[b] >= F + b) return [`\`birth.mother\`: birth ${b} has a mother who wasn't born yet.`];
+  const generations = generationsIn(births);
+  if (generations > GENERATIONS)
+    return [
+      `Its births are ${generations.toLocaleString("en")} generations, and ${GENERATIONS.toLocaleString("en")} are the most: they have to be worked out one after the other. Let the state hold all genes instead.`,
+    ];
   const seen = new Uint8Array(all);
   for (let i = 0; i < who.length; i++) {
     if (who[i] >= all || seen[who[i]])
@@ -441,6 +455,8 @@ function wrongBirths(compiled: Compiled, state: State): string[] {
 
 const said = (shape: number[]) => (shape.length ? shape.join(" x ") : "1"),
   isOptional = (f: Field) => f.usual !== undefined;
+/** One number of a list. Those of a list that is read lazily come out of its file all together, so only its bits are looked at. */
+const numberAt = ({ data, bits, kind }: List, k: number): number => (kind === "F16" && bits ? worths()[bits[k]] : data[k]);
 /** Which number of a list is the first that lies outside of what the laws allow, and how many there are. States are large, so this goes through the numbers as quickly as it can. */
 function outside(l: List, f: Field, side: number): [first: number, many: number] {
   const low = f.low ?? -Infinity,
@@ -501,10 +517,12 @@ function allMisfits(compiled: Compiled, state: State): string[] {
     );
   for (const name of Object.keys(lists))
     if (!known.includes(name)) {
-      const near = nearest(
-        name,
-        known.filter((n) => !(n in lists)),
-      );
+      const near =
+        wrong.length < 10 && // (whoever has more of them wrong isn't helped by that, and comparing takes long)
+        nearest(
+          name,
+          known.filter((n) => !(n in lists)),
+        );
       wrong.push(`\`${name}\` isn't in the laws.${near ? ` Did you mean \`${near}\`?` : ""}`);
     }
   for (const f of form) {
@@ -542,7 +560,7 @@ function allMisfits(compiled: Compiled, state: State): string[] {
                   ? "has to be true or false, 1 or 0"
                   : "has to be a number";
       wrong.push(
-        `\`${f.name}\` ${range}, and ${where} has ${f.kind === "BOOL" ? `the number ${l.data[first]}` : l.data[first]}${many > 1 ? ` (${many.toLocaleString("en")} such numbers)` : ""}.`,
+        `\`${f.name}\` ${range}, and ${where} has ${f.kind === "BOOL" ? `the number ${numberAt(l, first)}` : numberAt(l, first)}${many > 1 ? ` (${many.toLocaleString("en")} such numbers)` : ""}.`,
       );
     }
   }

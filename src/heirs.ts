@@ -23,7 +23,8 @@ export function heirs(wanted: Gene[], state: State): Map<string, Rows> {
   const births = birthsOf(state),
     { first, mother, who, past } = births,
     // Places are used again as soon as nobody needs the genes there any more, as on a card. So this takes room for the living, however many have lived before
-    { rounds, places } = plan(births, who.length + SPARE),
+    room = who.length + Math.min(SPARE, mother.length + 1),
+    { rounds, places } = plan(births, room),
     known = new Map<string, Read>(),
     // The laws under which births have happened; most often they are the same for all
     under = past.map(({ laws, side, set }) => {
@@ -53,7 +54,7 @@ export function heirs(wanted: Gene[], state: State): Map<string, Rows> {
   for (const name of names) {
     const { kind, data, bits } = state.lists[`first.${name}`],
       row = data.length / first.length,
-      all = new Uint16Array((who.length + SPARE) * row);
+      all = new Uint16Array(room * row);
     if (bits) all.set(bits);
     else for (let k = 0; k < data.length; k++) all[k] = kind === "U16" ? data[k] : kept(data[k]);
     genes.set(name, { all, row, worth: kind === "U16" ? null : worthOf(), at: places });

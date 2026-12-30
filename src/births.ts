@@ -48,6 +48,16 @@ export function keysOf({ first, mother, step, past }: Births): Uint32Array {
   return all;
 }
 
+/** So many generations of births a state can hold: each can only be worked out after the one before, and that takes a while. After that, states hold genes again. */
+export const GENERATIONS = 50_000;
+/** How many generations there are, from the first cells to the last ones; one more than GENERATIONS if there are more. */
+export function generationsIn({ first, mother }: Pick<Births, "first" | "mother">): number {
+  const F = first.length,
+    since = new Uint16Array(F + mother.length);
+  let most = 0;
+  for (let b = 0; b < mother.length && most <= GENERATIONS; b++) most = Math.max(most, (since[F + b] = since[mother[b]] + 1));
+  return most;
+}
 /** Births that can be worked out at once: under which past, and what the card has to know of each (see ENTRY). */
 export interface Round {
   past: number;

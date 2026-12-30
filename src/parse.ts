@@ -19,6 +19,9 @@ export class Mistake extends Error {
   }
 }
 
+/** A table in which something is looked up by a name that somebody has written. Others have names already that every object of JavaScript has: `constructor`, for example. */
+export const table = <T>(all: Record<string, T> = {}): Record<string, T> => Object.assign(Object.create(null), all);
+
 /** Something that has a value. */
 export type Expr = { at: At; inside?: boolean } & (
   | { t: "number"; v: number; bits: boolean; share: boolean; text: string }
@@ -236,6 +239,8 @@ const TABS = "Indent with spaces, not with tabs.";
 /** So many brackets or blocks can lie within one another, and so many parts of one calculation can build on one another. Whoever reads them calls himself for each, and no device may run out of room there. */
 const NESTED = 100,
   PARTS = 200;
+/** Signs that are no part of a text, but tell a terminal to do something; and those that let a line look different from what it says. A tab is told by itself. */
+const UNSEEN = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/;
 /** Puts lines together that belong together, and sorts them into blocks: [{ indent, tokens, block: [...] }]. */
 function lines(text: string, mistakes: Mistake[]): Line[] {
   const out: Line[] = [];
@@ -246,6 +251,15 @@ function lines(text: string, mistakes: Mistake[]): Line[] {
     let t: Token[];
     if (lead.includes("\t") && raw.trim() && !tabs) mistakes.push(new Mistake(TABS, { line, from: 0, to: lead.length }));
     if (lead.includes("\t") && raw.trim()) tabs = true;
+    const unseen = UNSEEN.exec(raw);
+    if (unseen)
+      mistakes.push(
+        new Mistake(
+          `Here stands a sign that nobody sees (U+${unseen[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}).`,
+          { line, from: unseen.index, to: unseen.index + 1 },
+          "Take it out. Such signs could make the window of whoever prints these laws do something else.",
+        ),
+      );
     try {
       t = tokens(raw, line);
     } catch (e) {
@@ -261,7 +275,7 @@ function lines(text: string, mistakes: Mistake[]): Line[] {
         ((open > 0 && (indent > last.indent || ")]".includes(t[0].text || "?"))) ||
           (OPEN_END.has(last.tokens.at(-1)!.text) && last.tokens.length > 1 && indent > last.indent) ||
           (indent > last.indent && !opens(last.tokens)));
-    if (hangs) last.tokens.push(...t);
+    if (hangs) for (const x of t) last.tokens.push(x);
     else out.push({ indent, tokens: t, block: [] });
     if (!hangs) open = 0;
     for (const x of t) if (x.kind === "sign") open += "([".includes(x.text) ? 1 : ")]".includes(x.text) ? -1 : 0;
@@ -613,7 +627,7 @@ function declaration(r: Reader, verb: "has" | "inherits" | "remembers", properti
     }
     names.push(d);
   } while (r.take(","));
-  const props: Record<string, Prop> = {};
+  const props: Record<string, Prop> = table();
   while (!r.over) {
     const w = r.now;
     if (w.kind !== "name" || !(w.text in properties)) {
@@ -636,7 +650,7 @@ function declaration(r: Reader, verb: "has" | "inherits" | "remembers", properti
       );
     }
     r.k++;
-    if (props[w.text]) r.fail(`\`${w.text}\` is said twice.`, "", w.at);
+    if (w.text in props) r.fail(`\`${w.text}\` is said twice.`, "", w.at);
     props[w.text] = { at: w.at, ...properties[w.text].read?.(r) };
     r.take(",");
   }
@@ -656,38 +670,38 @@ const one = (r: Reader) => {
     r.want("to", "From where to where: from -1 to 1.");
     return { v, to: expression(r) };
   };
-const AMOUNT: Record<string, Property> = {
+const AMOUNT: Record<string, Property> = table({
   fades: { read: one, like: "fades 5%" },
   spreads: { read: one, like: "spreads 10%" },
   worth: { read: one, like: "worth 2" },
   kept: { like: "kept" },
   holds: { read: one, like: "holds 15" },
-};
-const OWN: Record<string, Property> = { worth: AMOUNT.worth, kept: AMOUNT.kept },
-  MEMORY: Record<string, Property> = {
+});
+const OWN: Record<string, Property> = table({ worth: AMOUNT.worth, kept: AMOUNT.kept }),
+  MEMORY: Record<string, Property> = table({
     word: { like: "word" },
     angle: { like: "angle" },
     flag: { like: "flag" },
     direction: { like: "direction" },
     cell: { like: "cell" },
-  };
-const GENE: Record<string, Property> = {
+  });
+const GENE: Record<string, Property> = table({
   angle: { like: "angle" },
   word: { like: "word" },
   whole: { like: "whole" },
   within: { read: span2, like: "within 0 to 8" },
   by: { read: one, like: "by 0.4" },
   changes: { read: one, like: "changes 0.1%" },
-};
+});
 /** What there is at the beginning isn't the laws' business. */
-const BEGINNING: Record<string, string> = {
+const BEGINNING: Record<string, string> = table({
   starts:
     "How much of something there is at the beginning, and what the first cells are like, stands in the state from which a world goes on, not in its laws.",
   from: "Between which numbers a gene lies in the first cells stands in the state from which a world goes on, not in its laws. Which bounds it can never leave is said with `within 0 to 8`.",
-};
+});
 
 /** What no amount is. */
-const MANY: Record<string, string> = { word: "a word", angle: "an angle", direction: "a direction" };
+const MANY: Record<string, string> = table({ word: "a word", angle: "an angle", direction: "a direction" });
 
 const HELP = {
   top: "Laws consist of remarks (#), knobs (knob bright = 0.01 from 0.001 to 0.1), formulas (x = ...), and the parts `world`, `place`, `cell` and `show`.",

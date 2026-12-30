@@ -1,0 +1,266 @@
+// Laws, recipes and states can come from strangers. Whatever stands in them: whoever compiles, reads or draws them gets an answer soon, needs little memory for it, and is told what is wrong as with any other mistake (Mistakes or Misfits), never by something that breaks.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { GENERATIONS, keysOf } from "../src/births.ts";
+import { compile } from "../src/compile.ts";
+import { Mistakes } from "../src/laws.ts";
+import { picture } from "../src/picture.ts";
+import { openSlowly } from "../src/software.ts";
+import { start } from "../src/start.ts";
+import type { Recipe } from "../src/start.ts";
+import { check, isPlain, Misfits, plain, read, write } from "../src/state.ts";
+import type { List, State } from "../src/state.ts";
+import { VERSION } from "../src/version.ts";
+import { world } from "./right.ts";
+import { busy } from "./help.ts";
+
+const lines = (many: number, line: (k: number) => string): string => Array.from({ length: many }, (_, k) => line(k)).join("\n");
+/** Formulas of which each uses the one before twice, for other numbers. */
+const doubles = (many: number, first: string, name = "h"): string =>
+  `  ${name}0(k) = ${first}\n${lines(many, (k) => `  ${name}${k + 1}(k) = ${name}${k}(k) + ${name}${k}(k + ${2 ** k})`)}`;
+/** What somebody is told: the first mistake, "" if there is none. Anything else than Mistakes and Misfits is an error. */
+const told = (f: () => unknown): string => {
+  try {
+    f();
+    return "";
+  } catch (e) {
+    if (e instanceof Mistakes) {
+      for (const { cause } of e.list) assert.equal(cause, undefined, `the compiler has a fault: ${(cause as Error)?.stack}`);
+      return e.list[0].message;
+    }
+    if (e instanceof Misfits) return e.list[0];
+    throw e;
+  }
+};
+/** This may take so many milliseconds at most, of a processor. */
+const soon = <T>(most: number, f: () => T): T => {
+  const from = busy(),
+    out = f(),
+    took = busy() - from;
+  assert.ok(took < most, `${Math.round(took)} ms`);
+  return out;
+};
+const tried = (laws: string) => told(() => compile(laws, { side: 64 }));
+
+// ---------- laws
+
+const TOO_MUCH = /^Too much has to be worked out/;
+test("formulas that double fill nobody's memory", () => {
+  const laws = (n: number) => world({ cell: doubles(n, "sin(teeth * k)"), step: `    fear = h${n}(1)` });
+  assert.equal(tried(laws(9)), "");
+  for (const n of [14, 20, 60])
+    assert.match(
+      soon(3000, () => tried(laws(n))),
+      TOO_MUCH,
+    );
+});
+test("sums over many squares again and again would keep a card busy for too long", () => {
+  const laws = (n: number) =>
+    world({
+      place: "  has mud[128]",
+      step: `${lines(n, (k) => `    v${k} = sum(sum(mud(there) * ${k + 1}.5, there within 8))`)}\n    fear = ${Array.from({ length: n }, (_, k) => `v${k}`).join(" + ")}`,
+    });
+  assert.equal(tried(laws(3)), "");
+  assert.match(
+    soon(6000, () => tried(laws(90))),
+    TOO_MUCH,
+  );
+});
+test("what comes from outside may depend on six things, but nobody tries out for minutes where it ends", () => {
+  const things = [..."abcdef"],
+    laws = (long: number) => {
+      const parts = Array.from({ length: long }, (_, j) => {
+        const inner = Array.from({ length: 30 }).reduce<string>((s, _, k) => `sin(${s}*${things[k % 6]}+${j})`, "x");
+        return `  p${j + 1}(x) = ${inner}`;
+      });
+      const all = parts.reduce((s, _, j) => `p${j + 1}(${s})`, "a");
+      return world({
+        place: `  has a, b, c, d, e, f\n  m = ${things.map((x) => `max(${x} * (1 - ${x}), 0)`).join(" * ")}\n${parts.join("\n")}\n  -> a at 0.1 * m * (2 + ${all})`,
+      });
+    };
+  assert.equal(
+    soon(6000, () => tried(laws(1))),
+    "",
+  );
+  assert.match(
+    soon(6000, () => tried(laws(4))),
+    /^How much of `a` comes from outside depends on too much at once/,
+  );
+});
+test("what will lie at places is only looked at for a while, however much there is to work out", () => {
+  const compiled = compile(
+    `place\n  has a[8]\n${doubles(9, "sin(a * k + time)")}\n  -> a at min(max(h9(1), 0), 1)\n  a -> nothing at 0.5 * a\ncell\n  has energy\n  each step\n    a[0] -> energy at 0.1\n  divides when energy > 1\n  dies when energy = 0\n`,
+    { side: 512 },
+  );
+  soon(6000, () => compiled.facts());
+});
+test("names that every object of JavaScript has are names like all others", () => {
+  const NAMES = ["constructor", "toString", "hasOwnProperty", "__proto__", "valueOf"],
+    AT: ((n: string) => string)[] = [
+      (n) => world({ step: `    a = ${n}` }),
+      (n) => world({ step: `    a = ${n}(energy)` }),
+      (n) => world({ step: `    a = energy.${n}` }),
+      (n) => world({ step: `    a = sum(other.${n})` }),
+      (n) => world({ divides: `    child.${n} = 1` }),
+      (n) => world({ place: `  has mud ${n} 5%` }),
+      (n) => world({ cell: `  inherits claws ${n}` }),
+      (n) => world({ show: `  ${n} by energy` }),
+      (n) => world({ top: `world\n  ${n} = 1` }),
+      (n) => `${world({})}\n${n}\n  has x\n`,
+    ];
+  for (const n of NAMES) {
+    for (const laws of AT) assert.notEqual(tried(laws(n)), "", laws(n));
+    assert.match(
+      told(() => compile(world({}), { side: 64, set: JSON.parse(`{"${n}": 1}`) })),
+      /has no knob called/,
+    );
+    // Whoever declares them can use them
+    const own = [
+      world({ place: `  has ${n}[3]`, step: `    ${n}[1] -> energy at 0.1` }),
+      world({ cell: `  inherits ${n}`, step: `    fear = ${n}` }),
+      world({ cell: `  remembers ${n}`, step: `    ${n} = energy` }),
+      world({ cell: `  ${n}(x) = energy * x`, step: `    fear = ${n}(2)` }),
+      world({ step: `    ${n}: grass -> energy at 0.1\n    fear = ${n}` }),
+      world({ top: `knob ${n} = 1 from 0 to 2`, step: `    fear = ${n}` }),
+    ];
+    for (const laws of own) assert.equal(tried(laws), "", laws);
+  }
+});
+test("signs that nobody sees are refused: they could make a window do something, or let a line look different", () => {
+  for (const sign of ["\u001b[2J", "\u0007", "\u0000", "\u009b", "\u202e", "\u2066"])
+    assert.match(tried(world({ step: `    fear = 1 # ${sign} nothing` })), /^Here stands a sign that nobody sees \(U\+/);
+  assert.equal(tried(world({ step: "    fear = 1 # Größe, 大きさ, 🌍" }).replaceAll("\n", "\r\n")), "");
+});
+test("thousands of knobs that there aren't take no time, and are not all told", () => {
+  const set = Object.fromEntries(Array.from({ length: 20_000 }, (_, k) => [`unknown${k}`, 1]));
+  soon(3000, () => {
+    try {
+      compile(world({}), { side: 64, set });
+      assert.fail();
+    } catch (e) {
+      assert.ok(e instanceof Mistakes && e.list.length < 100 && e.message.length < 20_000);
+    }
+  });
+  assert.match(
+    told(() =>
+      compile(world({ top: "knob a = 1 from 0 to 2", step: "    fear = a" }), {
+        side: 64,
+        set: { a: " ".repeat(100_000) + "x" },
+      }),
+    ),
+    /was to be set to something that is no number/,
+  );
+});
+
+// ---------- recipes and states
+
+const LAWS = world({}),
+  compiled = compile(LAWS, { side: 32 }),
+  word = (k: number): string => {
+    let x = k * 7919 + 5;
+    return Array.from({ length: 50 }, () => String.fromCharCode(97 + ((x = (x * 48271 + 11) % 2147483647) % 26))).join("");
+  };
+test("many names that there aren't, in a recipe and in a state, against many that there are: nobody compares them all", () => {
+  const many = compile(world({ cell: `  has ${Array.from({ length: 500 }, (_, k) => word(k)).join(", ")}` }), { side: 32 }),
+    odd = Array.from({ length: 1500 }, (_, k) => word(k + 5000));
+  const recipe = { side: 32, cells: 1, cell: Object.fromEntries(odd.map((n) => [n, 1])) } as unknown as Recipe;
+  assert.match(
+    soon(3000, () => told(() => start(many, recipe))),
+    /isn't in the laws|There is no/,
+  );
+  const empty: List = { kind: "F32", shape: [0], data: new Float32Array(0) },
+    state = start(compiled, { side: 32, cells: 0 });
+  for (const n of odd) state.lists[`cell.${n}`] = empty;
+  const file = write(state);
+  assert.match(
+    soon(4000, () => told(() => check(many, read(file)))),
+    /isn't in the laws|is missing/,
+  );
+});
+test("whatever stands in the head of a file, it is read or refused", () => {
+  const good = `"place.grass":{"dtype":"F32","shape":[32,32],"data_offsets":[0,4096]}`,
+    entry = (dtype: string, shape = "[0]", ends = "[4096,4096]") => `{"dtype":${dtype},"shape":${shape},"data_offsets":${ends}}`,
+    heads = [
+      ...[
+        "null",
+        "5",
+        `"x"`,
+        `[1]`,
+        `{"logos":{"toString":1}}`,
+        `{"logos":["1"]}`,
+        `{"time":{}}`,
+        `{"time":{"valueOf":1}}`,
+        `{"past":null}`,
+      ].map((v) => `{"__metadata__":${v},${good}}`),
+      ...[`{"toString":1}`, `"constructor"`, `"__proto__"`, "null", `["F32"]`, "7"].map((v) => `{"x":${entry(v)},${good}}`),
+      ...["null", "3", `"F32"`, "[]", "{}"].map((v) => `{"x":${v},${good}}`),
+      ...["__proto__", "constructor", "toString"].map((n) => `{"${n}":${entry(`"F32"`)},${good}}`),
+      ...[`[]`, `[9007199254740991,0]`, `[${Array(50_000).fill(1)}]`, `[-1]`, `[1e400]`].map(
+        (v) => `{"x":${entry(`"F32"`, v)},${good}}`,
+      ),
+      ...[`[4096,0]`, `[0,4e9]`, `[0,4096]`, `[4096]`, `null`].map((v) => `{"x":${entry(`"F32"`, "[0]", v)},${good}}`),
+      `{"x":${"[".repeat(200_000)}${"]".repeat(200_000)}}`,
+      "[".repeat(200_000),
+      `"x"`,
+      "",
+    ];
+  soon(5000, () => {
+    for (const head of heads) {
+      const text = new TextEncoder().encode(head),
+        file = new Uint8Array(8 + text.length + 4096);
+      new DataView(file.buffer).setUint32(0, text.length, true);
+      file.set(text, 8);
+      for (const f of [() => check(compiled, read(file, { lazy: true })), () => plain(file), () => isPlain(file)])
+        assert.equal(typeof told(f), "string", head.slice(0, 200));
+    }
+  });
+});
+/** One cell whose mothers are so many generations. */
+function chain(long: number): State {
+  const past = [{ logos: VERSION, laws: LAWS, side: 32, seed: 1, births: long }],
+    whole = (data: Uint32Array): List => ({ kind: "U32", shape: [data.length], data: Uint32Array.from(data) }),
+    first = Uint32Array.of(7),
+    mother = Uint32Array.from({ length: long }, (_, b) => b),
+    keys = keysOf({ first, mother, step: mother, who: new Uint32Array(0), past }),
+    { lists } = start(compiled, { side: 32, cells: 1, cell: { energy: 0.5 } }),
+    needed = compiled.form.filter((f) => "gene" in f.lies || f.usual === undefined);
+  return {
+    ...{ side: 32, cells: 1, time: long, seed: 1, past },
+    lists: {
+      ...Object.fromEntries(needed.map((f) => ["gene" in f.lies ? f.name.replace("cell.", "first.") : f.name, lists[f.name]])),
+      "cell.key": whole(Uint32Array.of(keys[long])),
+      "cell.birth": whole(Uint32Array.of(long)),
+      "first.key": whole(first),
+      "first.kin": { kind: "F16", shape: [1], data: Float32Array.of(0.5) },
+      "birth.mother": whole(mother),
+      "birth.step": whole(mother),
+    },
+  };
+}
+test("genes that follow from very many generations are refused, before anybody works them out", () => {
+  const drawn = (long: number) => told(() => picture(compiled, chain(long), { width: 64, height: 64 }));
+  assert.equal(
+    soon(8000, () => drawn(GENERATIONS)),
+    "",
+  );
+  assert.match(
+    soon(3000, () => drawn(GENERATIONS + 1)),
+    /generations, and 50,000 are the most/,
+  );
+});
+test("a picture of very many large discs, all at one place, is drawn soon", () => {
+  const full = compile(world({ top: "world\n  room = 60" }), { side: 32 }),
+    state = start(full, { side: 32, cells: 60_000, cell: { energy: 0.5 }, place: {} });
+  (state.lists["cell.place"].data as Float32Array).fill(16);
+  soon(8000, () => picture(full, state, { width: 1200, height: 900, x: 0.5, y: 0.5, zoom: 8 }));
+});
+test("cells that pour very much into a soup keep nobody busy", async () => {
+  // Of words that want the same place only the largest gets it; the other one goes a way on which there can be very much of it at once
+  const pours = Array.from({ length: 24 }, (_, k) => `    energy -> soup[${k + 1}] at 6e4`).join("\n"),
+    soup = compile(world({ step: pours }), { side: 32 }),
+    a = await openSlowly({ compiled: soup, state: start(soup, { side: 32, cells: 200, cell: { energy: 1e9 } }) }),
+    from = busy();
+  a.step(4);
+  await a.state();
+  assert.ok(busy() - from < 3000, `${busy() - from} ms`);
+});

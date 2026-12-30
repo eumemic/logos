@@ -338,7 +338,7 @@ let to_ = select(q, 1u - q, roll() < ${stir});
 if ((w & 0xffffu) == word && (w >> 16u) + left < 65536u) { put[to_][m] = w + (left << 16u); return; } } \
 if (many[to_] < ${places}u) { put[to_][many[to_]] = (left << 16u) | word; many[to_]++; }
 }
-fn add(q: u32, word: u32, n: u32) { var e = 16u * n; for (; e > 65535u; e -= 65535u) { settle(q, word, 65535u); } settle(q, word, e); }
+fn add(q: u32, word: u32, n: u32) { var e = 16u * min(n, 262140u); for (; e > 65535u; e -= 65535u) { settle(q, word, 65535u); } settle(q, word, e); }
 /// Two neighbouring squares exchange some of what they hold: in turn it is the neighbour on the right, below, left and above. \
 Before that, what cells have caught goes, and what they have put in comes.
 @compute @workgroup_size(8, 16) fn stir(@builtin(global_invocation_id) id: vec3u) {
