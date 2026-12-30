@@ -76,7 +76,7 @@ place
   has stone      fades 0.02%                    # so much of it is gone after a step
   has scent      worth 0, fades 10%, spreads 40%      # only there to be sensed, so cells can make it out of nothing. So much of it goes over to the squares around in a step (up to 400%)
   has food[4]    fades 1%, spreads 24%          # a row of four: food[0] to food[3]
-  has matter[red, green, blue]  kept            # a row whose places have names, matter[red]; `kept`: nothing of it can get lost
+  has matter[red, green, blue]  kept            # a row whose places have names, matter[red]; `kept`: it only moves, nothing of it fades or gets lost
   has soup[word] fades 0.1%, spreads 50%        # very many different things: each is a word of 16 bits
   rich = 0.5 + 0.5 * sin(2 * pi * x / side)     # a formula. x and y: how far from the middle of the world, in squares
   -> grass          at 0.01 * rich * (1 - grass)      # what comes from outside. It needs a limit: 0.1 * grass alone would grow for ever

@@ -19,6 +19,7 @@ That makes worlds up to 18% slower, most of them by a few percent.
 - Genes have 11 bits: 0.3 becomes 0.30005. They lie within -8 and 8, or the bounds that you give, and those below 0.00006 are 0. An angle is never 1: that is a full turn, 0.
 - Words have 16 bits. `door << 2` loses what goes beyond them.
 - What moves between cells and places does so in 65,536ths. Traces that are smaller get lost, except for what is `kept`: that is rounded up or down by chance, so nothing is lost on the average. On a square no more than 32,767 of one thing can move in a step, and a single cell that takes everything there is leaves a thousandth of it.
+- What is `kept` stays the same to within rounding, which is some billionths of what lies on a square in each step. In a world that hardly changes the errors can all go the same way: then the whole grows or shrinks by a few thousandths in millions of steps. What comes from outside adds up exactly if it is made of few bits: 1/128 or 45/8192, not 0.0055.
 - All things of a world spread in the same number of rounds, one for each 80% of what spreads most. So `spreads 40%` leaves 60% on a square, and 65% if something else spreads 100%.
 - `random()` has 24 bits, and is never 1: `floor(4 * random())` is 0, 1, 2 or 3.
 - All chance comes from the seed, the time, and the `key` of a cell or the number of a square, not from the order in which things are worked out. So it makes no difference in which order the cells of a state are written.
