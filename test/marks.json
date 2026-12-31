@@ -105,7 +105,10 @@
     "closed: taking from others, with a net": ["5490a568dcf59c5f", "122a67e9f2730520"],
     "closed: taking from the one that is met": ["41afb64a17eada11", "18aaf048d8d4559c"],
     "closed: taking from the one that is met, by what only the taker can tell": ["65ff83f2a72b5580", "64c145ea812f652b"],
-    "closed: taking from the one that is met, by what only the taker can tell, with a net": ["cb98f6352049116f", "027b8f545666e991"],
+    "closed: taking from the one that is met, by what only the taker can tell, with a net": [
+      "cb98f6352049116f",
+      "027b8f545666e991"
+    ],
     "closed: taking from the one that is met, with a net": ["7c111418312f59bd", "1f0c65b17632913b"],
     "closed: taking rows from others": ["ba13ab92bf887b27", "e6796fc53ff3a9d5"],
     "closed: taking rows from others, with a net": ["a150ae12f7c3ef8a", "40b36e1b0c03579e"],
@@ -149,7 +152,6 @@
     "nets": ["f67619f0f2e18de4", "f982e61aa04c0b96"],
     "nobody takes anything from me": ["4e9b59f8e02fe4d2", "9c8c0ed120860e51"],
     "nothing changes but what the laws say": ["a1832a68d30d8ebb", "6e6ddd9f729aa56a"],
-    "one from another square": ["b210525b676478ac", "e861066bcacf27a9"],
     "others on several squares": ["5e4e5ab7b6f6f25c", "2a9b267f6c618355"],
     "out of a soup": ["6bbf9760be5b868a", "6c02fe51b86f548b"],
     "parents": ["9b31ad9dce1bce57", "556860f3021879c2"],

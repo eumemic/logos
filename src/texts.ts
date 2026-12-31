@@ -388,8 +388,7 @@ ${looks}
 
 /** What cells can know of single others. `known`: from where on in the list it stands what they have put down for that, `each` numbers for each cell. `seats` and `wants`: where in `given` it stands who meets whom, and how much is wanted of each cell, of so many (`wanted`) amounts.
  *  `state`: how many numbers a cell carries. `ties`: whether cells remember others, `meets`: whether they meet. `gone`: where among its numbers a cell says that it has died in this step, or -1 if nobody asks.
- *  Two cells of a square meet, the one with the highest lot and the one with the lowest. Their lots are their keys, shuffled in another way in every step. If two have the same one, nobody could say on every card alike which of the two it is, so then nobody meets there.
- *  `beside`: whether some look at other squares, too. There the ones with the highest lots meet. */
+ *  Two cells of a square meet, the one with the highest lot and the one with the lowest. Their lots are their keys, shuffled in another way in every step. If two have the same one, nobody could say on every card alike which of the two it is, so then nobody meets there. */
 export const singles = ({
   known,
   each,
@@ -399,7 +398,6 @@ export const singles = ({
   state,
   ties,
   meets,
-  beside,
   gone,
 }: {
   known: number;
@@ -410,7 +408,6 @@ export const singles = ({
   state: number;
   ties: unknown[];
   meets: boolean;
-  beside: boolean;
   gone: number;
 }): string => `\
 // --- single other cells: w is the place of one in memory plus one, or 0 if there is nobody. Behind everything else in the list stands what others may know of a cell
@@ -436,23 +433,12 @@ let x = around(it.place.x - here.x); let y = around(it.place.y - here.y); if (x 
   meets
     ? `fn lot_of(key: u32) -> i32 { return i32(hash(key ^ hash(p.tick ^ hash(p.seed ^ 0x6d6574u))) >> 1u); }
 fn draw(own: u32, key: u32) { let lot = lot_of(key); atomicMax(&given[${seats}u + own * 4u], lot); atomicMax(&given[${seats}u + own * 4u + 1u], 2147483647 - lot); }
-/// Whoever has the highest lot or the lowest one, ${beside ? "or both" : "but not both"}, says who it is. If two say so at the same place, one can see that.
+/// Whoever has the highest lot or the lowest one, but not both, says who it is. If two say so at the same place, one can see that.
 fn claim(own: u32, key: u32, i: u32) { let seat = ${seats}u + own * 4u; let lot = lot_of(key); let highest = atomicLoad(&given[seat]) == lot; let lowest = atomicLoad(&given[seat + 1u]) == 2147483647 - lot; \
-${
-  beside
-    ? `if (highest) { atomicAdd(&given[seat + 2u], i32(0x1000000u + i)); } if (lowest) { atomicAdd(&given[seat + 3u], i32(0x1000000u + i)); } }`
-    : `if (highest != lowest) { atomicAdd(&given[seat + select(3u, 2u, highest)], i32(0x1000000u + i)); } }`
-}
+if (highest != lowest) { atomicAdd(&given[seat + select(3u, 2u, highest)], i32(0x1000000u + i)); } }
 fn met_by(own: u32, i: u32) -> u32 { let seat = ${seats}u + own * 4u; let a = u32(atomicLoad(&given[seat + 2u])); let b = u32(atomicLoad(&given[seat + 3u])); \
-if (${beside ? "a == b || " : ""}a >> 24u != 1u || b >> 24u != 1u) { return 0u; } if (a == 0x1000000u + i) { return b - 0xffffffu; } if (b == 0x1000000u + i) { return a - 0xffffffu; } return 0u; }
-${
-  beside
-    ? `/// Whoever has the highest lot on another square, for the one who has it on the own one.
-fn met_at(own: u32, there: u32, i: u32) -> u32 { if (there == own) { return met_by(own, i); } if (u32(atomicLoad(&given[${seats}u + own * 4u + 2u])) != 0x1000000u + i) { return 0u; } \
-let b = u32(atomicLoad(&given[${seats}u + there * 4u + 2u])); if (b >> 24u != 1u) { return 0u; } return b - 0xffffffu; }
+if (a >> 24u != 1u || b >> 24u != 1u) { return 0u; } if (a == 0x1000000u + i) { return b - 0xffffffu; } if (b == 0x1000000u + i) { return a - 0xffffffu; } return 0u; }
 `
-    : ""
-}`
     : ""
 }${
   gone >= 0

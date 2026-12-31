@@ -89,9 +89,8 @@ interface Round {
 }
 /** What it takes if cells know single others (`seen` in graph.ts). */
 interface Singles {
-  /** Do two of each square meet? And do some look at other squares for that? */
+  /** Do two of each square meet? */
   meets: boolean;
-  beside: boolean;
   /** Whom cells remember. */
   ties: Carried[];
   /** How many amounts of a cell are wanted by those who know it. */
@@ -167,7 +166,7 @@ function constant(n: Num): string {
 const GETS = ["caught", "scoop"],
   dependsOn = (ends: Num[], ops: string[]) => need(ends).some((n) => ops.includes(n.op));
 /** What lies on a square, maybe another one than the cell's own: how many arguments come before the two that say where. */
-const WHERE: Record<string, number> = { square: 0, here: 0, much: 1, strange: 1, caught: 1, beside: 0 },
+const WHERE: Record<string, number> = { square: 0, here: 0, much: 1, strange: 1, caught: 1 },
   whereOf = (n: Num): Num[] => n.args.slice(WHERE[n.op]);
 
 /** Never less than nothing, whatever they depend on. */
@@ -369,9 +368,7 @@ class Layout implements Places {
     const ties = world.parts.filter((p): p is Carried => p instanceof Carried && p.cell),
       { wants, singles } = world.lives.rule,
       { from } = world.splits,
-      all = allOf(world.lives.rule, later),
-      beside = all.some((n) => n.op === "beside"),
-      meets = beside || all.some((n) => n.op === "met");
+      meets = allOf(world.lives.rule, later).some((n) => n.op === "met");
     if (!meets && !ties.length) return;
     const told = new Map<Num, number>();
     let each = 0;
@@ -389,7 +386,7 @@ class Layout implements Places {
       throw new Error(
         `Each cell would have to put down ${each} numbers in every step for those who know it, and ${TOLD} are the most.`,
       );
-    this.singles = { meets, beside, ties, wanted: wants.length ? singles : 0, each, told, met, gone, other };
+    this.singles = { meets, ties, wanted: wants.length ? singles : 0, each, told, met, gone, other };
   }
   /** What is different for each square that a sum goes through, and depends on nothing else, needn't be worked out while the world runs. If the sum is a loop, it stands in the settings, four numbers for each square in one list. */
   placeWays(ends: [cells: Num[], places: Num[]]) {
@@ -533,7 +530,6 @@ function askingRounds(rule: Rule, later: Later, still: boolean): Round[] {
       case "total":
         return 1 + ofTotal(n.data);
       case "met":
-      case "beside":
         return 2;
       case "wanted":
         return 1 + ofWanted(n.data);
@@ -574,7 +570,7 @@ function askingRounds(rule: Rule, later: Later, still: boolean): Round[] {
   tell(all, isStored);
   tell(need(later.living), (v) => v.op === "gene"); // while cells live everything changes but genes
   tell(need(later.born), (v) => v.op === "gene" && !still); // and then somebody can be born where one has just died, if cells stay where they are
-  if (all.some((n) => n.op === "met" || n.op === "beside")) round(1);
+  if (all.some((n) => n.op === "met")) round(1);
   return rounds;
 }
 // ---------- what can't be compiled, for now: it is better to say so than to write a program that does something else
@@ -703,7 +699,6 @@ const WRITTEN: Record<string, Written> = {
   caught: (p, n) => p.caught(n),
   // single other cells: a place in memory plus one, or 0
   met: () => "met_",
-  beside: (p, n) => `met_at(own, ${p.square(n.args)}, i)`,
   me: () => "(i + 1u)",
   born: () => `((child + 1u) | ${FRESH}u)`,
   tied: (p, n) => `u32(state[${p.layout.own(n.data)}])`,
@@ -1658,7 +1653,7 @@ const ELSEWHERE = [
   "same",
   "net",
   "said",
-  ...["met", "beside", "tied", "seen", "wanted", "stand"],
+  ...["met", "tied", "seen", "wanted", "stand"],
 ];
 /** Genes that the laws set when a cell divides, from nothing but the mother's genes and chance. */
 const setByGenes = (layout: Layout, { child }: Divided): [Gene, Num][] =>

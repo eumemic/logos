@@ -313,19 +313,6 @@ for (const [what, parts, words, at] of [
   ],
   ["whom one meets, before the world runs", { top: "knob a from 0 to met" }, "`met` isn't known before the world runs", "met"],
   [
-    "whom a place meets on another square",
-    { place: "  -> grass at if met(1, 0) then 0.1 else 0" },
-    "A place knows nothing about the cells",
-    "met",
-  ],
-  ["somebody too far away", { step: "    fear = met(9, 0).fear" }, "Nobody looks or reaches farther than 8 squares", "met(9, 0)"],
-  [
-    "whom one meets on another square, for a daughter",
-    { cell: BOSS, divides: "    child.boss = met(1, 0)" },
-    "is only known until it goes on",
-    "met(1, 0)",
-  ],
-  [
     "whom another one remembers, as a number",
     { cell: BOSS, step: "    fear = met.boss" },
     "`fear` is a number, and this is a cell",

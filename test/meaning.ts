@@ -222,11 +222,6 @@ const SPECIAL: Record<string, (s: Step, n: Num) => Value> = {
   },
   // single other cells: their numbers, or 0
   met: (s) => s.met.get(s.cell.n) ?? 0,
-  beside(s, n) {
-    const there = s.there(n.args);
-    if (there === s.own) return s.met.get(s.cell.n) ?? 0;
-    return (s.drawn.get(s.own) === s.cell.n && s.drawn.get(there)) || 0;
-  },
   tied: (s, n) => s.cell.has.get(n.data)![0],
   me: (s) => s.cell.n,
   born: (s) => s.daughter,
@@ -295,11 +290,10 @@ export class Step {
   wishes = new Map<Num, Float64Array>();
   eager = new Map<number, number>();
   lying = new Map<Water, Float64Array>();
-  /** All cells as they are at the beginning of the step, by their numbers, and what they have said about themselves; who meets whom; who is drawn on which square; and how much others want of each of them alone. */
+  /** All cells as they are at the beginning of the step, by their numbers, and what they have said about themselves; who meets whom; and how much others want of each of them alone. */
   first: Cell[] = [];
   said = new Map<number, Pick<Step, "known" | "told">>();
   met = new Map<number, number>();
-  drawn = new Map<number, number>();
   wanted: Float64Array[] = [];
   /** The number of the daughter who is just being born. */
   daughter = 0;
@@ -512,13 +506,12 @@ export class Step {
         if (Math.hypot(this.around(it.x - x), this.around(it.y - y)) > 8) has.set(part, [0]);
       }
   }
-  /** Two cells of each square meet, whoever has the highest lot and whoever has the lowest; nobody does if two of them have the same. Whoever has the highest is the one whom others on other squares can meet. */
+  /** Two cells of each square meet, whoever has the highest lot and whoever has the lowest; nobody does if two of them have the same. */
   meet(cells: Cell[]): void {
     const shuffle = hash((this.time ^ hash((this.seed ^ 0x6d6574) >>> 0)) >>> 0);
-    for (const [square, all] of Map.groupBy(cells, ({ x, y }) => this.squareAt(x, y))) {
+    for (const all of Map.groupBy(cells, ({ x, y }) => this.squareAt(x, y)).values()) {
       const lots = all.map(({ key }) => hash((key ^ shuffle) >>> 0) >>> 1),
         [high, low] = [Math.max(...lots), Math.min(...lots)].map((lot) => all.filter((_, k) => lots[k] === lot));
-      if (high.length === 1) this.drawn.set(square, high[0].n);
       if (all.length < 2 || high.length > 1 || low.length > 1) continue;
       this.met.set(high[0].n, low[0].n);
       this.met.set(low[0].n, high[0].n);
