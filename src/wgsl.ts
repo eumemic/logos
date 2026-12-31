@@ -130,6 +130,8 @@ const UNITS = 32,
   TOLD = 256,
   // and a square for those around it
   SAID = 256,
+  // in so many rounds at most, one after the other
+  ROUNDS = 16,
   // Sums over the squares around with more to do than this become loops: in the law of places, and in all other programs. So many numbers for them the settings can hold
   SHORT = { places: 1500, cells: 300 },
   WAYS = 15_000,
@@ -419,6 +421,10 @@ class Layout implements Places {
         return said;
       };
     for (const n of need(ends)) if (n.op === "told") say(n.data);
+    if (roundsOf(this) > ROUNDS)
+      throw new Error(
+        `Places look at formulas of others that look at formulas of others in turn, ${roundsOf(this)} times over, and ${ROUNDS} are the most for the squares around.`,
+      );
     if (this.saying > SAID)
       throw new Error(
         `Each square would have to write down ${this.saying.toLocaleString("en")} numbers in every step for the squares around it, and ${SAID} are the most: an arrow to all of them takes one for each square and each place of a row, and a formula that others look at one for each place of a row.`,

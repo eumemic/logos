@@ -1269,7 +1269,7 @@ export function read(
   let atFirst: State = {}, // what every cell has at the beginning of a step
     atFirstKnown: At | undefined, // where laws speak of what single others are like
     firstAround: At | undefined, // where they add something up over the squares around
-    firstTold: At | undefined; // and where a place gives something to all of them
+    firstTold: At | undefined; // and where a place gives something to all of them, or asks others for a formula
   const numbers = new Set<Num>(); // what is known of single others
   /** Something that a single other cell has, inherits or remembers: what it says about itself. */
   function known(who: Num, n: Extract<Expr, { t: "dot" }>, env: Env, all = false): Num | XY {
@@ -1384,29 +1384,39 @@ export function read(
   const costs = new Map<Formula, number>();
   function readIn(n: any): number {
     if (!n || typeof n !== "object") return 0;
-    const all = (x: object) =>
-      Object.entries(x).reduce((sum, [k, v]) => (k === "at" || k === "nameAt" ? sum : sum + readIn(v)), 0);
+    pay(60);
     if (n.t === "call" && n.f.t === "name") {
       // What a function gets is read as often as it speaks of it
       const its = names.get(n.f.name);
-      if (its?.what === "formula" && its.params)
+      if (its?.what === "formula" && its.params) {
+        const often = timesIn(its);
         return its.params.reduce((sum, { name }, k) => {
-          const times = timesIn(its.value, name);
-          return sum + (times && times * readIn(n.args[k]));
+          const times = often.get(name);
+          return sum + (times ? times * readIn(n.args[k]) : 0);
         }, readFor(its));
+      }
     }
-    if (n.t !== "name") return all(n);
+    if (n.t !== "name")
+      return Object.entries(n).reduce((sum, [k, x]) => (k === "at" || k === "nameAt" ? sum : sum + readIn(x)), 0);
     const its = names.get(n.name);
     if (!its) return n.name === "there" || LUCKY.includes(n.name) ? Infinity : 0;
     return its.what === "water" ? its.n : its.what === "formula" ? readFor(its) : 0;
   }
-  /** How often a name stands there. */
-  const timesIn = (n: any, name: string): number =>
-    !n || typeof n !== "object"
-      ? 0
-      : n.t === "name"
-        ? Number(n.name === name)
-        : Object.entries(n).reduce((sum, [k, x]) => (k === "at" || k === "nameAt" ? sum : sum + timesIn(x, name)), 0);
+  /** How often each name stands in a function. That is counted once for all who use it. */
+  function timesIn(e: Formula): Map<string, number> {
+    if (times_.has(e)) return times_.get(e)!;
+    const all = new Map<string, number>(),
+      look = (n: any): void => {
+        if (!n || typeof n !== "object") return;
+        pay(60);
+        if (n.t === "name") all.set(n.name, (all.get(n.name) ?? 0) + 1);
+        else for (const [k, x] of Object.entries(n)) if (k !== "at" && k !== "nameAt") look(x);
+      };
+    look(e.value);
+    times_.set(e, all);
+    return all;
+  }
+  const times_ = new Map<Formula, Map<string, number>>();
   /** From so many numbers on that have to be read for a formula, each square works it out only once and tells the others, as long as it hasn't too much to tell. (With less a card is about as fast either way.) */
   const MANY_READ = 32,
     MUCH_TOLD = 64;
@@ -1452,6 +1462,7 @@ export function read(
   const asked = new Map<Formula, Num | XY>();
   /** What the square so far away says of a formula: the same to all who ask. All look at each other as they were when the step began. */
   function askedThere(e: Formula, n: Extract<Expr, { t: "name" | "call" }>, env: Env, off: XY): Num | XY {
+    firstTold ??= n.at;
     if (!asked.has(e)) {
       const v = byNow(e, n, env, {
         ...env,

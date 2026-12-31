@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
+import { compile } from "../src/compile.ts";
 import type { Parts } from "./right.ts";
 import { world } from "./right.ts";
 import { busy } from "./help.ts";
@@ -204,6 +205,38 @@ const AGAIN: [what: string, laws: (many: number) => Parts, enough: number, said:
     /if energy > \d+$/,
   ],
 ];
+test("a long function that many formulas use, and formulas that ask each other again and again, don't keep the compiler busy", () => {
+  /** So many parts, in brackets within brackets. */
+  const wide = (parts: string[]): string =>
+      parts.length <= 100
+        ? parts.join(" + ")
+        : wide(
+            Array.from(
+              { length: Math.ceil(parts.length / 100) },
+              (_, k) => `(${parts.slice(100 * k, 100 * k + 100).join(" + ")})`,
+            ),
+          ),
+    row = (many: number, of: (k: number) => string) => Array.from({ length: many }, (_, k) => of(k)),
+    laws = (place: string) => `place\n  has a\n${place}\ncell\n  has energy\n  divides when no\n  dies when no\n`,
+    big = `  big(${row(12, (k) => `p${k}`).join(", ")}) = ${wide(row(8000, (k) => `p${k % 12}`))}`,
+    call = `big(${Array(12).fill("a").join(", ")})`;
+  for (const [text, why] of [
+    [
+      `${big}\n${row(1500, (k) => `  f${k} = ${call}`).join("\n")}\n  all_ = ${wide(row(1500, (k) => `f${k}`))}\n  a -> nothing at 1% * all_(1, 0)`,
+      /Too much has to be worked out/,
+    ],
+    [`${big}\n  f = ${wide(row(1500, () => call))}\n  a -> nothing at 1% * f(1, 0)`, /Too much has to be worked out/],
+    [
+      `  f0 = a\n${row(80, (k) => `  f${k + 1} = f${k}(5, 0) + f${k}(-5, 0)`).join("\n")}\n  a -> nothing at 1% * min(f80(1, 0), 1)`,
+      /80 times over, and 16 are the most/,
+    ],
+  ] as const) {
+    const from = busy();
+    assert.throws(() => compile(laws(text), { side: 64 }), why);
+    const ms = busy() - from;
+    assert.ok(ms < 3000, `it took ${Math.round(ms)} ms`);
+  }
+});
 test("what builds on itself again and again is refused, with its line, and until then it needs no more than half of the room", async () => {
   const laws = AGAIN.flatMap(([, laws, enough]) => [enough, 3000].map((n) => world(laws(n)))),
     said = await tried(laws);

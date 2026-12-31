@@ -6,7 +6,7 @@ What is different for those who use Logos. If the same laws, state and seed come
 
 All worlds at [logos.garden](https://logos.garden) come out as before, to the last bit.
 
-**30 of the 49 functions are now said in Logos itself.** The [guide](guide/laws.md) has their lines, and says which functions are the core of the language. A few things work now that were refused:
+**30 of the 48 functions are now said in Logos itself.** The [guide](guide/laws.md) has their lines, and says which functions are the core of the language. A few things work now that were refused:
 
 - **Whom another cell remembers:** `front.back` is another cell, and `front = front.front` hands a tie on. It is nobody if it is the cell itself that asks, or somebody more than 8 squares away from it.
 - **Rows of cells:** `remembers tied[4] cell`. `tied.energy` is what each of them has, `sum(tie(tied))` adds up a function over all of them, `count(tied)` is how many there are, and `tied.energy -> energy at ...` takes from each.
