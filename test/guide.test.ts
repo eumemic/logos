@@ -152,6 +152,22 @@ ${cells.replace(/^place\n/, "")}
     assert.ok(Math.abs(lists["cell.far"].data[i] - lists["place.seen"].data[64 * y + x]) < 1e-5);
   }
 });
+test("advice.md: an amount that is set keeps every digit", async () => {
+  assert.ok(read("advice").includes("`has state worth 0, fades 100%`, and `-> state at next`"));
+  const compiled = compile(
+      "place\n  has state worth 0, fades 100%\n  has other worth 0\n  -> state at min(state(0, 0), 9)\n  other -> nothing\n  -> other at min(other, 9)\ncell\n  has energy\n  divides when no\n  dies when no\n",
+      { side: 32 },
+    ),
+    some = Array.from({ length: 1024 }, (_, k) => Math.fround(((k * 7919) % 1009) / 1009)),
+    lies = ({ number }: { number: number }) => some[number - 1],
+    w = await openSlowly({
+      compiled,
+      state: start(compiled, { side: 32, seed: 1, cells: 0, place: { state: lies, other: lies } }),
+      seed: 1,
+    });
+  w.step(20);
+  assert.deepEqual(Array.from((await w.state()).lists["place.state"].data), some);
+});
 test("advice.md: with pairs of squares there is never more than one cell on a square", async () => {
   const some = Array.from({ length: 64 ** 2 }, (_, k) => k).filter((k) => (k * 7919) % 10 < 4),
     w = await alone(
