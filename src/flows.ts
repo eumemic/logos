@@ -61,8 +61,6 @@ export interface Side {
   word?: Num | null;
   /** Which other cell. */
   who?: Num;
-  /** If it has an angle: how much of it goes to each of the three numbers (Water, `turns`). */
-  turn?: Num | null;
 }
 export interface Arrow {
   at: At;
@@ -486,9 +484,9 @@ export function settle(
       if (t.kind === "nothing") return;
       if (!each || !goesThere(t)) return give(t, mul(moved, v), a);
       const on = (n?: Num | null) => n && onEach(a.squares!, n),
-        [x, y, places, turns] = [on(t.off!.x)!, on(t.off!.y)!, on(t.pick?.k), on(t.turn)];
+        [x, y, places] = [on(t.off!.x)!, on(t.off!.y)!, on(t.pick?.k)];
       const gifts = each.map((much, s): [Side, Num] => [
-        { ...t, off: new XY(x[s], y[s]), pick: places ? { k: places[s] } : t.pick, turn: turns ? turns[s] : t.turn },
+        { ...t, off: new XY(x[s], y[s]), pick: places ? { k: places[s] } : t.pick },
         mul(much, v),
       ]);
       if (t.kind === "own") arrivals.push({ a, gifts });
@@ -500,16 +498,14 @@ export function settle(
       k = t.pick?.k,
       // Which number of a row gets it depends on who gives it, unless that is always the same
       theirs = !!k && (!k.constant || gifts.some(([{ pick }]) => pick!.k !== k)),
-      come = gifts.map(([{ off, pick, turn }, much]) => {
+      come = gifts.map(([{ off, pick }, much]) => {
         const back = place(off).map((x) => num(-Number(x.data))),
-          v = turn && a.squares ? mul(one(much), turn) : much,
-          its = theirs ? only(pick!.k!, v)(t.entry!.n) : v;
+          its = theirs ? only(pick!.k!, much)(t.entry!.n) : much;
         return a.squares ? told(new XY(back[0], back[1]), its) : seenFrom(its, back, side);
       });
     change(after, theirs ? { ...t, pick: null } : t, together(come), 1);
   }
   function give(t: Side, v: Num, a: Arrow): void {
-    if (t.turn) v = mul(one(v), t.turn);
     if (t.kind === "child") return change(child, t, v, 1);
     if (constant(v) === 0) return;
     if (t.kind === "own" && t.off) return void arrivals.push({ a, gifts: [[t, v]] });

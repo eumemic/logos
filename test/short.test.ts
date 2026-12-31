@@ -158,11 +158,11 @@ test("how many others are near: counted one by one", async () => {
   }
   assert.ok(looked > 400);
 });
-test("what lies at places with an angle: all of it, how much of it fits, and where it points", async () => {
+test("a scent with a direction, as the guide says it: all of it, how much of it fits to an angle, and where it points", async () => {
   const laws = world({
-      place: "  has nest[angle]  worth 0, fades 100%\n  -> nest[0.3] at 0.2",
-      cell: "  inherits loud within 0 to 1\n  remembers seen[4]\n  remembers way direction",
-      step: "    -> nest[skin] at loud\n    energy -> grass + 0.5 nest(1, 0)[2 * skin] at 0.01\n    seen = [nest[skin], nest(0, -1)[0.25], sum(nest), sum(nest(1, 1))]\n    way = heading(nest)\n    speed = 0.5 * jitter()",
+      place: "  has nest[3]  worth 0, fades 100%\n  -> nest at 0.2 * fit(0.3, (0..2) / 3)",
+      cell: "  inherits loud within 0 to 1\n  remembers seen[4]\n  remembers way direction\n  thirds(t) = fit(t, (0..2) / 3)\n  points = 4 / 3 * sum(nest * direction((0..2) / 3))\n  like(t) = 4 / 3 * sum(nest * thirds(t)) - sum(nest) / 3",
+      step: "    -> nest at loud * thirds(skin)\n    energy -> grass at 0.01\n    -> nest(1, 0) at 0.005 * thirds(2 * skin)\n    seen = [like(skin), 4 / 3 * sum(nest(0, -1) * thirds(0.25)) - sum(nest(0, -1)) / 3, 2 / 3 * sum(nest), 2 / 3 * sum(nest(1, 1))]\n    way = points\n    speed = 0.5 * jitter()",
       dies: "energy < -1",
     }),
     [first, before, now] = await after(laws, [0, 1, 2], 1500),

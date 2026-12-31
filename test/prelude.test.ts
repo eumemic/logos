@@ -111,7 +111,7 @@ test("they are said in words that no world can name itself", () => {
 test("a world can call its own things as they call theirs", async () => {
   const laws = (row: string, x: string, v: string, soup: string, turning: string) =>
     world({
-      place: `  has ${turning}[angle] worth 0, fades 10%, spreads 40%`,
+      place: `  has ${turning}[3] worth 0, fades 10%, spreads 40%`,
       cell: `  inherits ${row}[food]\n  inherits ${x}\n  remembers ${v} direction`,
       step: [
         `    ${v} = limit(turned(mix(${v}, speed, 0.1), 0.1) + direction(${x}), 3)`,

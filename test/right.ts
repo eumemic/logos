@@ -203,9 +203,10 @@ const PARTS: Record<string, Parts> = {
     step: "    energy -> scent at 0.1 * energy\n    speed = 0.2 * tanh(slope(smell)) + 0.1 * tanh(sum(there * (grass(there) - grass), there within 2))\n    fear = sum((grass(there) - smell)^2, there within 2) / 13 + smooth(smell(0.5, 0))",
     show: "show\n  cells by sum(grass(there), there within 1)\n  places by smell",
   },
-  "rows, and what others have, around": {
-    place: "  has nest[angle] worth 0, fades 10%",
-    step: "    energy -> nest[skin] at 0.01\n    all = sum(food(there) * taste, there within 2)\n    grass -> energy at 0.02 * sigmoid(sum(all)) * grass\n    fear = sum(other(there).energy, there within 2) + sum(fit(skin, other(there).skin) * length(there), there within 1) + sum(nest(there)[skin], there within 1) + sum(food(there)[floor(length(there))], there within 1)",
+  "rows, thirds of angles, and what others have, around": {
+    place: "  has nest[3] worth 0, fades 10%",
+    cell: "  thirds(t) = fit(t, (0..2) / 3)",
+    step: "    energy -> nest at 0.01 * thirds(skin)\n    all = sum(food(there) * taste, there within 2)\n    grass -> energy at 0.02 * sigmoid(sum(all)) * grass\n    fear = sum(other(there).energy, there within 2) + sum(fit(skin, other(there).skin) * length(there), there within 1) + sum(sum(nest(there) * thirds(skin)), there within 1) + sum(food(there)[floor(length(there))], there within 1)",
   },
   "places that look around": {
     place:
@@ -242,10 +243,10 @@ const PARTS: Record<string, Parts> = {
     cell: "  nice(d) = sum(taste * food(d))",
     step: "    speed = (nice((1, 0)) - nice((-1, 0))) * direction(skin)",
   },
-  "what functions can get": {
-    place: "  has nest[angle]  worth 0, fades 5%, spreads 40%\n  -> food[3] at min(0.001 * sum(soup), 0.02)",
-    cell: "  close(r) = sum(others(there), there within r) - near(r - 1)\n  steps(n) = sum(0..n)\n  rest(s, w) = sum(s) - s[w]\n  odd(n, a) = sum(n(0, 1)) - n[a]",
-    step: "    energy -> soup[door] at 0.02\n    -> nest[skin] at 0.1\n    far = 2\n    fear = close(far) + steps(3) + rest(soup, door) + rest(soup(1, 0), 5) / 10 + odd(nest, skin)",
+  "what a function can get": {
+    place: "  has nest[3]  worth 0, fades 5%, spreads 40%\n  -> food[3] at min(0.001 * sum(soup), 0.02)",
+    cell: "  close(r) = sum(others(there), there within r) - near(r - 1)\n  steps(n) = sum(0..n)\n  rest(s, w) = sum(s) - s[w]\n  odd(n, a) = sum(n(0, 1)) - sum(n * fit(a, (0..2) / 3))",
+    step: "    energy -> soup[door] at 0.02\n    -> nest at 0.1 * fit(skin, (0..2) / 3)\n    far = 2\n    fear = close(far) + steps(3) + rest(soup, door) + rest(soup(1, 0), 5) / 10 + odd(nest, skin)",
   },
   "directions out of rows, and 0 beside a direction": {
     cell: "  remembers way direction",
@@ -320,12 +321,12 @@ const PARTS: Record<string, Parts> = {
     place: "  none = max(grass - 100, 0)\n  -> food at 0.01 * min(1, 1 + none / none)",
     step: "    fear = none / none + teeth / none + sum(food / (none * food)) / 1e30",
   },
-  "what has an angle at places": {
+  "a scent with a direction": {
     place:
-      "  has nest[angle]  worth 0, fades 10%, spreads 40%\n  has wind[angle]  worth 0, fades 2%\n  -> wind[0.25] at 0.01 * sum(nest)",
-    cell: "  remembers way direction",
-    step: "    -> nest[skin] at 0.1\n    energy -> 0.5 wind(1, 0)[angle(speed)] + grass at 0.01\n    fear = nest[skin] + sum(nest(0, 1)) - nest(unit(speed))[skin + 0.5]\n    way = heading(wind)\n    speed = 0.3 * tanh(slope(nest[skin]) + way) + 0.05 * jitter()",
-    show: "show\n  cells by nest[skin]\n  places by sum(nest), wind[0], length(heading(wind))",
+      "  has nest[3]  worth 0, fades 10%, spreads 40%\n  has wind[3]  worth 0, fades 2%\n  -> wind at 0.01 * sum(nest) * fit(0.25, (0..2) / 3)",
+    cell: "  remembers way direction\n  thirds(t) = fit(t, (0..2) / 3)\n  points(n) = 4 / 3 * sum(n * direction((0..2) / 3))\n  like(t) = 4 / 3 * sum(nest * thirds(t)) - sum(nest) / 3",
+    step: "    -> nest at 0.1 * thirds(skin)\n    energy -> 0.5 wind(1, 0) + grass at 0.01 * thirds(angle(speed))\n    fear = like(skin) + sum(nest(0, 1)) - sum(nest(unit(speed)) * thirds(skin + 0.5))\n    way = points(wind)\n    speed = 0.3 * tanh(slope(like(skin)) + way) + 0.05 * jitter()",
+    show: "show\n  cells by like(skin)\n  places by sum(nest), sum(wind)",
   },
   "if at places": {
     place:
@@ -367,8 +368,8 @@ const PARTS: Record<string, Parts> = {
     place:
       "  beside(d) = length(d) > 0 and d.x * d.y <= 0\n  some(much) = floor(much + random())\n  grass -> grass(there) at if beside(there) then some(2 * grass) / 9 else 0, there within 1.5\n  food -> food(there) at 0.1 * random(4) * food, there within 1",
   },
-  "to the squares around, into other things": {
-    place: `${SIGNAL}\n  has nest[angle] worth 0, fades 10%\n  kind = floor(mod(x, 4))\n  grass -> 25% food[kind](there) + 25% food[there.x + 1](there) + 25% food[0](0, 1) + grass at 10% * grass * (1 + there.y), there within 1\n  food[0..2] -> food[1..3](there) at 1% * food[0..2], there within 1\n  grass + food[3] -> 1 food[2](there) + grass at 1% * grass, there within 1\n  -> nest[angle(there)](there) at min(grass, 1) / 10, there within 1`,
+  "to the squares around, into this and that": {
+    place: `${SIGNAL}\n  has nest[3] worth 0, fades 10%\n  kind = floor(mod(x, 4))\n  grass -> 25% food[kind](there) + 25% food[there.x + 1](there) + 25% food[0](0, 1) + grass at 10% * grass * (1 + there.y), there within 1\n  food[0..2] -> food[1..3](there) at 1% * food[0..2], there within 1\n  grass + food[3] -> 1 food[2](there) + grass at 1% * grass, there within 1\n  -> nest(there) at min(grass, 1) / 10 * fit(angle(there), (0..2) / 3), there within 1`,
   },
   "what cells give to all squares around": {
     place: SIGNAL,

@@ -80,7 +80,7 @@ const LOOKS = {
   "a direction, and chance": "cells by speed, random()\n  places by if chance(20%) then grass else 0, crumbs",
   "words, and what lies there of one": "cells by door, 4 * soup[door]\n  places by besides(soup, 5) / 4\n  glow by smooth(grass)",
   "what lies around": "cells by slope(grass)\n  places by slope(grass, 2).x, grass(1, -1), crumbs(-2, 0)",
-  "a row, and somebody else": "cells by taste, friend\n  places by crumbs, 3 * nest[0.3]",
+  "a row, and somebody else": "cells by taste, friend\n  places by crumbs, 3 * nest[0]",
   "several others": "cells by count(friends) / 3, friends\n  places by crumbs, sum(soup) / 9",
   "rows, moved and chosen":
     "cells by crumbs.next * softmax(taste), best(taste, 2) = 2\n  places by crumbs[best(crumbs)], max(crumbs)",
@@ -95,7 +95,7 @@ const allSorts = (show: string) => `world
 place
   has grass
   has crumbs[4]  fades 1%, spreads 20%
-  has nest[angle]  worth 0, fades 5%, spreads 40%
+  has nest[3]  worth 0, fades 5%, spreads 40%
   has soup[word]  fades 1%, worth 0
   -> grass  at 0.005
   -> crumbs at 0.001
@@ -114,7 +114,7 @@ cell
     grass -> energy   at 0.2 * grass
     crumbs -> energy  at 0.1 * crumbs * share(sigmoid(taste))
     energy -> nothing at 0.01
-    -> nest[hue]      at 0.1
+    -> nest           at 0.1 * fit(hue, (0..2) / 3)
     -> soup[door]     at 0.1
     friend = if friend then friend else met
     if met and chance(20%)

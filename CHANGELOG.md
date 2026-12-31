@@ -14,10 +14,12 @@ All worlds at [logos.garden](https://logos.garden) come out as before, to the la
 - **What goes to another square can depend on luck,** and on the words in a soup: `food -> food(1, 0) at floor(0.1 * food + random())`.
 - **One place of a row can be set:** `habit[kind] = 1`, `tied[0] = met`, `child.tied[0] = me`.
 - `(a, b)` can be made of two rows: a row of directions, as `direction(taste)` is one already.
-- Functions can take a soup, or what has an angle: `rest(s, w) = sum(s) - s[w]`.
+- Functions can take a soup: `rest(s, w) = sum(s) - s[w]`.
 - `near(r)`, `there within r` and `0..n` can use what a function gets, or a name of a number, as long as it is known.
 - `sum(soup)` is all that is in a soup. It can be used at places, and so can `besides`.
 - 0 beside a direction is none in sums, too: `way + 0`.
+
+**Taken out: amounts with an angle,** `has nest[angle]`, and `heading`. Three plain amounts say the same: `has nest[3]`, and `-> nest at 0.1 * fit(skin, (0..2) / 3)`. How they are read stands in the [guide](guide/advice.md), under "A scent with a direction". No world at logos.garden had one.
 
 And three things are refused that meant nothing, or something else than it seemed:
 

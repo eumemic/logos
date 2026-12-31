@@ -527,21 +527,9 @@ wrong(
   "other.jobs",
 );
 
-// --- what has an angle at places
-const NEST = "  has nest[angle] worth 0, fades 10%";
-wrong("something of worth with an angle", { place: "  has nest[angle] fades 10%" }, "has nest[angle] worth 0", "nest[angle]");
-wrong("which angle", { place: NEST, step: "    fear = nest" }, "nest[skin] is how much", "fear = nest");
-wrong("which angle, elsewhere", { place: NEST, step: "    fear = nest(1, 0)" }, "sum(nest) is all of it", "nest(1, 0)");
-wrong("which angle, in an arrow", { place: NEST, step: "    -> nest at 0.1" }, "which one", "-> nest");
-wrong("several angles at once", { place: NEST, step: "    -> nest[taste] at 0.1" }, "one angle", "nest[taste]");
-wrong(
-  "taking what has an angle",
-  { place: NEST, step: "    nest[skin] -> nothing at 0.1" },
-  "can only be sensed",
-  "nest[skin] ->",
-);
-wrong("a wind of what has an angle", { place: `${NEST}\n  nest -> nest(1, 0) at 0.1` }, "can only be sensed", "nest -> nest");
-wrong("where something points that has no angle", { step: "    speed = heading(grass)" }, "has wind[angle] worth 0", "heading(");
+// --- angles that amounts don't have
+wrong("an amount with an angle, in brackets", { place: "  has nest[angle] worth 0" }, "has nest[3] worth 0", "nest[angle]");
+wrong("where something points", { step: "    speed = heading(grass)" }, "`angle(speed)` says which way", "heading(");
 wrong("an amount of a cell with an angle", { cell: "  has nest[angle]" }, "remembers nest angle", "nest[angle]");
 wrong("a gene in brackets", { cell: "  inherits fur[angle]" }, "inherits skin angle", "fur[angle]");
 
@@ -800,8 +788,8 @@ wrong(
 wrong("a place that knows cells", { place: "  -> food[0] at 0.01 * energy" }, "knows nothing about the cells", "energy");
 wrong("a cell that knows where it is", { step: "    fear = x" }, "doesn't know where", "fear = x");
 wrong("a misspelt property", { place: "  has honey spread 4%" }, "Did you mean `spreads`?", "honey");
-wrong("an amount with an angle", { place: "  has honey angle" }, "has honey[angle]", "honey angle");
-wrong("an amount with a direction", { place: "  has honey direction" }, "has honey[angle]", "honey direction");
+wrong("an amount with an angle", { place: "  has honey angle" }, "has honey[3] worth 0", "honey angle");
+wrong("an amount with a direction", { place: "  has honey direction" }, "has honey[3] worth 0", "honey direction");
 wrong("an amount that is a word", { cell: "  has guest word" }, "remembers guest word", "guest word");
 wrong("fading too much", { place: "  has honey fades 200%" }, "between 0% and 100%", "honey");
 

@@ -392,28 +392,18 @@ export function softmax(row: Value): Num {
 // --- what a world is made of. wgsl.ts says at its top how these are put together.
 const row = (v: number | number[], n: number): number[] => (Array.isArray(v) ? v.map(Number) : Array(n).fill(Number(v)));
 /** Amounts that every square has: `n` of them. `fade` of each is gone after a step, `spread` goes over to the squares around, `rounds` times a step. `light(there, x, y)`: how much there is after what comes from outside, given what is there
- *  and how far the square is from the middle of the world. `kept`: which of them are never made nor lost: what is given of these is rounded by chance.
- *  `turns`: a single amount of which everything has an angle of its own. Its three numbers say how much of it fits to no turn, to a third of one, and to two thirds. */
+ *  and how far the square is from the middle of the world. `kept`: which of them are never made nor lost: what is given of these is rounded by chance. */
 export class Water {
   name: string;
   n: number;
-  turns: boolean;
   fade: number[];
   spread: number[];
   rounds: number;
   light: ((there: Num, x?: Num, y?: Num) => Num) | null;
   kept: number[];
-  constructor(o: {
-    name: string;
-    n?: number;
-    turns?: boolean;
-    fade?: number | number[];
-    spread?: number | number[];
-    kept?: number[];
-  }) {
+  constructor(o: { name: string; n?: number; fade?: number | number[]; spread?: number | number[]; kept?: number[] }) {
     this.name = o.name;
     this.n = o.n ?? 1;
-    this.turns = o.turns ?? false;
     this.fade = row(o.fade ?? 0, this.n);
     this.spread = row(o.spread ?? 0, this.n);
     this.rounds = 1;

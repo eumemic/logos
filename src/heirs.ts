@@ -114,7 +114,7 @@ function birth(
     source: Source = { form, rate: world.rate, state, seed: 0, inherited, allowance, usual: new Map() },
     columns = new Columns(ends, source),
     // Now and then two substances trade places in all genes that have a number for each
-    among = Math.max(...world.waters.map((w) => (w instanceof Water && !w.turns ? w.n : 1))),
+    among = Math.max(...world.waters.map((w) => (w instanceof Water ? w.n : 1))),
     swap = copied.some((g) => g instanceof Net || g.of || g.rowsOf) ? world.swap : 0,
     ways = ours.map((g) => {
       const { all: its, row } = genes.get(g.name)!,

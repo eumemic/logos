@@ -8,7 +8,7 @@ knob forget from 0% to 10%      # how much of its fear a hunter loses in a step
 
 place
   has grass
-  has smell[angle]  worth 0, fades 5%, spreads 80%     # every prey smells of its skin
+  has smell[3]  worth 0, fades 5%, spreads 80%     # every prey smells of its skin: how much of that fits to no turn, to a third of one, and to two thirds
   -> grass  at 3% * grass * (1 - grass)
 
 cell
@@ -19,12 +19,14 @@ cell
   inherits heed within 0 to 1 by 0.2    # how much a hunter cares about what it remembers
   remembers sick angle                  # the skin of the last one that made it sick
   remembers fear                        # how fresh that memory is
+  thirds(t) = fit(t, (0..2) / 3)
+  like(t) = 4 / 3 * sum(smell * thirds(t)) - sum(smell) / 3      # how much there is that smells of this skin
 
   each step
     if hunter = 1
       energy -> nothing    at 0.012
       fear = (1 - forget) * fear
-      speed = 0.6 * unit(toward(sum(smell)) - 3 * heed * fear * toward(smell[sick]) + jitter())
+      speed = 0.6 * unit(toward(sum(smell)) - 3 * heed * fear * toward(like(sick)) + jitter())
       if met and met.hunter = 0 and heed * fear * fit(sick, met.skin)^8 < 0.3
         if met.poison = 1
           energy -> nothing  at harm
@@ -35,7 +37,7 @@ cell
     else
       grass -> energy      at 20% * max(grass - 0.02, 0)
       energy -> nothing    at 0.012 + price * poison
-      -> smell[skin]       at 0.1
+      -> smell             at 0.1 * thirds(skin)
       speed = 0.3 * jitter()
 
   divides when energy > 1

@@ -78,6 +78,23 @@ cell
 
 A daughter gets the empty square in the same way, `child.home` with it. If a few on each square don't matter, `others` says in one word how full it is.
 
+**A scent with a direction.** Three amounts say where all of it points that lies on a square, however much that is: how much of it fits to no turn, to a third of one, and to two thirds. So a trail can say which way they went who have left it, and whoever smells only of its skin is known to its own kind:
+
+```
+place
+  has trail[3]  worth 0, fades 5%, spreads 40%
+cell
+  inherits skin angle
+  thirds(t) = fit(t, (0..2) / 3)
+  points = 4 / 3 * sum(trail * direction((0..2) / 3))                # where all of it together points: the longer, the more there is and the more it agrees
+  like(t) = 4 / 3 * sum(trail * thirds(t)) - sum(trail) / 3          # how much of it there is that fits to an angle, each counted with `fit`
+  each step
+    -> trail at 0.1 * thirds(angle(speed))
+    speed = 0.3 * unit(points + 0.2 * jitter())
+```
+
+`2 / 3 * sum(trail)` is all of it. With `-> trail at 0.1 * thirds(skin)` cells leave the smell of their kind instead, and `toward(like(skin))` leads to where more of it is.
+
 ## What others have learned
 
 - Worlds in which cells need each other die out at the beginning. More first cells help, or a little for those who are alone: `clamp(scent, 0.05, 1)`.

@@ -673,7 +673,9 @@ function declaration(r: Reader, verb: "has" | "inherits" | "remembers", properti
         r.fail(
           `\`${names[0].name}\` is an amount, not ${MANY[w.text]}.`,
           properties === AMOUNT
-            ? `At places very many amounts can lie, each with ${MANY[w.text]} of its own: has ${names[0].name}[${w.text === "word" ? "word]" : "angle] worth 0"}`
+            ? w.text === "word"
+              ? `At places very many amounts can lie, each with a word of its own: has ${names[0].name}[word]`
+              : `Three of them say as much: has ${names[0].name}[3] worth 0. How stands in guide/advice.md, under "A scent with a direction".`
             : `If a cell is to have ${MANY[w.text]}, it inherits or remembers it: remembers ${names[0].name} ${w.text}`,
         );
       r.fail(

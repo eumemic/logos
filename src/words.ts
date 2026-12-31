@@ -58,14 +58,13 @@ export interface Word {
   soup?: boolean;
   loses?: boolean;
   counts?: boolean;
-  /** It is about what lies at places with an angle, or about another cell. */
-  turns?: boolean;
+  /** It is about another cell. */
   knows?: boolean;
   /** It came later than others, so something in the laws may have the same name, and goes first. */
   later?: boolean;
 }
 
-export const TURN = 2 * Math.PI;
+const TURN = 2 * Math.PI;
 /** What functions of other languages are called here, or what to write instead. */
 export const ELSEWHERE: Record<string, string> = table({
   normalize: "unit",
@@ -88,6 +87,7 @@ export const ELSEWHERE: Record<string, string> = table({
   trunc: "floor",
   argmax: "best",
   atan2: "angle",
+  heading: "`angle(speed)` says which way a cell goes, from 0 to 1 for a full turn, and `unit(speed)` is the direction itself.",
   rotate: "turned",
   rotated: "turned",
   normalize_row: "share",
@@ -431,13 +431,6 @@ export const functions: Record<string, Word> = table({
     f: ([a, b]) => calc("&", whole(a), calc("!", whole(b))),
     like: "without(word, bits)",
     says: "a word without these bits",
-  },
-  heading: {
-    args: [1, 1],
-    turns: true,
-    later: true,
-    like: "heading(wind)",
-    says: "for what lies at places with an angle, wind[angle]: where all of it together points, the longer the more there is of it and the more it agrees",
   },
   lost: {
     args: [1, 1],

@@ -28,7 +28,7 @@ a state of this world has these lists:
 
 | List                                     | Numbers                                 |                                                                                                                           |
 | ---------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `place.NAME`                             | F32, side x side (x n)                  | what lies on each square: first all squares of the uppermost row. For a row like `food[4]` its n numbers lie side by side. For `nest[angle]` there are three: how much of it fits to 0, to a third of a turn, and to two thirds |
+| `place.NAME`                             | F32, side x side (x n)                  | what lies on each square: first all squares of the uppermost row. For a row like `food[4]` its n numbers lie side by side. |
 | `place.SOUP.words`, `place.SOUP.amounts` | U16, side x side x 7, 15 or 31          | the words on each square, and how much there is of each, in 65,536ths. The used places come first                         |
 | `cell.place`                             | F32, cells x 2                          | where each cell is, in squares from the left and from the top                                                             |
 | `cell.speed`                             | F32, cells x 2                          | where it goes, in squares a step                                                                                          |

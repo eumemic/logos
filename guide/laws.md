@@ -254,21 +254,6 @@ cell
 
 On a square there is room for 15 different words (or `holds 7`, `holds 31`), and what doesn't fit any more is lost. The word 0 is none. `soup[door]` is how much there is of one word, and `sum(soup)` of all together. An arrow takes or makes one word at a time. Only cells can make and use up words, places can't; what comes from outside needs an amount of its own. What has just been put in fades, too, so with `fades 100%` there is never anything. Below `place` a soup is seen as it is once all have taken and put in, and it has spread.
 
-## What has an angle
-
-```
-place
-  has nest[angle]  worth 0, fades 10%, spreads 200%       # everything that lies there has an angle of its own
-cell
-  inherits skin angle
-  each step
-    -> nest[skin] at 0.1
-    strange = sum(nest) - nest[skin]                      # sum(nest) is all of it, nest[skin] how much there is that fits to skin, each counted with `fit`
-    speed = 0.3 * toward(nest[skin])                      # to where more of my kind have been
-```
-
-`heading(nest)` says where all of it together points: with `-> trail[angle(speed)] at 0.1` cells leave behind which way they go, and with `speed = 0.3 * unit(heading(trail))` others follow. What has an angle can only be sensed, so it is always `worth 0`.
-
 ## Who belongs together
 
 Two who meet can ask each other: `if met.mark = mark`. And those who belong together can have a word of their own, and put something down under it that nobody else finds:
@@ -377,7 +362,6 @@ The worlds that there are stay far below: they need 40 milliseconds, 260,000 cha
 | `random()` | a number from 0 to 1, each time another one; random(4): a row of 4 |
 | `whole(x)` | x as a word of bits, what is behind the point is cut off |
 | `ones(word)` | how many of its bits are set |
-| `heading(wind)` | for what lies at places with an angle, wind[angle]: where all of it together points, the longer the more there is of it and the more it agrees |
 | `lost(energy)` | how much of it others have taken from the cell in this step |
 
 | Functions made of others | |
