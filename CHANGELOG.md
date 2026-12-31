@@ -2,11 +2,17 @@
 
 What is different for those who use Logos. If the same laws, state and seed come out differently than before, it is said here, and the version of the laws (`logos --version`) goes up. Only for a fault that no world at [logos.garden](https://logos.garden) depends on it doesn't: a new version refuses all states with births from the one before.
 
-## 0.3.1, not yet released
+## 0.3.1, December 2026
 
 All worlds at [logos.garden](https://logos.garden) come out as before, to the last bit.
 
-- **Rows of cells and of words come out the same on Apple's cards as everywhere else.** If a cell worked with several rows, or with one of more than 32 numbers, `tied[k]` could be nobody there although it was somebody, and `signs[k]` could be 0. The cause is a fault of Apple's compiler (seen on an M4 with macOS 27.0), and the programs go around it now. That takes 2% of the speed at most. On other cards nothing was wrong. Rows of ordinary numbers and of flags can still be hit by the same fault, but rarely, and no world at logos.garden is.
+- **Laws with many rows, or with long ones, come out the same on Apple's cards as everywhere else.** If a cell or a place worked with more than about 64 numbers in rows at once, or with a row of more than 32, some of them could be 0 there: `tied[k]` was nobody although there was somebody. The cause is a fault of Apple's compiler (seen on an M4 with macOS 27.0). Programs go around it now, on Apple's cards and wherever a browser doesn't say whose card it is. With many long rows a step can take longer there, about a tenth in the worlds online that have them; for most laws it makes no difference. No world at logos.garden was hit.
+- **Words count as numbers wherever numbers are asked for:** as senses of a net, `think with 4 units about signs, says push`, and in sums over others, `sum(other.door & 3)`. And `signs.next` and `signs.before` work for rows of words. Until now this was accepted, and then no card took the program.
+- What is set below `dies when` is about whoever dies. Until now it was set for all other cells, too. (No world at logos.garden sets anything there.)
+- `child.tied[2] = me` can stand below `child.tied = nobody`, and so with everything that is remembered: all of a row is set to one thing, and then one place to another.
+- One place of a row that is written out, `m = [a, b, c]` and `m[0]`, takes no loop any more. Laws in which that happens often have much shorter programs (world 3388 a third of what they were) and start sooner.
+- If nothing limits how much comes of something that fades by 100% in each step, the message says how to tell that it is only a mark: `has kind worth 0, fades 100%`.
+- `logos check` has no note any more about cells that neither divide nor die, because whoever leaves out both means it.
 
 ## 0.3.0, December 2026
 

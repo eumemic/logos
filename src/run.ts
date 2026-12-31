@@ -89,9 +89,12 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     n = about.cells,
     squares = about.side ** 2,
     luck = (seed ?? state.seed ?? Math.floor(2 ** 32 * Math.random())) >>> 0,
-    vendor = device.adapterInfo?.vendor,
-    /** A program as this card gets it. (A browser that doesn't say whose card it is may well run on one of Apple's) */
-    shader = (code: string) => device.createShaderModule({ code: !vendor || /apple/i.test(vendor) ? forApple(code) : code });
+    its = device.adapterInfo,
+    /** Whether it may be one of Apple's cards. (Firefox doesn't say whose it is, and Deno says 0) */
+    apples =
+      !its?.vendor || its.vendor === "0" || /apple/i.test([its.vendor, its.architecture, its.device, its.description].join(" ")),
+    /** A program as this card gets it. */
+    shader = (code: string) => device.createShaderModule({ code: apples ? forApple(code) : code });
 
   // --- memory
   const settingsOf = (its: Compiled) => {

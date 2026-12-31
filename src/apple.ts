@@ -31,11 +31,12 @@ function inFunction(text: string): string {
 }
 /** Hides all places in these lists. */
 function hide(text: string, lists: Set<string>): string {
-  const name = /(?<![\w.])(?:\w+|\(\*\w+\))(?=\[)/g;
+  // (Without looking back in the pattern itself: Safari can do that only since 16.4, and a pattern that a browser can't read ends the whole page)
+  const name = /(?:\w+|\(\*\w+\))(?=\[)/g;
   let out = "",
     from = 0;
   for (let m = name.exec(text); m; m = name.exec(text)) {
-    if (!lists.has(m[0])) continue;
+    if (!lists.has(m[0]) || text[m.index - 1] === ".") continue;
     const begin = m.index + m[0].length + 1;
     let end = begin;
     for (let deep = 1; deep; end++) deep += Number(text[end] === "[") - Number(text[end] === "]");

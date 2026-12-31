@@ -4,7 +4,7 @@ title: "Logos: a language for worlds of artificial life"
 type: software
 authors:
   - name: eumemic
-version: 0.3.0
+version: 0.3.1
 license: MIT
 repository-code: https://github.com/eumemic/logos
 keywords:

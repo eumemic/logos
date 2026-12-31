@@ -79,6 +79,7 @@ test("a browser that doesn't say whose card it is gets what Apple's cards get, a
     [{ vendor: "apple" }, true],
     [{ vendor: "" }, true],
     [undefined, true],
+    [{ vendor: "0", description: "Apple M4 Pro" }, true],
     [{ vendor: "nvidia" }, false],
     [{ vendor: "qualcomm" }, false],
   ] as const) {

@@ -583,7 +583,7 @@ function portions(a: Arrow, fail: Fail): Num[] {
         fail(
           `Nothing limits how much of \`${name(dear)}\` comes from outside.`,
           a.muchAt ?? a.at,
-          `The more there is of something, the more comes. Say where that ends: 0.1 * grass * (1 - grass), or min(0.1 * grass, 0.02).${dear.entry!.water?.fade.every((x) => x === 1) ? ` Or is \`${name(dear)}\` only a mark that is set anew in each step? Then it is worth nothing: has ${name(dear)} worth 0, fades 100%` : ""}`,
+          `The more there is of something, the more comes. Say where that ends: 0.1 * grass * (1 - grass), or min(0.1 * grass, 0.02).${dear.entry!.water?.fade.every((x) => x === 1) ? ` Or is \`${name(dear)}\` only a mark that is set anew in each step? Then it is worth nothing: has ${name(dear)}${dear.entry!.water!.n > 1 ? `[${dear.entry!.water!.n}]` : ""} worth 0, fades 100%` : ""}`,
         );
       a.outside = Math.max(most, 0);
     }

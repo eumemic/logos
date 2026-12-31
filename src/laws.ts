@@ -3227,7 +3227,7 @@ export function read(
         args.push(v.x, v.y);
         n += 2 * v.x.shape;
       } else {
-        args.push(number(v, a.at));
+        args.push(real(number(v, a.at))); // (a word counts as a number here)
         n += v.shape;
       }
     }
@@ -3372,7 +3372,7 @@ export function read(
   begin.sum = (pairs, off = null) =>
     pairs.reduce<Num>((s, [x, y]) => {
       if (!sums.has(y)) {
-        rule.totals.push([y, null]);
+        rule.totals.push([real(y), null]);
         sums.set(y, rule.totals.length - 1);
       }
       const t = node("total", at(off), 1, "f", sums.get(y));
@@ -3434,7 +3434,13 @@ export function read(
     turn = dies[0]?.block ?? [];
     const cond = dies[0] ? truth(ev(dies[0].when, env2), dies[0].when.at) : num(false);
     if (dies[0]?.block.length) {
-      const inner: Env = { ...env2, guard: cond, vars: new Names(), closed: "dies when" };
+      const inner: Env = {
+        ...env2,
+        state: { ...state, mem: state.mem.copy() },
+        guard: cond,
+        vars: new Names(),
+        closed: "dies when",
+      }; // (what is set there is about whoever dies)
       run(dies[0].block, inner);
       for (const [label, v] of flowing(env2.arrows, { rule, start: flown.after }).flows) all.set(label, v);
     }

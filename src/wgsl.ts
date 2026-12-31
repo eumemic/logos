@@ -21,6 +21,7 @@ import {
   Net,
   pay,
   Soup,
+  standing,
   TooMuch,
   XY,
   mul,
@@ -510,7 +511,8 @@ interface Way {
   at: string;
 }
 /** What one has to work out in a sum over the squares around: what only depends on the way there is known already. */
-const inSquares = (n: Num): readonly Num[] => (bySquare(n) ? [] : n.args),
+const argsOf = (n: Num): readonly Num[] => (n.op === "pick" ? [standing(n.args[0], n.data)] : n.args),
+  inSquares = (n: Num): readonly Num[] => (bySquare(n) ? [] : argsOf(n)),
   /** Which of these sums become loops: all that go through the same squares, if together they have more to do than this. That makes programs shorter; but every place goes through all squares in every step, and that is quicker if it needn't wait for one square after the other. So there short sums are written out. */
   loopsAmong = (all: Num[], most: number): Num[] => {
     const sums = Map.groupBy(
@@ -528,7 +530,7 @@ const inSquares = (n: Num): readonly Num[] => (bySquare(n) ? [] : n.args),
   },
   /** And what before it: everything that is the same for all squares. */
   beforeSquares = (n: Num): readonly Num[] =>
-    n.op === "squares" ? need(n.args, undefined, (x) => (isBySquare(x) ? x.args : [])).filter((x) => !isBySquare(x)) : n.args;
+    n.op === "squares" ? need(n.args, undefined, (x) => (isBySquare(x) ? x.args : [])).filter((x) => !isBySquare(x)) : argsOf(n);
 
 /** What is needed once all have said what they want: while cells live, and when they divide. */
 interface Later {
@@ -1202,9 +1204,15 @@ class Alone extends Pass {
     this.loop(before, row, (v) => `if (${v} > best_${which}) { best_${which} = ${v}; ${which} = e; }`);
   }
   pick(n: Num) {
+    const row = standing(n.args[0], n.data);
+    if (row.shape === 1 && !row.constant) return void this.names.set(n, this.value(row));
+    if (row.constant || row.op === "table" || row.op === "index") {
+      const known = row.op === "table" ? lit(Number(row.data[n.data])) : row.op === "index" ? lit(n.data) : this.value(row);
+      return this.say(`var ${this.name(n)}: ${TYPES[n.kind]} = ${known};`); // (a constant that has a name is rounded like any other number)
+    }
     const picked = this.name(n);
     this.say(`var ${picked}: ${TYPES[n.kind]}; { let e = ${n.data}u;`);
-    const v = this.row(n.args[0]);
+    const v = this.row(row);
     this.say(`  ${picked} = ${v}; }`);
   }
   shift(n: Num): string {

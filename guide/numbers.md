@@ -10,6 +10,8 @@ So the last stage of the compiler (`src/exact.ts`) rewrites every program such t
 
 That makes worlds up to 18% slower, most of them by a few percent.
 
+One more thing is only for Apple's cards, and for browsers that don't say whose card it is: Apple's compiler can lose numbers in long rows, so there programs are changed once more (`src/apple.ts`). The same comes out of them.
+
 ## What that means for laws
 
 - Numbers have 24 bits, about seven digits: `0.1 + 0.2 = 0.3` may be false. They go up to 3e38, and what gets larger isn't the same on every card.

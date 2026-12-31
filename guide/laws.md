@@ -324,7 +324,7 @@ Laws are refused if there is no end to them in practice:
 - if each square had to write down more than 256 numbers for the squares around it. An arrow of places to all of them, `there within 1.5`, takes one for each square to which something else goes, and for each place of a row. A formula that others look at takes one, too, or one for each place of a row, if it goes through many squares or depends on luck. If such formulas look at each other's in turn, `crowd` at `rich(1, 0)`, and `rich` at `level(1, 0)`, they may do so 16 times over;
 - if a graphics card would have to go through more than 500 billion statements in one step, with as many cells as there is room for. A sum over the 197 squares of `near(8)` counts for each of them, and each cell counts. So on little ground there can be more for each cell than on much. For one cell or one point of what `show` says it may be 50,000.
 
-The worlds that there are stay far below: they need 40 milliseconds, 260,000 characters and 90 billion statements at most on 512 x 512 squares.
+Most of the worlds that there are stay far below: on 512 x 512 squares they need less than 40 milliseconds, 260,000 characters and 90 billion statements. The largest one needs 450 billion.
 
 ## What is worth looking at
 

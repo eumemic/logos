@@ -282,6 +282,14 @@ const PARTS: Record<string, Parts> = {
     cell: "  remembers tied[16] cell\n  inherits signs[16] word\n  remembers habit[16]",
     step: "    tied[mod(age, 16)] = met\n    think with 8 units about grass, energy, (0..15) / 8, 1 says push, turn, tone[4]\n    fear = tanh(turn) + besides(soup(1, 0), signs) + (if tied[best(habit.before)] then 1 else 0) + sum(if tied then sin(tied.energy) / (1 + distance(tied)) else 0) + (if tied[1] then 1 else 0)",
   },
+  "words as numbers, in a net and in a sum over others": {
+    cell: "  inherits signs[4] word",
+    step: "    think with 4 units about signs.next, door, grass, 1 says push\n    fear = tanh(push) + sum(other.signs.next[0] & 255) / 256 + sum(other.door & 3)",
+  },
+  // (What stands in such a row isn't known before the world runs, though a reader knows it. Otherwise powers would be worked out in another way, and -1 would be refused as a place)
+  "numbers in a row that is written out": {
+    step: "    m = [energy, 2, -1, 1.5]\n    fear = (teeth - 0.5) ^ m[1] + (if m[2] >= 0 then taste[m[2]] else 0) + exp([0.9, energy][0]) + taste[m[3]]\n    n = if 0..3 = 1 then m[0] else m\n    fear = fear + n[1] + mod([time + 0.3, energy][0], 7)",
+  },
   "where on its square a cell stands": {
     place: SIGNAL,
     cell: "  remembers seat direction\n  remembers front cell\n  edge = max(abs(here.x), abs(here.y))\n  quarter = if 0..3 = 2 * floor(2 * here.y + 1) + floor(2 * here.x + 1) then 1 else 0\n  beyond = sum(other(1, 0).quarter)\n  beside(who) = if who then who.here - here else (0, 0)",

@@ -294,3 +294,8 @@ test("two things trade places in all rows of a table, and in all other rows that
   }
   assert.ok(moved > 0.3 * now.cells, `${moved} of ${now.cells}`);
 });
+test("what is set below `dies when` is about whoever dies, and about nobody else", async () => {
+  const [now] = await after(world({ step: "    fear = 0.25", dies: "energy = 0\n    fear = 7" }), [3], 40);
+  assert.ok(now.cells > 0);
+  assert.deepEqual([...new Set(now.lists["cell.fear"].data)], [0.25]);
+});

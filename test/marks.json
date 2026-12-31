@@ -170,6 +170,7 @@
     "nets": ["f67619f0f2e18de4", "f982e61aa04c0b96"],
     "nobody takes anything from me": ["4e9b59f8e02fe4d2", "9c8c0ed120860e51"],
     "nothing changes but what the laws say": ["a1832a68d30d8ebb", "6e6ddd9f729aa56a"],
+    "numbers in a row that is written out": ["c8dfa1e786dbc4f4", "e5770652a1a60dc2"],
     "others on several squares": ["5e4e5ab7b6f6f25c", "2a9b267f6c618355"],
     "out of a soup": ["6bbf9760be5b868a", "6c02fe51b86f548b"],
     "parents": ["9b31ad9dce1bce57", "556860f3021879c2"],
@@ -227,6 +228,7 @@
     "whole results": ["f8c4a98b7a367122", "7490de0e97cb9e6b"],
     "whom another one remembers": ["23a1ac116e15d78d", "972c5b452a239dee"],
     "winds": ["fce426b19d0a0bf8", "fc2552dd1da20599"],
-    "words and bits": ["ba39f4a96c9f3893", "d92ec69f1903faec"]
+    "words and bits": ["ba39f4a96c9f3893", "d92ec69f1903faec"],
+    "words as numbers, in a net and in a sum over others": ["18b6d99e789863c2", "c95116a9ea166021"]
   }
 }
