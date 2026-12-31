@@ -24,6 +24,60 @@ To keep what has proved itself, write into the recipe where the knobs stand. Lin
 
 `--line` puts one line in the place of another. The old one has to be a whole line that is there only once; spaces and remarks don't count. Without a new one it is taken out. What comes out is a text like any other.
 
+## How to say what can't be said at once
+
+Nobody knows what is far away, and `met` is somebody on the same square. What is needed beyond that can be made of what there is.
+
+**One number for the whole world.** What hops 8 squares in each step is the same everywhere before long. Put something down, and it tells all others how much of it there is:
+
+```
+place
+  has heads  worth 0, spreads 50%
+  heads -> heads(8, 0)  at 20% * heads
+  heads -> heads(-8, 0) at 20% * heads
+  heads -> heads(0, 8)  at 20% * heads
+  heads -> heads(0, -8) at 20% * heads
+```
+
+If each cell gives it 1 once, there are `heads * side^2` cells. That is right to 1% after `side^2 / 80` steps: 50 with 64 squares along each side, 800 with 256, and 3,200 with 512.
+
+**Farther than 8 squares.** Places add up what lies around them, and in the next step somebody else adds that up. This reaches 12 squares, and what is near counts more:
+
+```
+place
+  has around  worth 0, fades 100%
+  -> around at sum(grass(there), there within 4) / 49
+cell
+  remembers far
+  each step
+    far = sum(around(there), there within 8) / 197
+```
+
+If it has to be exact, each place can add up for others what lies on their far side. World 3374 does so, and reaches 13 squares.
+
+**One cell on each square, and neighbours that meet.** Split the world into pairs of squares that touch, in another way in each step, and let one of each pair go over to the other. Then `met` is the neighbour. Whoever meets nobody knows that the other square is empty, and that nobody else can want it:
+
+```
+place
+  has column  worth 0, fades 100%                                    # cells can't know x and y, only what lies there
+  has row     worth 0, fades 100%
+  -> column at 1 + floor(x + side / 2)                               # (0: in the first step nobody knows it yet)
+  -> row    at 1 + floor(y + side / 2)
+cell
+  remembers home direction                                           # the way back to my own square
+  # Eight ways to split the world. All have to take the same one, so it is made of the time
+  split(t) = floor(8 * mod(abs(sin(1.7 * mod(t, 99991) + 0.3)) * 7919, 1))
+  across(t) = if split(t) < 2 then (1, 0) else if split(t) < 4 then (0, 1) else if split(t) < 6 then (1, 1) else (1, -1)
+  visits(t, h) = column(h) > 0 and mod(if split(t) >= 2 and split(t) < 4 then row(h) else column(h), 2) = mod(split(t), 2)
+  each step
+    beside = if length(home) > 0.5 then (0, 0) else -1 * across(time)   # the other square of my pair, seen from where I am
+    now = if time > 1 and not met and chance(20%) then beside else home      # which square is mine from now on: here some move to an empty one
+    home = if visits(time + 1, now) then -1 * across(time + 1) else (0, 0)
+    speed = now - home
+```
+
+A daughter gets the empty square in the same way, `child.home` with it. If a few on each square don't matter, `others` says in one word how full it is.
+
 ## What others have learned
 
 - Worlds in which cells need each other die out at the beginning. More first cells help, or a little for those who are alone: `clamp(scent, 0.05, 1)`.

@@ -27,7 +27,7 @@ That makes worlds up to 18% slower, most of them by a few percent.
 
 ## What takes time
 
-- What stands in an `if` is worked out for every cell, and thrown away where it doesn't apply. So something costly that a cell only does now and then costs as much as if it did it in every step.
+- What stands in an `if` is worked out for every cell, and thrown away where it doesn't apply. So something costly that a cell only does now and then costs as much as if it did it in every step. Only what stands below `divides when` is worked out for those alone who divide. In world 3348 whoever has two long texts to compare has a daughter for that, who dies at once, and so a step takes a fifth of the time.
 - In a sum over the squares around, what depends on nothing but `there` is worked out once and for all: `exp(-length(there))` takes no time. With `floor`, `round`, `mod` or `angle` in it that isn't so, and the same sum has taken nine times as long: `cross((1, 0), there) >= 0` says which half of the circle it is just as well as an angle does.
 
 ## Where that has been tested

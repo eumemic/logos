@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { compile } from "../src/compile.ts";
 import * as logos from "../src/index.ts";
+import { openSlowly } from "../src/software.ts";
 import { start } from "../src/start.ts";
+import type { Recipe } from "../src/start.ts";
 import { functions } from "../src/words.ts";
 import { lawsOf, recipeOf } from "./help.ts";
 import { guide } from "./words.ts";
@@ -99,6 +101,54 @@ for (const example of blocks(read("laws").split("<!-- words -->")[0]))
     }
   });
 test("laws.md has examples", () => assert.ok(blocks(read("laws")).length >= 10));
+
+const RECIPES = blocks(read("advice"));
+for (const example of RECIPES)
+  test(`advice.md: ${example.match(/has (\w+)/)![1]} ...`, () => void compile(whole(example), { side: 64 }));
+/** A world of 64 x 64 squares with nothing but this in it. */
+const alone = async (example: string, recipe: Omit<Recipe, "seed">) => {
+  const cell = example.includes("\ncell\n") ? "" : "\ncell",
+    compiled = compile(`${example.trimEnd()}${cell}\n  has energy\n  divides when no\n  dies when no\n`, { side: 64 });
+  return openSlowly({ compiled, state: start(compiled, { side: 64, seed: 1, ...recipe }), seed: 2 });
+};
+test("advice.md: what hops 8 squares in each step is soon the same everywhere", async () => {
+  const w = await alone(RECIPES[0], {
+    cells: 1,
+    cell: { energy: 1 },
+    place: { heads: ({ x, y }) => Number(Math.abs(x) < 6 && Math.abs(y) < 6) },
+  });
+  w.step(50);
+  const all = (await w.state()).lists["place.heads"].data as Float32Array,
+    mean = all.reduce((a, b) => a + b) / all.length;
+  assert.ok(Math.abs(mean * 64 ** 2 - 144) < 0.01);
+  for (const v of all) assert.ok(Math.abs(v / mean - 1) < 0.02);
+});
+test("advice.md: with pairs of squares there is never more than one cell on a square", async () => {
+  const some = Array.from({ length: 64 ** 2 }, (_, k) => k).filter((k) => (k * 7919) % 10 < 4),
+    w = await alone(RECIPES[2], {
+      cells: some.length,
+      cell: {
+        energy: 1,
+        place: ({ number }) => [(some[number - 1] % 64) + 0.5, Math.floor(some[number - 1] / 64) + 0.5],
+      } as Recipe["cell"],
+    }),
+    wrap = (v: number) => ((Math.floor(v) % 64) + 64) % 64,
+    homes = async () => {
+      const { lists, cells } = await w.state(),
+        [at, home] = ["place", "home"].map((name) => lists[`cell.${name}`].data);
+      return Array.from({ length: cells }, (_, i) => wrap(at[2 * i + 1] + home[2 * i + 1]) * 64 + wrap(at[2 * i] + home[2 * i]));
+    };
+  let moved = 0;
+  for (let step = 0, before = new Set(await homes()); step < 40; step++) {
+    w.step(1);
+    const now = await homes(),
+      squares = new Set(now);
+    assert.equal(squares.size, some.length, `step ${step + 1}`);
+    moved += now.filter((q) => !before.has(q)).length;
+    before = squares;
+  }
+  assert.ok(moved > 40 * 0.05 * some.length, `${moved} have moved to an empty square`);
+});
 
 test("states.md: the lists of world 3290", () => {
   const { form } = compile(lawsOf("3290"), { side: 64 }),
