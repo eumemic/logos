@@ -44,6 +44,19 @@ alike(
   { cell: "  remembers here direction", step: "    here = speed\n    fear = here.x" },
   { cell: "  remembers seat direction", step: "    seat = speed\n    fear = seat.x" },
 );
+alike(
+  "one place of a row, after all of it has been set to one thing",
+  {
+    cell: "  remembers tied[4] cell\n  remembers habit[4]",
+    step: "    habit = 1\n    habit[2] = energy",
+    divides: "    child.tied = nobody\n    child.tied[2] = me",
+  },
+  {
+    cell: "  remembers tied[4] cell\n  remembers habit[4]",
+    step: "    habit = if 0..3 = 2 then energy else 1",
+    divides: "    child.tied = if 0..3 = 2 then me else nobody",
+  },
+);
 // A formula or a function means the same within a sum over the others as anywhere else. Whoever isn't sure of that gives it a name first
 for (const [what, cell, step, first, then_ = step] of [
   ["a number", "  crowd = sum(other.energy)", "fear = sum(other.teeth / (1 + crowd))", "crowd = sum(other.energy)"],

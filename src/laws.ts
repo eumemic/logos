@@ -1995,7 +1995,9 @@ export function read(
         `What is set is copied without mistakes, so say that of all of it: ${src(of.at)} = if 0..${her.n - 1} = 2 then 1 else ${her.name}`,
       );
     const row = her?.what === "memory" && !env.child?.has(her.name) ? remembered(her) : ev(of, env),
-      { shape } = row instanceof XY ? row.x : row,
+      its = her ?? (of.t === "name" ? names.get(of.name) : undefined),
+      // (If all of it has just been set to one thing, that is one, but the row has as many places as ever: tied = nobody, tied[2] = met)
+      shape = Math.max((row instanceof XY ? row.x : row).shape, its?.what === "memory" ? its.n : 1),
       v = ev(n.value, env),
       k = single(ev(n.k, inside(n, env)), n.k.at, "the number of a place");
     if (shape === 1) fail(`\`${src(of.at)}\` is no row, so it has no places [ ].`, of.at);
