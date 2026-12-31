@@ -2,6 +2,12 @@
 
 What is different for those who use Logos. If the same laws, state and seed come out differently than before, it is said here, and the version of the laws (`logos --version`) goes up. Only for a fault that no world at [logos.garden](https://logos.garden) depends on it doesn't: a new version refuses all states with births from the one before.
 
+## 0.3.1, not yet released
+
+All worlds at [logos.garden](https://logos.garden) come out as before, to the last bit.
+
+- **Rows of cells and of words come out the same on Apple's cards as everywhere else.** If a cell worked with several rows, or with one of more than 32 numbers, `tied[k]` could be nobody there although it was somebody, and `signs[k]` could be 0. The cause is a fault of Apple's compiler (seen on an M4 with macOS 27.0), and the programs go around it now. That takes 2% of the speed at most. On other cards nothing was wrong. Rows of ordinary numbers and of flags can still be hit by the same fault, but rarely, and no world at logos.garden is.
+
 ## 0.3.0, December 2026
 
 All worlds at [logos.garden](https://logos.garden) come out as before, to the last bit.

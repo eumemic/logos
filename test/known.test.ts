@@ -9,7 +9,7 @@ import type { Recipe } from "../src/start.ts";
 import { mark, Misfits, read, write } from "../src/state.ts";
 import type { State } from "../src/state.ts";
 import { anything, lawsOf, WORLDS } from "./help.ts";
-import { world } from "./right.ts";
+import { RIGHT, world } from "./right.ts";
 
 /** Cells that do nothing but this. */
 const still = (cell: string, step: string, more = "") => `
@@ -375,4 +375,19 @@ test("whoever has nothing to do with it pays nothing, and nobody needs more buff
     side: 64,
   });
   assert.equal(about.needs.maxStorageBuffersPerShaderStage, 8);
+});
+
+// --- rows of cells and of words, where a pass keeps them as a list
+test("at which place of its list a whole number lies is nothing that a card's compiler could know", () => {
+  // (`inList` in src/wgsl.ts says why. Cards of Apple's show it only now and then when this is missing, and others never do)
+  let many = 0;
+  for (const [name, laws] of [...RIGHT, ...WORLDS.map((name): [string, string] => [name, lawsOf(name)])])
+    for (const code of Object.values(compile(laws, { side: 64 }).files))
+      for (const pass of code.split(/\n(?=@compute|fn )/))
+        for (const list of [...[...pass.matchAll(/\bvar (\w+): array<[ui]32,/g)].map((m) => m[1]), "(*words)"])
+          for (let at = pass.indexOf(`${list}[`); at >= 0; at = pass.indexOf(`${list}[`, at + 1)) {
+            assert.match(pass.slice(at + list.length).split("]")[0], /\| p\.none/, `${name}: ${pass.slice(at, at + 60)}`);
+            many++;
+          }
+  assert.ok(many > 100, String(many));
 });

@@ -263,6 +263,20 @@ const PARTS: Record<string, Parts> = {
       "    child.tied[1] = me\n    child.name = whole(65535 * random())\n    child.habit[0] = 5\n    if not tied[2]\n      tied[2] = child\n    tied[3] = if tied[0] then tied[0].first else child",
     dies: "energy = 0 or count(tied.rich) > 3",
   },
+  // (On an M4 these three found 0 where cells and words had been put down before: see `inList` in src/wgsl.ts. The first two always did, the third one as soon as only half of the cure was there)
+  "long rows of whole numbers": {
+    cell: "  remembers tied[40] cell\n  signs = xor(door, whole(0..47))",
+    step: "    tied[mod(age, 40)] = met\n    fear = (if tied[40 * skin] then 1 else 0) + signs[48 * skin] / 65536",
+    divides: "    child.fear = signs[48 * skin] / 65536",
+  },
+  "short rows of cells beside others": {
+    cell: "  inherits plan[16]\n  remembers tied[6] cell\n  remembers friends[16] cell",
+    step: "    tied[mod(age, 6)] = met\n    friends[mod(age, 16)] = met\n    k = 16 * skin\n    fear = (plan + 1)[k] + (plan * 2)[k] + (plan * plan)[k] + (if friends[k] then 1 else 0) + (if tied[6 * skin] then 2 else 0)",
+  },
+  "cells in a row, looked at in several ways": {
+    cell: "  remembers tied[16] cell\n  inherits signs[16] word\n  remembers habit[16]",
+    step: "    tied[mod(age, 16)] = met\n    think with 8 units about grass, energy, (0..15) / 8, 1 says push, turn, tone[4]\n    fear = tanh(turn) + besides(soup(1, 0), signs) + (if tied[best(habit.before)] then 1 else 0) + sum(if tied then sin(tied.energy) / (1 + distance(tied)) else 0) + (if tied[1] then 1 else 0)",
+  },
   "where on its square a cell stands": {
     place: SIGNAL,
     cell: "  remembers seat direction\n  remembers front cell\n  edge = max(abs(here.x), abs(here.y))\n  quarter = if 0..3 = 2 * floor(2 * here.y + 1) + floor(2 * here.x + 1) then 1 else 0\n  beyond = sum(other(1, 0).quarter)\n  beside(who) = if who then who.here - here else (0, 0)",
