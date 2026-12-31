@@ -326,15 +326,15 @@ for (const [what, parts, words, at] of [
     "met(1, 0)",
   ],
   [
-    "whom another one remembers",
+    "whom another one remembers, as a number",
     { cell: BOSS, step: "    fear = met.boss" },
-    "Whom another cell remembers can't be known",
+    "`fear` is a number, and this is a cell",
     "met.boss",
   ],
   [
     "whom all others remember",
     { cell: BOSS, step: "    fear = sum(if other.boss then 1 else 0)" },
-    "Whom another cell remembers",
+    "Whom each of the others remembers is a cell",
     "other",
   ],
   [

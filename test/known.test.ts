@@ -169,6 +169,48 @@ test("whoever is more than 8 squares away is forgotten, around the edges, too", 
     [8, 8, 0, 2, 0, 0],
   );
 });
+test("whom another one remembers is known, but for oneself and for whoever is too far away", async () => {
+  const laws = still(
+      "  remembers front cell\n  remembers third cell\n  remembers fourth cell\n  remembers rich\n  heart = if front.energy > 1.5 then front else nobody",
+      "    third = front.front\n    fourth = front.front.front\n    rich = front.front.energy + 10 * front.heart.energy",
+    ),
+    MANY = 400,
+    before = begin(laws, {
+      cells: MANY,
+      cell: {
+        energy: { from: 1, to: 2 },
+        // Most hold on to one of the next cells in the list; they lie in lines, so some of these are near and some aren't
+        front: ({ number, random }) =>
+          random() < 0.1 ? 0 : ((number - 1 + (random() < 0.5 ? 1 : -1) * (1 + Math.floor(7 * random())) + MANY) % MANY) + 1,
+        place: ({ number, random }) => [(1.3 * number) % 32, (2 * Math.floor((1.3 * number) / 32) + random()) % 32],
+      } as Recipe["cell"],
+    }),
+    now = await after(laws, before, 1),
+    [front, energy, at] = ["front", "energy", "place"].map((name) => list(before, name)),
+    order = list(now, "key").map((key) => list(before, "key").indexOf(key)), // which cell of the first state it is
+    back = new Map(order.map((k, i) => [k, i + 1])),
+    round = (d: number) => d - 32 * Math.round(d / 32),
+    far = (a: number, b: number) => Math.hypot(round(at[2 * a] - at[2 * b]), round(at[2 * a + 1] - at[2 * b + 1])),
+    /** Whom this one remembers when the step begins. Counted from 0, or -1. */
+    holds = (k: number) => (k < 0 || !front[k] || front[k] - 1 === k || far(k, front[k] - 1) > 8 ? -1 : front[k] - 1),
+    seen = (me: number, it: number) => (it < 0 || it === me || far(me, it) > 8 ? -1 : it);
+  let [some, me, away] = [0, 0, 0];
+  order.forEach((k, i) => {
+    const third = seen(k, holds(holds(k))),
+      fourth = seen(k, holds(third)),
+      heart = holds(k) < 0 ? -1 : seen(k, energy[holds(holds(k))] > 1.5 ? holds(holds(k)) : -1);
+    assert.equal(list(now, "third")[i], back.get(third) ?? 0);
+    assert.equal(list(now, "fourth")[i], back.get(fourth) ?? 0);
+    assert.ok(Math.abs(list(now, "rich")[i] - (energy[third] ?? 0) - 10 * (energy[heart] ?? 0)) < 1e-5);
+    if (third >= 0) some++;
+    else if (holds(holds(k)) === k) me++;
+    else if (holds(holds(k)) >= 0) away++;
+  });
+  assert.ok(
+    some > 100 && me > 3 && away > 20,
+    `${some} know a third one, ${me} are remembered themselves, ${away} are too far away`,
+  );
+});
 test("whoever dies is forgotten, also if somebody is born in its place at once", async () => {
   const laws = still(
       "  remembers front cell\n  inherits old whole within 0 to 1 changes 0%\n  inherits teeth[3] changes 0%",

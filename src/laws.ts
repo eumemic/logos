@@ -1218,10 +1218,16 @@ export function read(
     );
   const foreign = (at: At): never =>
     fail(
-      "Whom another cell remembers can't be known.",
+      "Whom each of the others remembers is a cell, and cells can't be added up.",
       at,
-      "What that one is like can be told, though, by a formula of the cell: far = distance(front), and then met.far",
+      "What that one is like can be told by a formula of the cell: far = distance(front), and then sum(other.far)",
     );
+  /** Whom another cell remembers: nobody, if that is the cell itself that wants to know it, or somebody too far away. */
+  function third(it: Num): Num {
+    const { x, y } = wayTo(it),
+      near = calc("<=", add(mul(x, x), mul(y, y)), REACH ** 2);
+    return where(calc("&", near, calc("!=", it, node("me", [], 1, "c"))), it, nobody());
+  }
   /** Does this stand for a cell? That is asked where something else would be done with places or amounts; it isn't worked out. */
   const aCell = (n: Expr, env: Env, under: Entry[] = []): boolean => {
     deeper(n.at);
@@ -1238,16 +1244,20 @@ export function read(
       const params = new Map(f.params.map((p, k) => [p.name, { ast: n.args[k], env }]));
       return aCell(f.value, { ...env, vars: new Names(), params }, [...under, f]);
     }
-    if (n.t !== "name") return false;
+    if (n.t !== "name" && n.t !== "dot") return false;
+    const e = names.get(n.name),
+      remembers = () =>
+        (e?.what === "memory" && e.type === "cell") ||
+        (e?.what === "formula" &&
+          !e.params &&
+          !under.includes(e) &&
+          aCell(e.value, { ...env, vars: new Names(), params: null }, [...under, e]));
+    if (n.t === "dot") return aCell(n.of, env, under) && remembers(); // friend.friend
     const p = env.params?.get(n.name),
-      v = env.vars.get(n.name),
-      e = names.get(n.name);
+      v = env.vars.get(n.name);
     if (p) return p.value ? !!asCell(p.value) : aCell(p.ast!, p.env!, under);
     if (v) return !!v.value && !!asCell(v.value);
-    if (e?.what === "memory") return e.type === "cell";
-    if (e?.what === "formula")
-      return !e.params && !under.includes(e) && aCell(e.value, { ...env, vars: new Names(), params: null }, [...under, e]);
-    return !e && ["met", "me", "child", "nobody"].includes(n.name);
+    return remembers() || (!e && ["met", "me", "child", "nobody"].includes(n.name));
   };
   /** What stands behind the point in other.x and front.x: something that another cell has, too, or nothing for its speed and age. */
   function another(n: Extract<Expr, { t: "dot" }>, env: Env): Entry | undefined {
@@ -1303,7 +1313,6 @@ export function read(
               state: atFirst,
             },
           );
-    if (asCell(v)) return foreign(n.at);
     const note = (x: Num) => {
       if (x.op !== "gene" && x.args[0]?.op !== "gene") numbers.add(x);
       if ([...numbers].reduce((sum, x) => sum + x.shape, 0) > KNOWN)
@@ -1314,7 +1323,8 @@ export function read(
         );
       return seen(who, x);
     };
-    return v instanceof XY ? new XY(note(v.x), note(v.y)) : note(v);
+    if (v instanceof XY) return new XY(note(v.x), note(v.y));
+    return asCell(v) ? third(note(v)) : note(v);
   }
   /** Something that lies at places, and how far away. */
   type Lying<E> = { e: E; off: () => XY | null };

@@ -105,10 +105,7 @@
     "closed: taking from others, with a net": ["5490a568dcf59c5f", "122a67e9f2730520"],
     "closed: taking from the one that is met": ["41afb64a17eada11", "18aaf048d8d4559c"],
     "closed: taking from the one that is met, by what only the taker can tell": ["65ff83f2a72b5580", "64c145ea812f652b"],
-    "closed: taking from the one that is met, by what only the taker can tell, with a net": [
-      "cb98f6352049116f",
-      "027b8f545666e991"
-    ],
+    "closed: taking from the one that is met, by what only the taker can tell, with a net": ["cb98f6352049116f", "027b8f545666e991"],
     "closed: taking from the one that is met, with a net": ["7c111418312f59bd", "1f0c65b17632913b"],
     "closed: taking rows from others": ["ba13ab92bf887b27", "e6796fc53ff3a9d5"],
     "closed: taking rows from others, with a net": ["a150ae12f7c3ef8a", "40b36e1b0c03579e"],
@@ -181,6 +178,7 @@
     "sums": ["86a475fbd55204de", "c8468c41148a3487"],
     "tables": ["f50cc32c64b1208b", "bc313a16703b297b"],
     "tables whose columns or rows trade places": ["7ca00c8610fccc23", "3ef9d3ba4641bb69"],
+    "taking from the one that is met, by whom that one remembers": ["e54cf3a6466745a6", "ece8e6a6b63d3bf9"],
     "the next thing in a row, which is worth more: there is less of it": ["3d20084d8104ba65", "e467bfefa91e804e"],
     "the one before, which is worth less": ["970e4628081242ee", "8ad558b8c0061c30"],
     "the one that is met": ["5eca3bd50604610b", "9f791ced3de4fd6c"],
@@ -198,6 +196,7 @@
     "what others know of others": ["18fc0662cb81918e", "3a8d2f2b17cc3fd1"],
     "where": ["bbf0eff0844175e6", "fdfd4db12353ae55"],
     "whole results": ["f8c4a98b7a367122", "7490de0e97cb9e6b"],
+    "whom another one remembers": ["23a1ac116e15d78d", "972c5b452a239dee"],
     "winds": ["fce426b19d0a0bf8", "fc2552dd1da20599"],
     "words and bits": ["ba39f4a96c9f3893", "d92ec69f1903faec"]
   }
