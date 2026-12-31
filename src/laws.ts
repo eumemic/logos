@@ -2941,11 +2941,12 @@ export function read(
               : `${e.name} = met remembers whom one meets, and ${e.name} = nobody lets go.`,
           );
     }
-    if (asCell(v))
+    const who = asCell(v);
+    if (who)
       fail(
-        `\`${e.name}\` is ${e.n > 1 ? "a row" : "a number"}, and this is a cell.`,
+        `\`${e.name}\` is ${e.n > 1 ? "a row" : "a number"}, and this is ${kind(who)}.`,
         at,
-        e.what === "memory" ? `To remember a cell: remembers ${e.name} cell` : "",
+        e.what === "memory" ? `To remember a cell: remembers ${e.name}${who.shape > 1 ? `[${who.shape}]` : ""} cell` : "",
       );
     if (v instanceof XY)
       fail(
