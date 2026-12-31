@@ -1,0 +1,7 @@
+# Places on which nobody lives, where each thing changes by itself: then four squares are worked out at once. What fades at once is always gone, because nobody puts it down
+place
+  has grass  fades 1%, spreads 10%
+  has snow   spreads 90%
+  has trail  worth 0, fades 100%
+  -> grass at 0.01 * max(1 - grass, 0) * (0.5 + 0.5 * sin(2 * pi * x / side))
+  snow -> nothing at 0.1 * snow^2

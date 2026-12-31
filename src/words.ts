@@ -468,6 +468,7 @@ export const values: Record<string, string> = table({
   me: "the cell itself, for a daughter who is to remember her mother: child.front = me",
   there:
     "in a sum over the squares around, and in an arrow to all of them: the way to the one whose turn it is; sum(grass(there), there within 5)",
+  here: "where on its square a cell stands: the way there from the middle of it, from (-0.5, -0.5) to (0.5, 0.5); so `there - here` is the way from the cell to the middle of another square",
 });
 /** Those that came later than others, so something in the laws may have the same name, and goes first. */
-export const LATER = ["met", "nobody", "me", "there"];
+export const LATER = ["met", "nobody", "me", "there", "here"];

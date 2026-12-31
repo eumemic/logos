@@ -105,6 +105,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       about.buffers.map((name) => [name, buffer(size(name), name === "settings" ? U.UNIFORM | U.COPY_DST : inUse)]),
     ),
     { still } = about,
+    alive = "live" in about.passes, // are there cells?
     TWO = still ? [] : ["cells", "state", "genes"], // cells are sorted from one room into another, unless they stay where they are
     drawn = buffer(64, U.INDIRECT | U.COPY_DST | U.STORAGE); // how many places are to be drawn, and how many groups of lanes the passes over cells and over births need (see `order` in texts.ts)
   for (const name of TWO) B[name + "_"] = buffer(size(name), inUse);
@@ -335,19 +336,21 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     };
   /** `at`: which of the settings hold for the cells; for the places it is the next, because time has gone on. */
   function one(enc: GPUCommandEncoder, at: number) {
-    watch.part(enc, "ask", (c) => programs.asks.forEach((ask) => goOver(c, ask, at, CELLS)));
-    watch.part(enc, "live", (c) => goOver(c, "live", at, CELLS));
-    watch.part(enc, "births", (c) => {
-      tidy(c, "plan", at);
-      goOver(c, "split", at, BIRTHS);
-      if (still) {
-        c.setPipeline(programs.P.copy);
-        c.dispatchWorkgroupsIndirect(drawn, EACH);
-      }
-      tidy(c, "close", at);
-    });
+    if (alive) {
+      watch.part(enc, "ask", (c) => programs.asks.forEach((ask) => goOver(c, ask, at, CELLS)));
+      watch.part(enc, "live", (c) => goOver(c, "live", at, CELLS));
+      watch.part(enc, "births", (c) => {
+        tidy(c, "plan", at);
+        goOver(c, "split", at, BIRTHS);
+        if (still) {
+          c.setPipeline(programs.P.copy);
+          c.dispatchWorkgroupsIndirect(drawn, EACH);
+        }
+        tidy(c, "close", at);
+      });
+    }
     if (about.soup) watch.part(enc, "stir", (c) => go(c, "stir", at, about.side / 16, about.side / 16));
-    if (!still && (time + at + 1) % SORT === 0) {
+    if (alive && !still && (time + at + 1) % SORT === 0) {
       watch.rest();
       enc.clearBuffer(B.list, 4 * about.row, 4 * squares);
       watch.part(enc, "sort", (c) => {
@@ -363,12 +366,14 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     }
     if (programs.shares.length)
       watch.part(enc, "share", (c) => programs.shares.forEach((share) => go(c, share, at + 1, ...rows(Math.ceil(squares / 64)))));
-    watch.part(enc, "places", (c) => {
-      for (let s = 0; s <= programs.rounds; s++) {
-        go(c, s ? "spread" : "change", at + 1, ...rows(!s && programs.law ? Math.ceil(squares / 64) : onSquares));
-        side = side ? 0 : 1;
-      }
-    });
+    if (programs.P.change)
+      watch.part(enc, "places", (c) => {
+        for (let s = 0; s <= programs.rounds; s++) {
+          go(c, s ? "spread" : "change", at + 1, ...rows(!s && programs.law ? Math.ceil(squares / 64) : onSquares));
+          side = side ? 0 : 1;
+        }
+      });
+    if (programs.empty === 0) return; // (without cells nobody puts down anything that has to go)
     watch.rest();
     enc.clearBuffer(B.given, 0, programs.empty);
   }
@@ -382,6 +387,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
         one(enc, k);
         watch.end(enc);
       }
+      watch.rest();
       time += some;
       many -= some;
       since += some;
@@ -438,9 +444,9 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   const all = (names: ("cells" | "state" | "genes")[], end: number): [GPUBuffer, number][] => [
     ...names.map((name): [GPUBuffer, number] => [
       cellsIn(room, name),
-      (about.sizes[name] / n) * (name === "genes" && still ? roundUp(end, 64) : end),
+      n && (about.sizes[name] / n) * (name === "genes" && still ? roundUp(end, 64) : end),
     ]),
-    [waterIn(side), about.sizes.water],
+    [waterIn(side), 4 * about.floats],
     ...(about.soup ? [[B.soup, about.sizes.soup] as [GPUBuffer, number]] : []),
   ];
   /** What lies there at one moment, up to where the cells end. That is counted first, to fetch no more than there is. But if the world goes on meanwhile, everything is fetched, together with a count of the same moment: behind the last cell lie others that have been there before, and they still look alive. */
@@ -584,8 +590,10 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
       );
       const c = enc.beginComputePass();
       c.setBindGroup(0, life[room][side], [0]);
-      c.setPipeline(programs.P.tint);
-      c.dispatchWorkgroups(onCells);
+      if (alive) {
+        c.setPipeline(programs.P.tint);
+        c.dispatchWorkgroups(onCells);
+      }
       if (ground) {
         c.setPipeline(programs.P.paint);
         c.setBindGroup(1, ground.onto);
@@ -600,9 +608,11 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
         r.setBindGroup(0, ground.seen);
         r.draw(3);
       }
-      r.setPipeline(pipe);
-      r.setBindGroup(0, cells[room]);
-      r.drawIndirect(drawn, 0);
+      if (alive) {
+        r.setPipeline(pipe);
+        r.setBindGroup(0, cells[room]);
+        r.drawIndirect(drawn, 0);
+      }
       r.end();
       q.submit([enc.finish()]);
     };

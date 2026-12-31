@@ -88,6 +88,20 @@ cell
 
 A daughter gets the empty square in the same way, `child.home` with it. If a few on each square don't matter, `others` says in one word how full it is.
 
+**Others where they really are.** Of others a cell only knows sums over a square, and a square is coarse. If each says in which quarter of its square it stands, others are known to a quarter of a square, and what is done to them can depend on how far away they are:
+
+```
+cell
+  quarter = if 0..3 = 2 * floor(2 * here.y + 1) + floor(2 * here.x + 1) then 1 else 0      # a row, with a 1 for the quarter in which it stands
+  to_x(d) = d.x + (mod(0..3, 2) - 0.5) / 2 - here.x                                        # how far it is from me to the middles of the quarters of another square
+  to_y(d) = d.y + (floor((0..3) / 2) - 0.5) / 2 - here.y
+  seen(d) = if to_x(d)^2 + to_y(d)^2 <= 5^2 then sum(other(d).quarter) else 0
+  each step
+    crowd = sum(sum(seen(there), there within 6))                                          # so many are no more than 5 squares away
+```
+
+With `0..15`, `mod(0..15, 4)` and so on it is sixteen parts of a square.
+
 **A scent with a direction.** Three amounts say where all of it points that lies on a square, however much that is: how much of it fits to no turn, to a third of one, and to two thirds. So a trail can say which way they went who have left it, and whoever smells only of its skin is known to its own kind:
 
 ```

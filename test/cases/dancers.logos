@@ -1,0 +1,12 @@
+# Cells that have nothing, eat nothing, never divide and never die, and nothing lies around them
+cell
+  remembers way
+  to(d) = d + sum(other(d).here) / max(others(d), 1) - here
+  each step
+    ahead = direction(way)
+    crowd = sum(if length(to(there)) <= 4 then others(there) else 0, there within 5)
+    right = sum(if length(to(there)) <= 4 and cross(ahead, to(there)) > 0 then others(there) else 0, there within 5)
+    way = mod(way + 0.5 + 0.05 * crowd * sign(2 * right - crowd), 1)
+    speed = 0.6 * direction(way)
+show
+  cells by way

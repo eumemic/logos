@@ -190,32 +190,36 @@ export const changeRow = ({
   n,
   wide,
   law,
+  given,
 }: {
   index: number;
   at: number;
   n: number;
   wide: number;
   law: string;
+  given: boolean;
 }): string => `  for (var q = 0u; q < ${wide / 4}u; q++) {
     let was = water[${at / 4}u + i * ${wide / 4}u + q]; let k = ${at}u + i * ${wide}u + 4u * q; let e = vec4f(0.0, 1.0, 2.0, 3.0) + 4.0 * f32(q);
-    var v = was - p.fade_${index}[q] * was + brought(k) * INV;
+    var v = was - p.fade_${index}[q] * was${given ? " + brought(k) * INV" : ""};
 ${law}
     next[${at / 4}u + i * ${wide / 4}u + q] = ${n < wide ? `select(vec4f(0.0), max(v, vec4f(0.0)), e < vec4f(${n}.0))` : "max(v, vec4f(0.0))"};
   }`;
 
-/** What changes a water with one substance, four squares at a time. `left`: what is left of it after fading, or nothing. */
+/** What changes a water with one substance, four squares at a time. `left`: what is left of it after fading, or nothing. `given`: whether there are cells that could have given something. */
 export const changeOne = ({
   fours,
   at,
   left,
   law,
+  given,
 }: {
   fours: boolean;
   at: number;
-  left: string;
+  left: string | null;
   law: string;
+  given: boolean;
 }): string => `  ${fours ? "{" : "if (i % 4u == 0u) {"}
-    var v = ${left}brought(${at}u + i) * INV;
+    var v = ${[...(left ? [left] : []), ...(given ? [`brought(${at}u + i) * INV`] : [])].join(" + ") || "vec4f(0.0)"};
 ${law}
     next[(${at}u + i) / 4u] = max(v, vec4f(0.0));
   }`;

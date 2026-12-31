@@ -265,6 +265,12 @@ export class Columns {
           for (let e = 0; e < n.shape; e++)
             for (let q = 0; q < many; q++) its[e * AT_ONCE + q] = chance(luck[q], n.data + 1024 * e);
         };
+      // where on its square a cell stands, seen from the middle
+      case "inside":
+        return ({ many, x, y }) => {
+          const at = n.data === "x" ? x : y;
+          for (let q = 0; q < many; q++) its[q] = at[q] - Math.floor(at[q]) - 0.5;
+        };
       // what a cell has
       case "cell": {
         const [part, axis] = (n.data as string).split(".");

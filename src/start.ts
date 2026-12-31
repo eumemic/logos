@@ -26,8 +26,8 @@ export interface One {
 export interface Recipe {
   /** How many squares the world has along each side: a power of 2. */
   side?: number;
-  /** How many cells there are. */
-  cells: number;
+  /** How many cells there are. (In a world without cells it can be left out.) */
+  cells?: number;
   /** What the first state is drawn from, and all chance in the world after that. */
   seed?: number;
   /** Where the knobs of the laws stand: { "upkeep": 0.02 }, or "2%". */
@@ -40,6 +40,7 @@ export interface Recipe {
 
 /** The same recipe for a world of another size: with as many cells on a square as before. */
 export function resized<T extends Recipe>(recipe: T, side: number): T {
+  if (!recipe.cells) return { ...recipe, side };
   const cells = Math.max(Math.round((recipe.cells * side ** 2) / (recipe.side ?? 512) ** 2), Math.min(recipe.cells, 20));
   return { ...recipe, side, cells };
 }
@@ -142,8 +143,11 @@ function checkRecipe(recipe: Recipe, compiled: Compiled): void {
   }
   if (side !== about.side)
     wrong.push(`The recipe is for a world with \`side\` ${shown(side)}, and the laws were compiled for ${about.side}.`);
-  if (!isWhole(cells, 1e9)) wrong.push(`How many cells? \`cells\` should be a whole number, and is ${shown(cells)}.`);
-  else if (cells > about.most)
+  const alive = compiled.form.some((f) => f.name === "cell.place");
+  if (cells === undefined ? alive : !isWhole(cells, 1e9))
+    wrong.push(`How many cells? \`cells\` should be a whole number, and is ${shown(cells)}.`);
+  else if (cells && !alive) wrong.push("Under these laws there are no cells: they have no part `cell`.");
+  else if (cells && cells > about.most)
     wrong.push(
       `There are ${cells.toLocaleString("en")} cells, and in a world of this size the laws have room for ${about.room.toLocaleString("en")}.`,
     );
@@ -158,12 +162,13 @@ function checkRecipe(recipe: Recipe, compiled: Compiled): void {
 /** A first state. The laws have to be compiled for where the knobs stand in the recipe: compile(laws, recipe). `places`: a state from which comes what lies at places, as far as the recipe says nothing about it; for example that of a world without cells, after a while. */
 export function start(
   compiled: Compiled,
-  { side = compiled.side, cells, seed = 1, knobs = {}, place = {}, cell = {}, ...more }: Recipe,
+  { side = compiled.side, cells: many, seed = 1, knobs = {}, place = {}, cell = {}, ...more }: Recipe,
   places: State | null = null,
 ): State {
   const { form, about } = compiled;
-  checkRecipe({ side, cells, seed, knobs, place, cell, ...more }, compiled);
-  const state: State = { side: about.side, cells, time: 0, seed, knobs: { ...compiled.knobs }, lists: {} },
+  checkRecipe({ side, cells: many, seed, knobs, place, cell, ...more }, compiled);
+  const cells = many ?? 0,
+    state: State = { side: about.side, cells, time: 0, seed, knobs: { ...compiled.knobs }, lists: {} },
     wrong: string[] = [];
   const says: Record<string, Amount> = {
     ...Object.fromEntries(Object.entries(place).map(([k, v]) => [`place.${k}`, v])),

@@ -110,7 +110,10 @@ function put(file: string, data: string | Uint8Array): void {
   writeFileSync(file, data);
 }
 const nameOf = (file: string) => basename(file, extname(file)),
-  many = (n: number) => n.toLocaleString("en");
+  many = (n: number) => n.toLocaleString("en"),
+  /** How large a world is, and how many live there. */
+  inWords = ({ side, cells, lists }: State) =>
+    `${"cell.place" in lists ? `${many(cells)} cells on ` : ""}${side} x ${side} squares`;
 /** Where knobs are to stand, by --set. */
 const setSaid = (): Record<string, string> =>
   Object.fromEntries(
@@ -185,7 +188,11 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
           ("net" in f.lies && f.lies.of === "units"),
       );
     print(
-      `${nameOf(file)}, ${await mark(laws)}${authors.length ? `, by ${authors.join(", ")}` : ""}: with ${about.side} x ${about.side} squares there is room for ${many(about.room)} cells, ${Math.round(about.memory / 1e6)} MB in all. A cell inherits ${many(genes)} number${genes === 1 ? "" : "s"}, and has or remembers ${others}`,
+      `${nameOf(file)}, ${await mark(laws)}${authors.length ? `, by ${authors.join(", ")}` : ""}: ${
+        form.some((f) => f.name === "cell.place")
+          ? `with ${about.side} x ${about.side} squares there is room for ${many(about.room)} cells, ${Math.round(about.memory / 1e6)} MB in all. A cell inherits ${many(genes)} number${genes === 1 ? "" : "s"}, and has or remembers ${others}`
+          : `a world without cells, ${Math.round(about.memory / 1e6)} MB with ${about.side} x ${about.side} squares`
+      }`,
     );
     for (const f of compiled.facts()) print(`  ${f}`);
     const names = Object.keys(ranges),
@@ -230,7 +237,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
       to = given(3, "The file for the state"),
       state = await stateFrom(laws, recipe, sideSaid(), whole("--seed", said.seed, null));
     put(to, write(state));
-    print(`${to}: ${many(state.cells)} cells on ${state.side} x ${state.side} squares, ${await mark(state)}`);
+    print(`${to}: ${inWords(state)}, ${await mark(state)}`);
   },
   async run() {
     const laws = readFileSync(given(1, "The file with the laws"), "utf8"),
@@ -247,7 +254,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
     if (said.picture) put(said.picture, png(await world.picture(1024), 1024, 1024));
     if (world.errors.length) throw new Error(`The graphics card reports an error: ${world.errors[0]}`);
     if (to) put(to, write(now));
-    print(`step ${now.time}: ${many(now.cells)} cells, ${await mark(now)}`);
+    print(`step ${now.time}: ${"cell.place" in now.lists ? `${many(now.cells)} cells, ` : ""}${await mark(now)}`);
     world.close();
   },
   async try() {
@@ -267,7 +274,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
     const state = await stateFrom(laws, from, side, seed),
       { notes } = compile(laws, state);
     notes.forEach((n) => say(`note: ${n}`));
-    say(`${(await card()).name}; ${state.side} x ${state.side} squares, ${many(state.cells)} cells at the beginning`);
+    say(`${(await card()).name}; at the beginning ${inWords(state)}`);
     for (const [knob, v] of Object.entries(setSaid())) say(`${knob} stands at ${v}`);
     const trial = await tryOut({
       ...{ laws, state, at, seed, say, dark: !said["no-dark"] },
@@ -286,7 +293,7 @@ const COMMANDS: Record<string, () => Promise<boolean | void>> = {
       names = Object.keys(state.lists).sort(),
       long = Math.max(...names.map((n) => n.length));
     print(
-      `${many(state.cells)} cells on ${state.side} x ${state.side} squares, step ${state.time}, ${state.seed === null ? "no seed" : `seed ${state.seed}`}, ${await mark(state)}`,
+      `${inWords(state)}, step ${state.time}, ${state.seed === null ? "no seed" : `seed ${state.seed}`}, ${await mark(state)}`,
     );
     const knobs = Object.entries(state.knobs);
     if (knobs.length) print(`  its knobs: ${knobs.map(([name, v]) => `${name} = ${v}`).join(", ")}`);

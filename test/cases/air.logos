@@ -1,0 +1,23 @@
+# Cells to which nothing lies at places: they meet, eat each other, hold on to each other, know where they stand, divide and die
+world
+  room = 1
+cell
+  has energy
+  has load[3]
+  inherits teeth
+  inherits door word
+  remembers friend cell
+  remembers seat direction
+  crowd = sum(other.energy)
+  each step
+    met.energy -> energy at 20% * sigmoid(teeth - met.teeth) * met.energy
+    other.load -> load at 5% * other.load
+    energy -> load[floor(3 * random())] at 1% * energy
+    friend = if friend then friend else met
+    seat = here
+    speed = 0.3 * toward(friend) + 0.2 * jitter() - 0.1 * sum(other(1, 0).here) / (1 + near(2)) + 0.01 * (crowd, ones(door))
+  divides when energy > 1 and chance(20%)
+    child.friend = me
+  dies when energy < 0.05
+show
+  cells by teeth, energy

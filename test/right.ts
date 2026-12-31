@@ -263,6 +263,14 @@ const PARTS: Record<string, Parts> = {
       "    child.tied[1] = me\n    child.name = whole(65535 * random())\n    child.habit[0] = 5\n    if not tied[2]\n      tied[2] = child\n    tied[3] = if tied[0] then tied[0].first else child",
     dies: "energy = 0 or count(tied.rich) > 3",
   },
+  "where on its square a cell stands": {
+    place: SIGNAL,
+    cell: "  remembers seat direction\n  remembers front cell\n  edge = max(abs(here.x), abs(here.y))\n  quarter = if 0..3 = 2 * floor(2 * here.y + 1) + floor(2 * here.x + 1) then 1 else 0\n  beyond = sum(other(1, 0).quarter)\n  beside(who) = if who then who.here - here else (0, 0)",
+    step: "    energy -> grass(there) at 0.01 * max(1 - length(there - here), 0), there within 1.5\n    -> scent(there) at 0.1 * exp(-length(there - here)^2), there within 2\n    seat = here\n    fear = sum(beyond * taste) + sum(other.edge) + length(beside(met)) + length(beside(front)) + length(sum(other.here))\n    front = if front then front else met\n    speed = if chance(50%) then (1, 0) - here else 0.3 * jitter()",
+    divides: "    child.seat = here\n    away = -1 * here",
+    dies: "energy = 0 or energy < 0.1 * here.x",
+    show: "show\n  cells by edge, angle(seat)",
+  },
   "whom another one remembers": {
     cell: "  remembers front cell\n  remembers back cell\n  remembers boss cell\n  remembers awake flag\n  has hoard\n  nearest = if front then front else back\n  far = distance(front.front)",
     step: "    if front and front.back\n      boss = front.back\n    else\n      boss = boss.boss\n    if met.front and chance(50%)\n      back = met.nearest\n    front = if front.front.front.energy > 1 then front.front else (if met then met else front)\n    front.boss.energy -> energy at 5% * front.boss.energy\n    fear = 0.1 * boss.boss.teeth + front.far + distance(back.nearest) + (if boss.front.awake then 1 else 0)\n    awake = not back.back\n    energy -> hoard at 0.01\n    speed = 0.2 * toward(front.front) + 0.1 * jitter()",

@@ -69,7 +69,7 @@ async function drawnTwice(compiled: Compiled, state: State): Promise<void> {
 }
 /** As a server reads it from a file. */
 const filed = (state: State) => read(write(state), { lazy: true });
-for (const name of WORLDS)
+for (const name of [...WORLDS, "tide", "air"])
   test(`${name}: a processor draws what a card draws`, async () => {
     const compiled = compile(lawsOf(name), { side: 128, ...(await knobsOf(name)) });
     await drawnTwice(compiled, filed(await first(name, compiled, 2000)));

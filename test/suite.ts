@@ -33,7 +33,7 @@ function first(compiled: Compiled, recipe: Recipe): State {
   for (const { name, lies } of compiled.form) if ("water" in lies) place[name.slice(6)] ??= { from: 0, to: 1 };
   const { side } = compiled,
     { cells, seed, knobs, cell } = resized(recipe, side);
-  return start(compiled, { seed, knobs, cell, side, cells: Math.min(Math.max(cells, 2000), compiled.about.room), place });
+  return start(compiled, { seed, knobs, cell, side, cells: Math.min(Math.max(cells ?? 0, 2000), compiled.about.room), place });
 }
 /** In which lists two states differ, and where first. */
 export function apart(a: State, b: State): string[] {

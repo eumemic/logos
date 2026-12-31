@@ -1,0 +1,7 @@
+# Rows on which nobody lives, each number by itself
+place
+  has dyes[6]  fades [1%, 2%, 3%, 4%, 5%, 6%], spreads 30%
+  has salts[3]  fades 100%
+  has lime
+  -> dyes at 0.02 * (0..5) * max(2 - dyes, 0)
+  lime -> nothing at 1% * lime

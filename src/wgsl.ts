@@ -55,8 +55,8 @@ export interface Divided {
 /** What laws.ts makes of a text. */
 export interface WorldRule {
   side: number;
-  /** For how many cells there is room. */
-  cells: number;
+  /** For how many cells there is room. Null: in this world there are none, and nothing is written that would only be about them. */
+  cells: number | null;
   /** How often genes change when they are copied, by how much, and how often two places of a row trade places. */
   rate: number;
   size: Num;
@@ -258,7 +258,10 @@ class Layout implements Places {
   /** What squares tell each other in the law of places. `saying`: how many numbers each of them has for that. */
   said = new Map<Num, Said>();
   saying = 0;
+  /** Whether there are cells at all. If not, nobody gives anything to the waters, or puts anything down. */
+  alive: boolean;
   constructor(world: WorldRule, rule: Rule) {
+    this.alive = world.cells !== null;
     this.side = world.side;
     this.squares = this.side ** 2;
     this.parts = new Map(world.parts.map((p) => [p.name, p]));
@@ -266,13 +269,13 @@ class Layout implements Places {
     this.placeWaters(world.waters);
     this.placeGenes(world.parts);
     this.placeCarried(world.parts);
-    if (world.still ?? this.words >= LONG) this.stay(roundUp(mostOf(this.room), 64) + texts.SPARE);
+    if (this.alive && (world.still ?? this.words >= LONG)) this.stay(roundUp(mostOf(this.room), 64) + texts.SPARE);
     const later = lookedAtLater(world);
-    this.rounds = askingRounds(rule, later, !!this.still);
-    this.placeAsked(rule);
+    this.rounds = this.alive ? askingRounds(rule, later, !!this.still) : [];
+    if (this.alive) this.placeAsked(rule);
     this.placeSingles(world, later);
     this.placeSaid([...(world.law?.values() ?? [])]);
-    if (world.memory) this.fitInto(world.memory);
+    if (world.memory && this.alive) this.fitInto(world.memory);
   }
   /** Leaves out so many places for cells that everything together takes no more than this. What happens in a world doesn't depend on how many there are, as long as they are enough; if they aren't, that is noticed. */
   fitInto(memory: number) {
@@ -297,6 +300,7 @@ class Layout implements Places {
 
   /** `room`: so many cells can live, `cells`: so many places there are for them, half as many again, because those of the dead are free only after the cells have been sorted. */
   countCells(world: WorldRule) {
+    if (world.cells === null) return;
     this.room = world.cells;
     this.cells = Math.ceil((this.room * 3) / 128) * 64;
     // A pass has 65,535 groups of 64 lanes at most
@@ -315,7 +319,7 @@ class Layout implements Places {
       others = waters.filter((x) => x instanceof Water);
     if (soups.length > 1 || soups.some((x) => ![7, 15, 31].includes(x.places)))
       throw new Error("One soup in a world, for now, with 7, 15 or 31 places.");
-    if (!others.length)
+    if (!others.length && soups.length)
       throw new Error("Beside the soup there has to be something else at places, for now: a scent, for example.");
     this.soup = soups[0] ?? null;
     for (const water of others) {
@@ -756,6 +760,7 @@ const WRITTEN: Record<string, Written> = {
   seen: (p, n) => p.seen(n, inTurn(n.data)), // (if it is a row because there are several of whom it is asked, each says one number)
   wanted: (p, n) => texts.given(`${p.layout.wanted}u + i * ${p.layout.singles!.wanted}u + ${n.data}u`),
   stand: (p, n) => `here.${n.data}`,
+  inside: (p, n) => `here.${n.data} - floor(here.${n.data}) - 0.5`, // (nothing is rounded there)
   around: call("around"),
 };
 /** So large a number can become a whole one: beyond that cards may differ. */
@@ -776,7 +781,7 @@ function lyingNow(pass: Pass, water: Water, square: string): string {
   const { at, wide } = pass.layout.waters.get(water)!,
     place = placeIn(at, square, wide);
   const left = new Set(water.fade).size > 1 ? `${pass.shared.row(water.fade.map((f) => 1 - f))}[e]` : lit(1 - water.fade[0]);
-  return `max(water[${place}] * ${left} + ${texts.given(place)}, 0.0)`;
+  return `max(water[${place}] * ${left}${pass.layout.alive ? ` + ${texts.given(place)}` : ""}, 0.0)`;
 }
 /** Whether it depends on where in memory the daughter comes to lie: that is only known when all else has been worked out. */
 const isUnborn: (n: Num) => boolean = fromBelow(
@@ -1525,8 +1530,14 @@ function changeOf(water: Water, layout: Layout, fours: boolean, shared: Shared):
   const { at, wide, index } = layout.waters.get(water)!,
     law = lightOf(water, layout, shared),
     [fade] = water.fade;
-  if (water.n > 1) return texts.changeRow({ index, at, n: water.n, wide, law });
-  return texts.changeOne({ fours, at, law, left: fade === 1 ? "" : `(1.0 - ${lit(fade)}) * water[(${at}u + i) / 4u] + ` });
+  if (water.n > 1) return texts.changeRow({ index, at, n: water.n, wide, law, given: layout.alive });
+  return texts.changeOne({
+    fours,
+    at,
+    law,
+    left: fade === 1 ? null : `(1.0 - ${lit(fade)}) * water[(${at}u + i) / 4u]`,
+    given: layout.alive,
+  });
 }
 function spreadOf(water: Water, layout: Layout, fours: boolean): string {
   const { at, wide, index } = layout.waters.get(water)!;
@@ -1766,7 +1777,7 @@ const ELSEWHERE = [
   "same",
   "net",
   "said",
-  ...["met", "tied", "seen", "wanted", "stand"],
+  ...["met", "tied", "seen", "wanted", "stand", "inside"],
 ];
 /** Genes that the laws set when a cell divides, from nothing but the mother's genes and chance. */
 const setByGenes = (layout: Layout, { child }: Divided): [Gene, Num][] =>
@@ -2044,8 +2055,10 @@ function viewFile(layout: Layout, { cells, places }: WorldRule["view"], heads: H
     pass.run(colours);
     return { lines: pass.text, colours: colours.map((c) => pass.value(c)) };
   };
-  const { lines, colours } = worked("pt.place", cells);
-  passes.push(texts.tint({ lines, colour: texts.colour(colours[0], colours[1], colours[2]) }));
+  if (layout.alive) {
+    const { lines, colours } = worked("pt.place", cells);
+    passes.push(texts.tint({ lines, colour: texts.colour(colours[0], colours[1], colours[2]) }));
+  }
   if (places) {
     const {
       lines,
@@ -2100,7 +2113,7 @@ function aboutOf(world: WorldRule, layout: Layout, law: boolean): Omit<About, "d
     settings: settingsOf(world.rate, tablesOf(layout)),
     floats: layout.floats,
     ...(soup ? { soup: { places: soup.places, each: soupNumbers(soup).each } } : {}),
-    ...(layout.said.size ? { empty: 4 * layout.heard } : {}),
+    ...(layout.said.size || !layout.alive ? { empty: 4 * layout.heard } : {}),
   };
 }
 /** How many cells there can be at most: when many divide at once near the limit, luck decides, and a few more than there is room for can come about. */
@@ -2113,16 +2126,18 @@ const memoryOf = (layout: Layout): number =>
   );
 /** How many bytes each buffer has. */
 function sizesOf(layout: Layout): Record<string, number> {
-  const { cells, state, words, squares, floats, soup, singles } = layout;
+  const { cells, state, words, squares, floats, soup, singles, alive } = layout,
+    /** No buffer can have nothing in it, also if there is nothing that would belong there. */
+    some = (size: number) => size || 64;
   return {
-    cells: 32 * cells,
-    state: 4 * Math.max(state, 1) * cells,
-    water: 4 * floats,
-    next: 4 * floats,
-    given: 4 * (layout.heard + layout.saying * squares),
-    list: 4 * (layout.known + (singles ? singles.each * cells : 0)),
+    cells: some(32 * cells),
+    state: some(4 * Math.max(state, 1) * cells),
+    water: some(4 * floats),
+    next: some(4 * floats),
+    given: some(4 * (layout.heard + layout.saying * squares)),
+    list: some(alive ? 4 * (layout.known + (singles ? singles.each * cells : 0)) : 0),
     ...(soup ? { soup: 4 * squares * soupNumbers(soup).each } : {}),
-    genes: 4 * words * cells,
+    genes: some(4 * words * cells),
   };
 }
 const BUFFERS = ["settings", "cells", "state", "water", "next", "given", "list"];
@@ -2130,20 +2145,23 @@ const BUFFERS = ["settings", "cells", "state", "water", "next", "given", "list"]
 function spreadRounds({ waters }: Layout): number {
   const rounds = new Set([...waters.keys()].map((water) => water.rounds));
   if (rounds.size > 1) throw new Error("All waters have to spread in the same number of rounds, for now.");
-  return [...rounds][0];
+  return [...rounds][0] ?? 0;
 }
 /** In which file each pass is. */
 function passesOf(world: WorldRule, layout: Layout, law: boolean): Record<string, string> {
+  const { alive, still, waters } = layout;
   const files: Record<string, string[]> = {
     ...(law ? { law: [...Array.from({ length: roundsOf(layout) }, (_, k) => shareName(k)), "change"] } : {}),
-    water: [...(law ? [] : ["change"]), "spread", ...(layout.soup ? ["stir"] : [])],
-    cells: [...layout.rounds.map((_, k) => askName(k)), "live", "split"],
-    ...(layout.still ? { births: ["copy"] } : {}),
-    order: [
-      ...["plan", "close", ...(layout.still ? [] : ["count", "sums", "total", "places", "shift", "sorted"])],
-      ...(layout.singles?.ties.length && !layout.still ? ["follow"] : []),
-    ],
-    view: ["tint", ...(world.view.places ? ["paint"] : [])],
+    water: waters.size ? [...(law ? [] : ["change"]), "spread", ...(layout.soup ? ["stir"] : [])] : [],
+    cells: alive ? [...layout.rounds.map((_, k) => askName(k)), "live", "split"] : [],
+    ...(still ? { births: ["copy"] } : {}),
+    order: alive
+      ? [
+          ...["plan", "close", ...(still ? [] : ["count", "sums", "total", "places", "shift", "sorted"])],
+          ...(layout.singles?.ties.length && !still ? ["follow"] : []),
+        ]
+      : [],
+    view: [...(alive ? ["tint"] : []), ...(world.view.places ? ["paint"] : [])],
   };
   return Object.fromEntries(Object.entries(files).flatMap(([file, passes]) => passes.map((pass) => [pass, file])));
 }
@@ -2173,11 +2191,12 @@ export function write(world: WorldRule): { files: Record<string, string>; about:
     [...(law?.values() ?? []), ...[...layout.said.values()].map(({ v }) => v)],
   ]);
   const heads = headsOf(layout),
-    files: Record<string, string> = { water: waterFile(layout, !!law, heads) };
+    files: Record<string, string> = {};
+  if (layout.waters.size) files.water = waterFile(layout, !!law, heads);
   if (law) files.law = lawFile(layout, law, heads);
-  files.cells = cellsFile(world, layout, lived, heads);
+  if (layout.alive) files.cells = cellsFile(world, layout, lived, heads);
   if (layout.still) files.births = birthsFile(world, layout, heads);
-  files.order = orderFile(layout, heads);
+  if (layout.alive) files.order = orderFile(layout, heads);
   const { side } = world,
     { dish = side } = world,
     whole = (text: string) => (dish < side ? inDishes(text, dish) : text);

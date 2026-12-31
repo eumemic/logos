@@ -39,6 +39,53 @@ alike(
   { place: "  has near", cell: "  heading(v) = near(v)", step: "    near -> energy at 0.1 * near\n    fear = heading((1, 0))" },
   { place: "  has close", cell: "  f(v) = close(v)", step: "    close -> energy at 0.1 * close\n    fear = f((1, 0))" },
 );
+alike(
+  "a name of a world's own goes before `here`, which came later",
+  { cell: "  remembers here direction", step: "    here = speed\n    fear = here.x" },
+  { cell: "  remembers seat direction", step: "    seat = speed\n    fear = seat.x" },
+);
+// A formula or a function means the same within a sum over the others as anywhere else. Whoever isn't sure of that gives it a name first
+for (const [what, cell, step, first, then_ = step] of [
+  ["a number", "  crowd = sum(other.energy)", "fear = sum(other.teeth / (1 + crowd))", "crowd = sum(other.energy)"],
+  ["a row", "  theirs = sum(other.taste)", "fear = sum(theirs * taste)", "theirs = sum(other.taste)"],
+  [
+    "a function",
+    "  crowd(d) = sum(other(d).energy)",
+    "fear = sum(other.teeth * crowd((1, 0)))",
+    "crowd = sum(other(1, 0).energy)",
+    "fear = sum(other.teeth * crowd)",
+  ],
+  [
+    "functions of functions",
+    "  half(d) = sum(other(d).energy) / 2\n  both(d) = half(d) + half(-1 * d)",
+    "fear = sum(other.teeth * both((1, 0)))",
+    "crowd = sum(other(1, 0).energy) / 2 + sum(other(-1, 0).energy) / 2",
+    "fear = sum(other.teeth * crowd)",
+  ],
+  [
+    "a number in an arrow",
+    "  crowd = max(sum(other.energy), 0)",
+    "other.energy -> energy at 0.1 * other.energy / (1 + crowd)",
+    "crowd = max(sum(other.energy), 0)",
+  ],
+])
+  alike(
+    `what a formula adds up over the others, within another sum over them: ${what}`,
+    { cell, step: `    ${step}` },
+    {
+      step: `    ${first}\n    ${then_}`,
+    },
+  );
+alike(
+  "a formula about each of the others, used by another one, and with a name of its own",
+  {
+    cell: "  bites = 10% * fit(skin, other.skin)\n  twice = 2 * bites",
+    step: "    more = twice + bites\n    fear = sum(twice) + sum(more)",
+  },
+  {
+    step: "    fear = sum(2 * (10% * fit(skin, other.skin))) + sum(2 * (10% * fit(skin, other.skin)) + 10% * fit(skin, other.skin))",
+  },
+);
 /** A world with a gene for each kind of cell, as a table or in one long row. */
 const table = (jobs: string, row: string, one: string, theirs: string) =>
   world({

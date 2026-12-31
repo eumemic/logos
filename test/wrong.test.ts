@@ -637,6 +637,22 @@ wrong(
   "`there` is only known in a sum over the squares around",
   "there",
 );
+wrong("where a place stands on its square", { place: "  -> grass at 0.01 * max(here.x, 0)" }, "Only cells have `here`", "here.x");
+wrong(
+  "where a cell stands, for how much its genes change",
+  { top: "world\n  mutation = 5% by length(here)" },
+  "`here` isn't known here",
+  "mutation",
+);
+wrong("where in the world a cell is", { step: "    fear = x" }, "where on its square it stands: `here`", "= x");
+wrong("where a daughter is to stand", { divides: "    child.here = (0, 0)" }, "said by `away`", "child.here");
+wrong("how fast a daughter is to go", { divides: "    child.speed = (0, 0)" }, "can't be set", "child.speed");
+wrong(
+  "where others stand, if a step has another `here`",
+  { step: "    here = 1\n    fear = sum(other.here)" },
+  "the others are just doing the same",
+  "other.here",
+);
 wrong(
   "an arrow to squares around that doesn't say how far",
   { place: "  grass -> grass(there) at 1% * grass" },
@@ -940,13 +956,6 @@ test("authors can have any names, and change nothing", () => {
 });
 
 // --- whole texts
-test("a world without cells", () => {
-  assert.match(said("place\n  has a\n  -> a at 1\n")!.message, /has no cells/);
-});
-test("nobody divides", () => {
-  const text = "place\n  has a\n  -> a at 1\ncell\n  has e\n  each step\n    a -> e at 0.1\n  dies when e = 0\n";
-  assert.match(said(text)!.message, /Nobody ever divides/);
-});
 test("several mistakes at once", () => {
   const e = said(world({ step: "    fear = hungr\n    speed = 1\n    gras -> energy at 1" }));
   assert.equal(e?.list.length, 3, e?.message);

@@ -12,6 +12,8 @@ All worlds at [logos.garden](https://logos.garden) come out as before, to the la
 - **Rows of cells:** `remembers tied[4] cell`. `tied.energy` is what each of them has, `sum(tie(tied))` adds up a function over all of them, `count(tied)` is how many there are, and `tied.energy -> energy at ...` takes from each.
 - **An arrow to all squares around:** `water -> water(there) at 20% * max(level - level(there), 0), there within 1`. It stands for one arrow to each of them, up to 8 squares away, for places and for what cells give. What goes where is worked out only once, by the square that gives it. So eight arrows are one now, faster than before, and matter stays protected by `kept` where one had to add up by hand.
 - **Places know in the same step what their neighbours work out:** `rich(1, 0)`, a formula looked at on another square, can depend on luck now, and can go through many squares itself, `sum(crowd(there), there within 2)`. Each square works it out once and tells all who ask. So neighbours know each other's luck, and places can look farther than 8 squares in one step, `crowd(8, 0)`. Lenia with a radius of 13 squares is 2.2 times as fast with that, and Flow-Lenia 4.7 times.
+- **What isn't there needn't be said.** Laws can do without a part `cell`, if places change by themselves, or without `place`, and cells without `divides when`. Then nothing is worked out for it, and it takes no memory. Ten worlds at logos.garden have a part `cell` that does nothing. Without it the same comes out of them, 1.2 to 4 times as fast.
+- **Where a cell stands on its square:** `here` is the way there from the middle of it. So `there - here` leads from the cell to the middle of another square, `sum(other(1, 0).here)` tells where others stand, and `speed = (1, 0) - here` goes to the middle of the next square. Until now cells had to remember it themselves.
 - **What goes to another square can depend on luck,** and on the words in a soup: `food -> food(1, 0) at floor(0.1 * food + random())`.
 - **One place of a row can be set:** `habit[kind] = 1`, `tied[0] = met`, `child.tied[0] = me`.
 - `(a, b)` can be made of two rows: a row of directions, as `direction(taste)` is one already.
@@ -32,7 +34,10 @@ Formulas in `place` are worked out only once while laws are read, however often 
 
 A world that runs takes over knobs (`world.turn`) also if it needs less room with them. Until now it had to be opened anew.
 
-One fault is cured: in `ore -> metals[kind](1, 0)`, if `kind` is another one on each square, the square that got it said which of the metals it was. Now the one that gives it does. (No world at logos.garden has such an arrow.)
+Two faults are cured. No world at logos.garden depends on them:
+
+- In `ore -> metals[kind](1, 0)`, if `kind` is another one on each square, the square that got it said which of the metals it was. Now the one that gives it does.
+- A formula means the same within a sum over others as anywhere else. With `crowd = sum(other.energy)` in `cell`, `sum(other.teeth / crowd)` was refused, and with a row it could be something else than meant. Until now that only worked with a name below `each step`.
 
 The bits of words, `door & mask`, `|`, `<<` and `>>`, stand in the guide now.
 

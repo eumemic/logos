@@ -41,6 +41,8 @@ The world is flat, made of squares, and wraps around at its edges. **Places** ar
 
 You choose all names. The language knows nothing about food, energy or scent.
 
+A world can do without one of the two. Without a part `cell` places change by themselves, as in worlds of chemistry, and nothing is worked out that would only be about cells. Without `place` cells have nothing but each other. And what cells don't do needn't be said: without `divides when` nobody is born, and without `dies when` nobody dies.
+
 ## Two kinds of statements: `=` and `->`
 
 `x = ...` says what a number is.
@@ -123,9 +125,11 @@ cell
   dies when energy = 0
 ```
 
-**What a cell knows:** what lies on its own square (`grass`), what lies elsewhere (`grass(1, 0)`: one square to the right; `grass(2 * unit(speed))`: two ahead), what it has, inherits and remembers, its `speed` and `age`, how many `others` are on its square, or on another one (`others(1, 0)`), and how many are `near(2)`, within two squares, sums over those on its square (`sum(other.energy)`), and how much they have taken from it (`lost(energy)`).
+**What a cell knows:** what lies on its own square (`grass`), what lies elsewhere (`grass(1, 0)`: one square to the right; `grass(2 * unit(speed))`: two ahead), what it has, inherits and remembers, its `speed` and `age`, where on its square it stands (`here`), how many `others` are on its square, or on another one (`others(1, 0)`), and how many are `near(2)`, within two squares, sums over those on its square (`sum(other.energy)`), and how much they have taken from it (`lost(energy)`).
 
 **Sums over the squares around**, for cells and for places: `sum(grass(there), there within 5)` adds up what lies on all squares that are no more than 5 away, the own one among them. `there` is the way to the one whose turn it is, so squares can count differently: `exp(-length(there)) * grass(there)`, `if cross(speed, there) > 0 then others(there) else 0`, or `there * grass(there)`, which points to where more is. How far has to be known before, 8 at most. It takes time: within 2 there are 13 squares, within 5 there are 81, within 8 there are 197.
+
+**Where a cell stands** it only knows from the middle of its own square: `here` is the way from there, (0.5, 0) at the right edge. So `there - here` is the way from the cell itself to the middle of another square, and `energy -> scent(there) at 0.01 * exp(-length(there - here)^2), there within 3` puts something down around where it really is, not around its square. `front.here` and `sum(other(1, 0).here)` say the same of others, each on its own square. And `speed = (1, 0) - here` goes to the middle of the next square: that is how cells stay on a grid.
 
 **Rows** are calculated as a whole: `taste * food` multiplies place by place, `sum(taste * food)` adds up. `0..3` is the row 0, 1, 2, 3, and `[0.1, 0.5, 2]` one that you write out: `-> scent at 0.1 * fit(skin, (0..3) / 4)` puts down something of each of four scents. `if 0..3 = kind then 1 else 0` is 1 at the place of my kind. A place that depends on something, `food[kind]`, is made a whole number that lies in the row. `food.next` is the same row one place further, `food.before` one place back: `food -> food.next at 10% * food` makes food 1 out of food 0, food 2 out of food 1, and what the last one gives is lost.
 
@@ -169,7 +173,7 @@ other.store -> store                   at 10% * other.store                 # a 
 crowd = sum(other.energy)
 ```
 
-`other.x` is what each of the others has, inherits or remembers, `other.speed` and `other.age` too. How much is taken can depend on both sides as long as it can be added up: products and sums, angles (`fit(a, b)`: 1 if they are the same, 0 if opposite; `fit(a, b)^4` is choosier), rows (`sum(teeth * other.smell)`), and comparisons of few whole numbers (`if other.kind < kind then ...`). A maximum or an absolute value of something that depends on both can't, and no factor may be below 0. Nobody loses more than it has, and what one loses the others get.
+`other.x` is what each of the others has, inherits or remembers, `other.speed`, `other.age` and `other.here` too. How much is taken can depend on both sides as long as it can be added up: products and sums, angles (`fit(a, b)`: 1 if they are the same, 0 if opposite; `fit(a, b)^4` is choosier), rows (`sum(teeth * other.smell)`), and comparisons of few whole numbers (`if other.kind < kind then ...`). A maximum or an absolute value of something that depends on both can't, and no factor may be below 0. Nobody loses more than it has, and what one loses the others get.
 
 `other(1, 0).x` is what those have who are one square to the right, and beside it just `other` stands for the same ones. A number for each of the others can have a name, too: `bites = 10% * fit(teeth, other.skin)`, and then `other.energy -> energy at bites * other.energy`, or `sum(bites)`. `lost(energy)` says how much the others have taken from me. Nobody can give something to a single other cell, only put it down for all, or let the other one take it.
 
@@ -344,6 +348,7 @@ The worlds that there are stay far below: they need 40 milliseconds, 260,000 cha
 | `nobody` | no cell: front = nobody |
 | `me` | the cell itself, for a daughter who is to remember her mother: child.front = me |
 | `there` | in a sum over the squares around, and in an arrow to all of them: the way to the one whose turn it is; sum(grass(there), there within 5) |
+| `here` | where on its square a cell stands: the way there from the middle of it, from (-0.5, -0.5) to (0.5, 0.5); so `there - here` is the way from the cell to the middle of another square |
 
 | Core functions | |
 | --- | --- |

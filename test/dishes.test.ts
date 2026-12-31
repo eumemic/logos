@@ -8,7 +8,7 @@ import type { List, State } from "../src/state.ts";
 import { anything, lawsOf } from "./help.ts";
 
 /** The lists that say whom a cell remembers, in the texts that are used here. */
-const TIES = ["cell.front", "cell.back"];
+const TIES = ["cell.front", "cell.back", "cell.friend"];
 /** Puts small worlds of the same laws side by side, row by row. */
 export function beside(all: State[], across: number): State {
   const D = all[0].side,
@@ -57,7 +57,7 @@ export function beside(all: State[], across: number): State {
 /** What is in one of them. */
 export function dishOf(state: State, D: number, dx: number, dy: number): State {
   const { side } = state,
-    at = state.lists["cell.place"].data,
+    at = state.lists["cell.place"]?.data ?? [], // (nobody has to live there)
     who = Array.from({ length: state.cells }, (_, i) => i).filter(
       (i) => Math.floor(at[2 * i] / D) === dx && Math.floor(at[2 * i + 1] / D) === dy,
     ),
@@ -100,6 +100,10 @@ for (const name of [
   "mouths",
   "turners",
   "field",
+  "land",
+  "dyes",
+  "air",
+  "birds",
   "3289",
   "3286",
   "3267",

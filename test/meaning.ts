@@ -232,6 +232,7 @@ const SPECIAL: Record<string, (s: Step, n: Num) => Value> = {
   },
   wanted: (s, n) => s.wanted[n.data][s.cell.n - 1] / ONE,
   stand: (s, n) => s.place[n.data as "x" | "y"],
+  inside: (s, n) => s.place[n.data as "x" | "y"] - Math.floor(s.place[n.data as "x" | "y"]) - 0.5,
   around: (s, n) => row(n, (e) => s.around(of(s.value(n.args[0]), e))),
   // sums over the squares around
   way: (s, n) => n.data[0][n.data[1]][s.turn],
@@ -726,7 +727,7 @@ export class Step {
   divide(cells: Cell[]): Cell[] {
     const { rule, when, away, mine, child, from } = this.world.splits,
       ready = cells.filter((cell) => (this.be(cell, true), this.value(when))),
-      free = this.world.cells - Math.min(cells.length, this.world.cells),
+      free = (this.world.cells ?? 0) - Math.min(cells.length, this.world.cells ?? 0),
       born: Cell[] = [];
     const mothers = new Map<Cell, Cell>(),
       alive = new Set(cells.map((cell) => cell.n));

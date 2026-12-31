@@ -190,19 +190,22 @@ function later(waters: Water[], law: [{ water: Water }, Num][], side: number, fr
     }),
   );
 }
-/** Lines about the places of a world. law: what there is of each thing after a step, side: of the world, outside: how much of worth comes from outside at most, in a step on each square. */
+/** Lines about the places of a world. law: what there is of each thing after a step, side: of the world, outside: how much of worth comes from outside at most, in a step on each square, cells: whether there are any. */
 export function facts({
   waters,
   law,
   side,
   outside = 0,
+  cells = true,
 }: {
   waters: Water[];
   law: [{ water: Water }, Num][];
   side: number;
   outside?: number;
+  cells?: boolean;
 }): string[] {
   const out: string[] = [],
+    would = `${cells ? "without cells" : "if it lay there evenly"} there would be`,
     few = (v: number) => (Math.abs(v) >= 100 ? Math.round(+v.toPrecision(2)).toLocaleString("en") : String(+v.toPrecision(2))),
     empty = later(waters, law, side, 0),
     full = empty && later(waters, law, side, 1);
@@ -221,18 +224,18 @@ export function facts({
     if (a && b && law.some(([{ water }]) => water === w)) {
       const spread = a.most - a.least > 0.1 * a.mean ? ` (${few(a.least)} to ${few(a.most)}, depending on the place)` : "",
         grows = (l: Later) => l.mean > 1 && l.mean > 1.8 * l.half;
-      if (grows(a) || grows(b)) parts.push("without cells there would be more and more of it: nothing limits it");
+      if (grows(a) || grows(b)) parts.push(`${would} more and more of it: nothing limits it`);
       else if (Math.abs(a.mean - b.mean) > 0.1 * Math.max(a.mean, b.mean, 0.01))
         parts.push(
-          `without cells there would be ${few(a.mean)} on a square if there is nothing at the beginning, and ${few(b.mean)} if there is 1 of everything`,
+          `${would} ${few(a.mean)} on a square if there is nothing at the beginning, and ${few(b.mean)} if there is 1 of everything`,
         );
-      else if (a.mean > 1e-3) parts.push(`without cells there would be ${few(a.mean)} on a square${spread}`);
+      else if (a.mean > 1e-3) parts.push(`${would} ${few(a.mean)} on a square${spread}`);
     }
     if (parts.length) out.push(`${w.name}: ${parts.join(", ")}`);
   }
   if (outside > 0)
     out.push(
-      `from outside come at most ${few(outside)} in a step on each square, ${few(outside * side ** 2)} in all: whatever cells do, they can't live on more than that`,
+      `from outside come at most ${few(outside)} in a step on each square, ${few(outside * side ** 2)} in all${cells ? ": whatever cells do, they can't live on more than that" : ""}`,
     );
   return out;
 }

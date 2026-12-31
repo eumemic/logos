@@ -176,6 +176,7 @@ const VERSION = "2",
   pastInOrder = ({ logos, laws, knobs, side, seed, births }: Past): Past => ({
     ...{ logos, laws, ...(knobs && Object.keys(knobs).length ? { knobs: inOrder(knobs) } : {}), side, seed, births },
   });
+const isAtPlaces = (name: string): boolean => name.startsWith("place.");
 /** The beginning of a file: how long its head is, and the head; and where each list begins behind it. */
 function headOf(state: State): { bytes: Uint8Array<ArrayBuffer>; from: Record<string, number>; long: number } {
   const names = Object.keys(state.lists).sort(
@@ -186,6 +187,7 @@ function headOf(state: State): { bytes: Uint8Array<ArrayBuffer>; from: Record<st
         logos: VERSION,
         time: String(state.time),
         ...(state.seed == null ? {} : { seed: String(state.seed) }),
+        ...(Object.keys(state.lists).some(isAtPlaces) ? {} : { side: String(state.side) }), // (otherwise one sees it by what lies at places)
         ...(Object.keys(state.knobs).length ? { knobs: JSON.stringify(inOrder(state.knobs)) } : {}),
         ...(hasBirths(state) ? { past: JSON.stringify((state.past ?? []).map(pastInOrder)) } : {}),
       },
@@ -300,7 +302,8 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
     return v;
   };
   const time = number("time", 2 ** 32 - 1) ?? 0,
-    seed = number("seed", 2 ** 32 - 1);
+    seed = number("seed", 2 ** 32 - 1),
+    side = number("side", 2 ** 32 - 1);
   const past = about.past === undefined ? undefined : readPast(about.past),
     knobs = about.knobs === undefined ? {} : readKnobs(about.knobs);
   if (typeof past === "string") wrong.push(past);
@@ -335,9 +338,9 @@ export function read(file: Uint8Array | ArrayBuffer, { lazy = false } = {}): Sta
         }
       : { kind, shape, data: take() };
   }
-  const place = Object.entries(lists).find(([n]) => n.startsWith("place."))?.[1];
+  const place = Object.entries(lists).find(([n]) => isAtPlaces(n))?.[1];
   return {
-    side: place?.shape[0] ?? 0,
+    side: place?.shape[0] ?? side ?? 0,
     cells: lists["cell.place"]?.shape[0] ?? 0,
     time,
     seed,
@@ -542,7 +545,9 @@ function allMisfits(compiled: Compiled, state: State, effort: number): string[] 
       `This state has ${state.side || "no"} squares along each side, and ${isSide(state.side) ? `the laws were compiled for ${about.side}` : `a world can have ${SIDES}`}.`,
     );
   wrong.push(...otherKnobs(compiled, state.knobs, "state"));
-  if (!lists["cell.place"])
+  if (!known.includes("cell.place")) {
+    if (state.cells) wrong.push(`This state has ${state.cells.toLocaleString("en")} cells, and under these laws there are none.`);
+  } else if (!lists["cell.place"])
     wrong.push("`cell.place` is missing: it says where each cell is, and how many there are (F32, cells x 2).");
   else if (state.cells > about.most)
     wrong.push(

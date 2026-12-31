@@ -253,3 +253,43 @@ test("what many squares ask for is worked out once, in as many rounds as it take
   assert.ok(first.includes("exp1("));
   for (const pass of rest) assert.ok(!pass.includes("exp1("));
 });
+
+// --- where on its square a cell stands
+test("a cell knows where on its square it stands, exactly, and can go to the middle of a square", async () => {
+  const compiled = compile(
+      world({
+        cell: "  remembers seat direction\n  remembers mean direction\n  remembers met_ direction\n  remembers hers direction",
+        step: "    seat = here\n    mean = sum(other.here)\n    met_ = if met then met.here - here else (0, 0)\n    hers = distance(met) * toward(met)\n    speed = (1, 0) - here",
+      }).replace("divides when energy > 1", "divides when no"),
+      { side: 32 },
+    ),
+    first = anything(compiled, 600),
+    w = await openSlowly({ compiled, state: first, seed: 5 }),
+    pairs = (all: ArrayLike<number>) => Array.from({ length: all.length / 2 }, (_, k) => [all[2 * k], all[2 * k + 1]]),
+    inSquare = (all: number[][]) => all.map(([x, y]) => [x - Math.floor(x) - 0.5, y - Math.floor(y) - 0.5]);
+  w.step(1);
+  const now = (await w.state({ genes: true })).lists,
+    keys = Array.from(first.lists["cell.key"].data),
+    before = pairs(first.lists["cell.place"].data),
+    was = Array.from(now["cell.key"].data, (key) => keys.indexOf(key)),
+    seats = inSquare(before);
+  assert.deepEqual(
+    pairs(now["cell.seat"].data),
+    was.map((k) => seats[k]),
+  );
+  pairs(now["cell.place"].data).forEach(([x, y], k) => {
+    const [a, b] = before[was[k]];
+    assert.deepEqual([x, y], [(Math.floor(a) + 1.5) % 32, Math.floor(b) + 0.5]);
+  });
+  const squareOf = ([x, y]: number[]) => 32 * Math.floor(y) + Math.floor(x);
+  pairs(now["cell.mean"].data).forEach((mean, k) => {
+    const others = before.flatMap((at, j) => (j !== was[k] && squareOf(at) === squareOf(before[was[k]]) ? [seats[j]] : []));
+    for (const axis of [0, 1]) assert.ok(Math.abs(mean[axis] - sum(others.map((o) => o[axis]))) < 1e-4);
+  });
+  // Two that meet are on the same square: so the way from one to the other is the difference of their places on it
+  const [ways, hers] = ["cell.met_", "cell.hers"].map((name) => pairs(now[name].data));
+  assert.ok(ways.filter(([x]) => x).length > 100);
+  ways.forEach((way, k) => {
+    for (const axis of [0, 1]) assert.ok(Math.abs(way[axis] - hers[k][axis]) < 1e-5);
+  });
+});

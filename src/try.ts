@@ -82,14 +82,14 @@ const short = (v: number | null | undefined): string =>
   v == null ? "–" : Math.abs(v) >= 100 ? Math.round(v).toLocaleString("en") : String(+v.toPrecision(2));
 
 /** What there is on the average at all moments, one line for each thing. */
-function table(life: Trial["life"]): string[] {
+function table(life: Trial["life"], cells: boolean): string[] {
   const names = [...new Set(life.flatMap((l) => l.numbers.map((m) => m.name)))],
     long = Math.max(20, ...names.map((n) => n.length + 2)),
     at = (l: Trial["life"][number] | undefined, name: string) => l?.numbers.find((m) => m.name === name),
     line = (name: string, all: string[]) => [name.padEnd(long), ...all.map((v) => v.padStart(8))].join(" ");
   return [
     line("step", [...life.map((l) => String(l.step)), "spread"]),
-    line("cells", [...life.map((l) => short(l.cells)), ""]),
+    ...(cells ? [line("cells", [...life.map((l) => short(l.cells)), ""])] : []),
     ...names.map((name) =>
       line(`  ${name}`, [
         ...life.map((l) => short(at(l, name)?.mean)),
@@ -105,7 +105,7 @@ function table(life: Trial["life"]): string[] {
 }
 /** The middle of the part of the world, a fifth of its width, in which most cells are; as a view wants to have it: from 0 to 1. */
 function crowd({ lists, side }: State): { x: number; y: number } {
-  const { data } = lists["cell.place"],
+  const data = lists["cell.place"]?.data ?? [],
     many = new Uint32Array(25),
     sums = new Float64Array(50);
   for (let i = 0; i < data.length; i += 2) {
@@ -139,14 +139,15 @@ export async function tryOut({ laws, state, at, seed, dark = true, say = () => {
     from = world.time,
     begun = performance.now();
   const step = () => world.time - from,
-    ok = () => !world.errors.length;
+    ok = () => !world.errors.length,
+    alive = compiled.form.some((f) => f.name === "cell.place"); // (a world can do without cells)
   let near = { x: 0.5, y: 0.5 };
   try {
     for (const moment of at) {
       // Between the moments cells are counted, too: a world may nearly die out and come back without one seeing it in the pictures
       while (step() < moment && ok()) {
         await world.go(Math.min(Math.ceil(steps / 200), moment - step()));
-        counted.push([await world.count(), step()]);
+        if (alive) counted.push([await world.count(), step()]);
       }
       const now = await world.state({ genes: true }),
         lost = misfits(compiled, now);
@@ -169,7 +170,7 @@ export async function tryOut({ laws, state, at, seed, dark = true, say = () => {
   }
   if (!ok()) problems.push(`the graphics card reports an error: ${world.errors[0]}`);
   world.close();
-  table(life).forEach(say);
+  table(life, alive).forEach(say);
 
   const cells = life.map((l) => l.cells),
     last = cells.at(-1) ?? 0,
@@ -185,6 +186,7 @@ export async function tryOut({ laws, state, at, seed, dark = true, say = () => {
       `after step ${after} there were ${many(fewest[0])} cells at least (step ${fewest[1]}) and ${many(most[0])} at most (step ${most[1]})`,
     );
   say(`${many(speed)} steps a second`);
+  if (!alive) return { passed: !problems.length, problems, life, fewest: [0, 0], most: [0, 0], dark: null, speed };
   if (!last)
     problems.push(`nobody lives after ${steps} steps, the last died before step ${counted.find(([n]) => !n)?.[1] ?? steps}`);
   else if (last < 50) problems.push(`only ${last} cells live in the end, too few for evolution`);
@@ -199,9 +201,9 @@ export async function tryOut({ laws, state, at, seed, dark = true, say = () => {
       `its room was full for ${Math.round(100 * full)}% of the time: then nobody can be born, whatever the laws say. Say a larger \`room\`, or let cells need more`,
     );
 
-  // Without what comes from outside everybody has to die, sooner or later
+  // Without what comes from outside everybody has to die, sooner or later (unless nobody is ever born or dies here)
   let left: number | null = null;
-  if (dark && last && !problems.length) {
+  if (dark && last && !problems.length && counted.some(([n]) => n !== state.cells)) {
     const without = await openHere({
       compiled: compile(laws, { side: state.side, knobs: state.knobs, dark: true }),
       state,

@@ -42,7 +42,7 @@ export function picture(compiled: Compiled, state: State, options: PictureOption
     down = Float64Array.from({ length: height }, (_, k) => (y + (k + 0.5 - height / 2) / span) * state.side);
   if (view.places) ground(view.places, source, across, down, span, out);
   else for (let k = 0; k < out.length; k += 4) out.set([4, 5, 8, 255], k);
-  cells(view.cells, source, { x, y, span, width, height, radius: about.radius }, out);
+  if (view.cells.length) cells(view.cells, source, { x, y, span, width, height, radius: about.radius }, out);
   return new Uint8Array(out.buffer);
 }
 /** What chance is drawn from when somebody looks at a cell with this key, or at the square with this number. */

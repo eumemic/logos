@@ -1,0 +1,21 @@
+# Nobody lives here, but things act on each other: spots that copy themselves, a river, luck that neighbours know of each other, words that spread
+place
+  has food   spreads 40%
+  has spots  spreads 20%
+  has water kept
+  has height kept
+  has rows[4]  fades 1%, spreads 24%
+  has soup[word]  spreads 50%
+  -> food at 0.02
+  food -> spots at 30% * food * spots^2
+  spots -> nothing at 5% * spots
+  level = height + water
+  water -> water(there) at 10% * max(level - level(there), 0), there within 1.5
+  lot = random()
+  if lot + lot(1, 0) < 0.3
+    food -> rows[floor(4 * lot)](0, 1) at 10% * food
+  crowd = sum(spots(there), there within 3)
+  rows -> rows.next at 1% * rows * min(crowd(2, 0) + 0.001 * sum(soup), 1)
+show
+  places by food, spots, sum(rows)
+  glow by water

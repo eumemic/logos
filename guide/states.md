@@ -22,7 +22,7 @@ a state of this world has these lists:
   ...
 ```
 
-`side` is how many squares the world has along each side, a power of 2 from 32 to 4096, and `cells` how many cells there are. Both follow from the lists themselves: a state with 256 x 256 squares is a world of that size.
+`side` is how many squares the world has along each side, a power of 2 from 32 to 4096, and `cells` how many cells there are. Both follow from the lists themselves: a state with 256 x 256 squares is a world of that size. A world without cells has no lists `cell.…`, and one without places none that would say how large it is, so its head does (`side`, below).
 
 ## The lists
 
@@ -42,7 +42,7 @@ a state of this world has these lists:
 | `cell.net.senses`, `.loops`              | F16, cells x units x senses, or x units | how strongly each unit hears each sense, and each unit                                                                    |
 | `cell.net.says`, `.bias`                 | F16, cells x outputs x units, or x 1    | how each output is made of the units, and what is added to it. A second net is called `net2`                              |
 
-In the head, `__metadata__` can say four things, as texts: `logos` (the version of this format: `"2"`), `time` (how many steps the world has made), `seed` (what all chance is drawn from) and `knobs` (where the knobs of the laws stand, as JSON: `{"turns":0.1,"deep":4}`). Without `time` it is 0. Without `seed` any will do, and whoever lets the world live can choose one. All knobs that the laws have need to be there, within their ranges, and no others.
+In the head, `__metadata__` can say a few things, as texts: `logos` (the version of this format: `"2"`), `time` (how many steps the world has made), `seed` (what all chance is drawn from) and `knobs` (where the knobs of the laws stand, as JSON: `{"turns":0.1,"deep":4}`); and, only if there is no list `place.…`, `side`. Without `time` it is 0. Without `seed` any will do, and whoever lets the world live can choose one. All knobs that the laws have need to be there, within their ranges, and no others.
 
 `cell.speed`, `cell.age`, `cell.key`, `cell.kin` and `cell.net.units` may be left out: then cells stand still, are new, and keys and kin are drawn from the seed. So may whom they remember: then it is nobody. Everything else has to be there.
 
@@ -69,7 +69,7 @@ So you can go on from the same state with changed laws, as long as the lists and
 
 ## Making a state
 
-For the usual case, cells at random places with genes by chance, there is a helper. A recipe says how many there are, what they have, and where the knobs stand. (`logos check LAWS` lists all knobs, and with `RECIPE` behind it whether anything is missing.)
+For the usual case, cells at random places with genes by chance, there is a helper. A recipe says how many there are, what they have, and where the knobs stand. (For a world without cells leave out `cells` and `cell`. `logos check LAWS` lists all knobs, and with `RECIPE` behind it whether anything is missing.)
 
 ```json
 {

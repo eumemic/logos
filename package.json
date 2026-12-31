@@ -46,7 +46,7 @@
     "prepare": "npm run build",
     "check": "tsc && prettier --check src test examples",
     "test": "node --test \"test/*.test.ts\"",
-    "test:no-card": "node --test test/around.test.ts test/change.test.ts test/functions.test.ts test/guide.test.ts test/known.test.ts test/limits.test.ts test/loud.test.ts test/run.test.ts test/short.test.ts test/start.test.ts test/strangers.test.ts test/wrong.test.ts",
+    "test:no-card": "node --test test/around.test.ts test/bare.test.ts test/change.test.ts test/functions.test.ts test/guide.test.ts test/known.test.ts test/limits.test.ts test/loud.test.ts test/run.test.ts test/short.test.ts test/start.test.ts test/strangers.test.ts test/wrong.test.ts",
     "prove": "node test/proofs.ts",
     "build": "tsc -p tsconfig.build.json",
     "format": "prettier --write src test examples",

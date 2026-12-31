@@ -134,6 +134,8 @@ const SETTINGS: Record<string, { from: number; to: number; says: string }> = tab
   swap: { from: 0, to: 0.5, says: "how often two places of a row are exchanged in all genes that have one number for each" },
   rounds: { from: 1, to: 32, says: "in how many rounds amounts spread in a step (usually worked out)" },
 });
+/** Those that only say something about cells. */
+const CELLS_ONLY = ["room", "mutation", "swap"];
 /** Settings of worlds from before, and where that belongs now. */
 const ELSEWHERE_NOW: Record<string, string> = table({
   side: "How large a world is stands in its state: the laws are the same for all sizes.",
@@ -475,7 +477,9 @@ export function read(
       (s: Statement): s is Of<T> =>
         s.t === t,
     part = <T extends Statement["t"]>(t: T): Of<T>[] => statements.filter(only(t)),
-    of = (t: "world" | "place" | "cell" | "show"): Statement[] => part(t).flatMap((s) => s.block);
+    of = (t: "world" | "place" | "cell" | "show"): Statement[] => part(t).flatMap((s) => s.block),
+    /** Whether cells live here at all. If not, places change by themselves. */
+    hasCells = part("cell").length > 0;
   for (const t of ["world", "place", "cell", "show"] as const)
     for (const s of part(t).slice(1))
       mistakes.push(new Mistake(`There is a part \`${t}\` already, in line ${part(t)[0].at.line + 1}.`, s.at));
@@ -1169,8 +1173,18 @@ export function read(
               : fail(
                   "A cell doesn't know where in the world it is.",
                   n.at,
-                  "It only knows what lies around it. A formula in `place` may depend on x and y.",
+                  "It only knows what lies around it, and where on its square it stands: `here`. A formula in `place` may depend on x and y.",
                 );
+      case "here":
+        if (inside === "place")
+          fail(
+            "Only cells have `here`: it says where on its square one stands.",
+            n.at,
+            "A place is a whole square. `x` and `y` say where it lies in the world, and `there` is the way to another one.",
+          );
+        if (inside === "top") fail("`here` isn't known before the world runs.", n.at);
+        if (!state.age) fail("`here` isn't known here.", n.at); // (what decides how much genes change is worked out from genes alone)
+        return new XY(node("inside", [], 1, "f", "x"), node("inside", [], 1, "f", "y"));
       case "other":
         return fail("`other` stands for the other cells on the square: other.energy", n.at);
       case "child":
@@ -1248,10 +1262,11 @@ export function read(
     if (v) return !!v.value && !!asCell(v.value);
     return remembers() || (!e && ["met", "me", "child", "nobody"].includes(n.name));
   };
-  /** What stands behind the point in other.x and front.x: something that another cell has, too, or nothing for its speed and age. */
+  /** What stands behind the point in other.x and front.x: something that another cell has, too, or nothing for its speed, its age, and where on its square it stands. */
   function another(n: Extract<Expr, { t: "dot" }>, env: Env): Entry | undefined {
     if (n.name === "speed" || n.name === "age") return undefined;
     const e = names.get(n.name);
+    if (!e && n.name === "here" && !env.vars.has("here")) return undefined;
     if (!e) {
       if (env.vars.has(n.name))
         fail(
@@ -1449,6 +1464,7 @@ export function read(
         path: "",
         under: [...env.under, e],
         shift,
+        other: amongOthers(env, () => isOpen(e)),
       });
     } catch (x) {
       // From here it is too far away, but that square can say it
@@ -1562,7 +1578,7 @@ export function read(
         state: env.state,
         shift: env.shift,
         smooth: env.smooth,
-        other: env.other,
+        other: amongOthers(env, () => isOpen(e) || n.args.some((x) => ofOthers(x, env))),
         there: handsOn(n.args, env) ? env.there : undefined,
         each: env.each,
         params: new Map([...(e.env?.params ?? []), ...params.map((p, k) => [p.name, { ast: n.args[k], env }] as const)]),
@@ -1826,16 +1842,52 @@ export function read(
       );
     }
   }
-  /** Does this stand for many numbers, one for each of the others, because `other.x` stands in it outside of a sum? */
-  const ofOthers = (n: any, env: Env): boolean =>
-    !!n &&
-    typeof n === "object" &&
-    (Array.isArray(n)
-      ? n.some((x) => ofOthers(x, env))
-      : (n.t === "dot" && who_(n) === "other" && !names.has("other")) ||
-        (n.t === "name" && !!env.vars.get(n.name)?.many) ||
-        (!(n.t === "call" && n.f.t === "name" && n.f.name === "sum") &&
-          Object.entries(n).some(([k, x]) => k !== "at" && ofOthers(x, env))));
+  /** Does this stand for many numbers, one for each of the others, because `other.x` stands in it outside of a sum, or in something that it uses? */
+  const ofOthers = (n: any, env: Pick<Env, "vars" | "params">): boolean => {
+    if (!n || typeof n !== "object") return false;
+    pay(60);
+    if (Array.isArray(n)) return n.some((x) => ofOthers(x, env));
+    if (n.t === "dot" && who_(n) === "other" && !names.has("other")) return true;
+    if (n.t === "name") {
+      const p = env.params?.get(n.name),
+        v = env.vars.get(n.name),
+        e = names.get(n.name);
+      if (p?.value) return isOfOthers(p.value);
+      if (p) {
+        deeper(n.at);
+        const is = ofOthers(p.ast, p.env!);
+        within--;
+        return is;
+      }
+      return v ? !!v.many : e?.what === "formula" && !e.params && isOpen(e);
+    }
+    if (n.t === "call" && n.f.t === "name") {
+      if (n.f.name === "sum") return false;
+      const f = env.vars.get(n.f.name)?.fn ?? names.get(n.f.name);
+      if (f?.what === "formula" && f.params && isOpen(f)) return true;
+    }
+    return Object.entries(n).some(([k, x]) => k !== "at" && ofOthers(x, env));
+  };
+  /** The same for a formula, or for a function, whatever it gets. */
+  function isOpen(e: Formula): boolean {
+    if (!open_.has(e)) {
+      open_.set(e, false); // (nothing depends on itself)
+      deeper(e.at!);
+      open_.set(
+        e,
+        ofOthers(e.value, {
+          vars: e.env?.vars ?? new Names(),
+          params: new Map([...(e.env?.params ?? []), ...(e.params ?? []).map((p) => [p.name, { value: num(0) }] as const)]),
+        }),
+      );
+      within--;
+    }
+    return open_.get(e)!;
+  }
+  const open_ = new Map<Formula, boolean>();
+  /** Where a formula or a function is worked out that stands in a sum over the others, or in an arrow that takes from them. If it says nothing about each of them, it means the same as anywhere else: what it adds up over the others by itself is a number like any other. */
+  const amongOthers = (env: Env, open: () => boolean): Env["other"] =>
+    (env.other === "sum" || env.other === "arrow") && !open() ? false : env.other;
   /** Whose something is, if somebody writes other.x, other(1, 0).x or child.x. */
   const who_ = (n: { of: Expr }): string | null =>
     n.of.t === "name" ? n.of.name : n.of.t === "call" && n.of.f.t === "name" ? n.of.f.name : null;
@@ -2332,22 +2384,17 @@ export function read(
             ...NAMED,
           });
         }, [d.name]);
-  if (!part("cell").length)
+  if (!hasCells && !part("place").length)
     mistakes.push(
       new Mistake(
-        "This world has no cells.",
+        "There is nothing in this world, neither places nor cells.",
         { line: Math.max(text.trimEnd().split("\n").length - 1, 0), from: 0, to: 1 },
-        "It needs a part `cell` that says what they have, inherit and do.",
+        "What lies on its ground and how that changes stands below `place`: has grass, and -> grass at 0.01. What cells have, inherit and do stands below `cell`. A world can do without one of the two.",
       ),
     );
-  if (!part("place").length)
-    mistakes.push(
-      new Mistake(
-        "This world has no places.",
-        { line: Math.max(text.trimEnd().split("\n").length - 1, 0), from: 0, to: 1 },
-        "It needs a part `place` that says what lies there: has grass, and where it comes from: -> grass at 0.01",
-      ),
-    );
+  if (!hasCells)
+    for (const s of of("world"))
+      if (s.t === "setting" && CELLS_ONLY.includes(s.name)) note(s.at, `\`${s.name}\` is about cells, and this world has none.`);
   stop();
 
   // --- the different views of a cell: as it lies in memory, while it lives, after it has lived
@@ -2958,6 +3005,14 @@ export function read(
         );
       if (!env.child) fail("There is a daughter only below `divides when`.", n.at);
       const e = names.get(n.name);
+      if (!e && n.name === "here")
+        fail(
+          "Where the daughter begins is said by `away`: the way there from her mother.",
+          n.at,
+          "away = 0.5 * direction(random())",
+        );
+      if (!e && values[n.name])
+        fail(`\`${n.name}\` of a daughter can't be set.`, n.at, "What she remembers can be, and her genes.");
       if (!e) unknown(n.name, n.nameAt, env);
       if (e.what === "broken") throw new Skip();
       used.add(n.name);
@@ -3304,9 +3359,8 @@ export function read(
           what === "each step" ? "" : "Put the conditions together with `or`.",
         ),
       );
-  if (!divides.length)
-    mistakes.push(new Mistake("Nobody ever divides here.", part("cell")[0].at, "Say when: divides when energy > 1"));
-  if (!dies.length) notes.push("Cells never die here: there is no `dies when`.");
+  if (hasCells && !divides.length) notes.push("Cells never divide here: there is no `divides when`.");
+  if (hasCells && !dies.length) notes.push("Cells never die here: there is no `dies when`.");
   const rule = new Rule(),
     begin = asStored({ water: near, soup, strange }),
     sums = new Map<Num, number>();
@@ -3471,7 +3525,9 @@ export function read(
       from: other ? { who: finish(other.who), share: finish(other.share) } : null,
     };
   }
-  const parted = divides[0] ? attempt(() => split(divides[0])) : null,
+  const nowhere: At = { line: 0, from: 0, to: 1 },
+    never: Of<"divides"> = { t: "divides", when: { t: "truth", v: false, at: nowhere }, block: [], at: nowhere },
+    parted = attempt(() => split(divides[0] ?? never)),
     byText = byAst as Expr | null;
   turn = [];
   if (byText)
@@ -3487,7 +3543,7 @@ export function read(
   }
   // --- what is worth looking at
   const kin = new Gene({ name: "kin", kind: "angle", jump: 0.0002 });
-  parts.push(kin);
+  if (hasCells) parts.push(kin);
   const view: WorldRule["view"] = { cells: [], places: null };
   attempt(() => {
     const cells = of("show").find(only("cells")),
@@ -3505,10 +3561,13 @@ export function read(
           word: (e?.what === "gene" && e.gene.kind === "bits") || (e?.what === "memory" && e.type === "word"),
         };
       };
-    view.cells = cellColour(
-      cells ? cells.by.map(seen) : [{ value: node("gene", [], 1, "f", kin), angle: true, word: false }],
-      own[0] && { now: div(own[0].n > 1 ? sum(state.own.get(own[0])!) : state.own.get(own[0])!, own[0].n), usual: 1 },
-    );
+    if (cells && !hasCells) fail("This world has no cells.", cells.at, "What lies on its ground is shown with `places by`.");
+    if (places && !waters.length) fail("This world has no places.", places.at, "Its cells are shown with `cells by`.");
+    if (hasCells)
+      view.cells = cellColour(
+        cells ? cells.by.map(seen) : [{ value: node("gene", [], 1, "f", kin), angle: true, word: false }],
+        own[0] && { now: div(own[0].n > 1 ? sum(state.own.get(own[0])!) : state.own.get(own[0])!, own[0].n), usual: 1 },
+      );
     const there = base("place", { water: near, soup, strange, spot: null }, { show: true }),
       shown = places
         ? places.by.map((n) => number(ev(n, there), n.at))
@@ -3554,7 +3613,7 @@ export function read(
       notes.push(`line ${e.at!.line + 1}: \`${e.name}\` is never used.`);
   if (notes.length > MANY) notes.push(`... and ${notes.splice(MANY).length.toLocaleString("en")} more like these.`);
   stop();
-  if (!parted) throw new Error("Nobody divides, and no mistake was found."); // can't be: whatever is missing has been told above
+  if (!parted) throw new Error("It isn't known who divides, and no mistake was found."); // can't be: whatever is wrong there has been told above
 
   // --- put together
   const wide = waters.filter((w) => w instanceof Water),
@@ -3584,7 +3643,7 @@ export function read(
     room = Math.floor(squares * (settings.room ?? (nets.length ? 0.4 : 1.5)));
   const world: WorldRule = {
     side: SIDE,
-    cells: room,
+    cells: hasCells ? room : null,
     rate: settings.mutation,
     swap: settings.swap,
     size: by,
@@ -3618,12 +3677,12 @@ export function read(
       told: firstTold,
       net: eachStep.flatMap(all).find((s) => s.t === "think")?.at,
       soup: [...names.values()].find((e) => e.what === "soup")?.at,
-      room: of("world").find((s) => s.t === "setting" && s.name === "room")?.at ?? part("cell")[0].at,
+      room: of("world").find((s) => s.t === "setting" && s.name === "room")?.at ?? part("cell")[0]?.at,
       deepest: deepest.at,
     };
   return {
     world,
-    form: formOf(waters, parts, names),
+    form: formOf(waters, parts, names, hasCells),
     notes,
     remarks,
     authors: part("author").map((s) => s.name),
@@ -3631,13 +3690,13 @@ export function read(
     ranges: { ...ranges },
     things,
     spots,
-    facts: () => facts({ waters: wide, law, side: SIDE, outside }),
+    facts: () => facts({ waters: wide, law, side: SIDE, outside, cells: hasCells }),
   };
 }
 
 /** Which lists a state of this world has, in the order in which they are written: { name, kind: "F32", "F16", "U32", "U16", "I16" or "BOOL", shape: how large it is ("side", "cells" or a number), and what belongs into it: low, high, or what: a word about it }.
  *  `lies`: where the numbers are while the world runs, for state.ts: { water }, { soup }, { gene }, { carried }, { net, of } or { cell }. */
-function formOf(waters: (Water | Soup)[], parts: (Gene | Carried | Net)[], names: Map<string, Entry>): Field[] {
+function formOf(waters: (Water | Soup)[], parts: (Gene | Carried | Net)[], names: Map<string, Entry>, cells: boolean): Field[] {
   const form: Field[] = [],
     row = (n: number) => (n > 1 ? [n] : []),
     put = (name: string, kind: Kind, shape: Field["shape"], more: Omit<Field, "name" | "kind" | "shape">) =>
@@ -3651,6 +3710,7 @@ function formOf(waters: (Water | Soup)[], parts: (Gene | Carried | Net)[], names
       put(`place.${w.name}.words`, "U16", ["side", "side", w.places], { lies: { soup: w, of: "words" } });
       put(`place.${w.name}.amounts`, "U16", ["side", "side", w.places], { lies: { soup: w, of: "amounts" } });
     } else put(`place.${w.name}`, "F32", ["side", "side", ...row(w.n)], { ...called(w.name), low: 0, lies: { water: w } });
+  if (!cells) return form;
   put("cell.place", "F32", ["cells", 2], { low: 0, below: "side", lies: { cell: "place" } });
   put("cell.speed", "F32", ["cells", 2], { usual: "0", lies: { cell: "speed" } });
   put("cell.age", "U32", ["cells"], { usual: "0", lies: { cell: "age" } });

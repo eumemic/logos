@@ -1,0 +1,14 @@
+# The same with a net and very many genes, so that cells stay where they are, and births are written down
+cell
+  has energy
+  inherits likes[90]
+  remembers way
+  each step
+    think with 6 units
+      about energy, others, near(2), direction(way), here, sum(other.speed), 1
+      says turn, push
+    way = way + 0.1 * tanh(turn) + 0.001 * sum(likes)
+    other.energy -> energy at 5% * sigmoid(likes[floor(90 * random())]) * other.energy
+    speed = 0.5 * sigmoid(push) * direction(way)
+  divides when energy > 1.2 and chance(10%)
+  dies when energy < 0.1

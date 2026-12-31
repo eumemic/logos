@@ -57,7 +57,8 @@ export function anything(compiled: Compiled, cells: number, seed = 1): State {
         return one === number ? 0 : one;
       };
   }
-  return start(compiled, { cells, seed, knobs: compiled.knobs, place, cell });
+  const alive = compiled.form.some((f) => f.name === "cell.place");
+  return start(compiled, { ...(alive ? { cells } : {}), seed, knobs: compiled.knobs, place, cell });
 }
 /** So large are the worlds of `after`. */
 export const SIDE = 32;

@@ -120,6 +120,8 @@ function boundsOf(n: Num, seen: NonNullable<Parameters<typeof bounds>[1]>): Boun
         return [0, 32];
       case "spot":
         return [-2048, 2048]; // how far a place can be from the middle
+      case "inside":
+        return [-0.5, 0.5]; // how far a cell can be from the middle of its square
       case "luck":
         return [0, 1 - 2 ** -24]; // so floor(4 * random()) is 3 at most
       case "rate":

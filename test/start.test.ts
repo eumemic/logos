@@ -164,6 +164,6 @@ for (const name of WORLDS)
   test(`${name}: its recipe fits to its laws`, async () => {
     const recipe = await recipeOf(name),
       its = compile(lawsOf(name), recipe);
-    if ((recipe.side ?? 512) > 512) return assert.ok(its.about.room >= recipe.cells);
+    if ((recipe.side ?? 512) > 512) return assert.ok(its.about.room >= (recipe.cells ?? 0));
     assert.deepEqual(misfits(its, start(its, withoutRest(recipe))), []);
   });
