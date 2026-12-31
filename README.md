@@ -194,7 +194,7 @@ But **a recipe that ends in `.js`, `.mjs` or `.ts` is a program, and may do what
 
 ## How finished it is
 
-This is version 0.2. The language can still change; [CHANGELOG.md](CHANGELOG.md) will say what is different. The tests let all worlds in `worlds/` live, and more than a hundred small ones, and compare what comes out with what came out before, to the last bit. So no change to Logos changes a world without anybody noticing.
+This is version 0.3. The language can still change; [CHANGELOG.md](CHANGELOG.md) will say what is different. The tests let all worlds in `worlds/` live, and more than a hundred small ones, and compare what comes out with what came out before, to the last bit. So no change to Logos changes a world without anybody noticing.
 
 It runs on Apple computers and phones; before the last change to its numbers it has also run on an NVIDIA card under Linux and on an Android phone ([numbers.md](guide/numbers.md)). Under Windows and Linux all tests pass on graphics cards made of software (Microsoft's and Mesa's); on a real card under Windows nobody has tried it yet.
 
