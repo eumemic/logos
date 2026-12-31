@@ -49,8 +49,8 @@ import {
   XY,
 } from "./graph.ts";
 import type { Squares } from "./graph.ts";
-import { myPart, resolved, settle } from "./flows.ts";
-import { Mistake, nearest, parse, split as cut, table, told } from "./parse.ts";
+import { goesThere, myPart, resolved, settle } from "./flows.ts";
+import { ALL_AROUND, Mistake, nearest, parse, split as cut, table, told } from "./parse.ts";
 import type { At, Declared, Expr, Of, Prop, SideText, Statement } from "./parse.ts";
 import type { Arrow, Side } from "./flows.ts";
 import type { Divided, WorldRule } from "./wgsl.ts";
@@ -352,8 +352,10 @@ interface Env {
   /** How far away places are looked at (for slope), and whether between squares, too. */
   shift: XY | null;
   smooth?: boolean;
-  /** Over so many squares around something is being added up. */
+  /** Over so many squares around something is being added up, or an arrow goes to so many. */
   there?: number;
+  /** The squares to which an arrow goes. Each of them has luck of its own, as if there were an arrow for each. */
+  each?: Squares;
   /** Whether other.x may stand here. "around": in a sum over squares, where what is there for each of the others is added up as well. */
   other: false | "sum" | "arrow" | "around";
   /** Whether it is known here whom a cell has met, and what those are like whom it remembers. */
@@ -696,7 +698,7 @@ export function read(
     const key = `${env.path}#${ids.get(n)}.${k}`;
     if (!lucky.has(key)) lucky.set(key, lucky.size + 1);
     if (lucky.size > 480) fail("Too many random numbers in one world.", n.at);
-    return node("luck", [], shape, "f", lucky.get(key));
+    return node("luck", env.each ? [wayThere(env.each).x] : [], shape, "f", lucky.get(key));
   };
   const reach = (v: XY, at: At): XY => {
     for (const x of [v.x, v.y]) {
@@ -1043,6 +1045,7 @@ export function read(
         return byNow(e, n, env, {
           ...env,
           there: undefined,
+          each: undefined,
           vars: new Names(),
           params: null,
           places: undefined,
@@ -1187,9 +1190,9 @@ export function read(
             );
       case "there":
         return fail(
-          "`there` is only known in a sum over the squares around: it is the way to the one whose turn it is.",
+          "`there` is only known in a sum over the squares around, and in an arrow to all of them: it is the way to the one whose turn it is.",
           n.at,
-          "sum(grass(there), there within 5)",
+          `sum(grass(there), there within 5), or ${ALL_AROUND}`,
         );
       case "met":
         if (inside === "place") fail("A place knows nothing about the cells on it.", n.at);
@@ -1269,7 +1272,8 @@ export function read(
   }
   let atFirst: State = {}, // what every cell has at the beginning of a step
     atFirstKnown: At | undefined, // where laws speak of what single others are like
-    firstAround: At | undefined; // and where they add something up over the squares around
+    firstAround: At | undefined, // where they add something up over the squares around
+    firstTold: At | undefined; // and where a place gives something to all of them
   const numbers = new Set<Num>(); // what is known of single others
   /** Something that a single other cell has, inherits or remembers: what it says about itself. */
   function known(who: Num, n: Extract<Expr, { t: "dot" }>, env: Env, all = false): Num | XY {
@@ -1297,6 +1301,7 @@ export function read(
               other: false,
               shift: null,
               there: undefined,
+              each: undefined,
               smooth: false,
               losses: false,
               child: undefined,
@@ -1465,6 +1470,7 @@ export function read(
         return byNow(e, n, env, {
           ...env,
           there: undefined,
+          each: undefined,
           vars: new Names(),
           params: null,
           path: "",
@@ -1484,6 +1490,7 @@ export function read(
         smooth: env.smooth,
         other: env.other,
         there: handsOn(n.args, env) ? env.there : undefined,
+        each: env.each,
         params: new Map([...(e.env?.params ?? []), ...params.map((p, k) => [p.name, { ast: n.args[k], env }] as const)]),
         path: `${env.path}/${ids.get(n)}`,
         under: [...env.under, e],
@@ -1960,7 +1967,7 @@ export function read(
           ? state.gene!(e)
           : ev(
               { t: "name", name: n.name, at: n.nameAt },
-              { ...env, vars: new Names(), params: null, other: false, shift: null, there: undefined, state },
+              { ...env, vars: new Names(), params: null, other: false, shift: null, there: undefined, each: undefined, state },
             ),
       key = off ? offsets.push(off) - 1 : null,
       wrap = (x: Num) => node("theirs", [x], x.shape, x.kind, key);
@@ -2518,8 +2525,10 @@ export function read(
   function arrow(s: Of<"arrow"> & Here, env: Env): void {
     const from = s.from.map((x) => side(x, env, false)),
       hunts = from.some((f) => f.kind === "other"),
-      to = s.to.map((x) => side(x, env, true)),
-      much = s.much && ev(s.much, { ...env, other: hunts ? "arrow" : false }),
+      around = s.within && allAround(s, from, env),
+      to = around ? around.to : s.to.map((x) => side(x, env, true)),
+      much = around ? around.much : s.much && ev(s.much, { ...env, other: hunts ? "arrow" : false }),
+      squares = around?.squares,
       label = s.label?.name ?? null,
       part = [...from, ...to].find((x) => x.pick?.part),
       several = from.find((f) => f.who && f.who.shape > 1); // tied.energy -> energy: so much from each of them
@@ -2533,7 +2542,7 @@ export function read(
     if (label && (names.has(label) || taken(label) || given_(label)))
       fail(`There is already something called \`${label}\`.`, s.label!.at);
     let flow: Num;
-    if (!part && !several) flow = moves(s, { from, to, much, label }, env);
+    if (!part && !several) flow = moves(s, { from, to, much, label, squares }, env);
     else {
       // Between parts of rows it is as if it stood there once for each of their places, and from a row of cells once for each of them
       const { at: whole_ } = (part ?? several)!,
@@ -2568,6 +2577,7 @@ export function read(
               to: to.map((x) => one(x, k)),
               much: much && picked(much, k),
               label: label && `${label} ${k}`,
+              squares,
             },
             env,
           ),
@@ -2578,6 +2588,43 @@ export function read(
       env.vars.set(label, { value: flow, ast: null });
       env.labels.add(label);
     }
+  }
+  /** An arrow that goes to all squares around, `there within 1.5`: where it goes, how much of it to each, and to which of these squares. */
+  function allAround(
+    s: Of<"arrow"> & Here,
+    from: PartSide[],
+    env: Env,
+  ): { to: PartSide[]; much: Num | XY | null; squares: Squares } {
+    const all = within_(s.within!, env),
+      inner: Env = {
+        ...env,
+        there: all.x.length,
+        each: all,
+        params: new Map([...(env.params ?? []), ["there", { value: wayThere(all) }]]),
+      },
+      // Only what goes there may depend on the way
+      to = s.to.map((x) => {
+        const t = side(x, inner, true);
+        return goesThere(t) ? t : side(x, env, true);
+      }),
+      odd = s.to.find((x, k) => to[k].share && isBySquare(to[k].share!)),
+      much = s.much && ev(s.much, inner);
+    if (odd)
+      fail(
+        "What comes out of an arrow is made in the same way for all squares.",
+        odd.share!.at,
+        `What depends on \`there\` is how much goes to each, and that stands behind \`at\`: ${ALL_AROUND}`,
+      );
+    if (!to.some(goesThere)) fail("Nothing here goes to the squares around.", s.at, ALL_AROUND);
+    if (from.some((f) => f.kind === "other" || f.kind === "known"))
+      fail(
+        "What is taken from others can't go to the squares around at once.",
+        s.at,
+        "Take it first, and give it away with a second arrow.",
+      );
+    if (much instanceof Num) dividesByNothing(much, all, s.much!.at);
+    if (env.inside === "place") firstTold ??= s.at;
+    return { to, much, squares: all };
   }
   /** The name of an arrow as the laws have it: if it is about parts of rows, there are several of them, and each has a number behind its name. */
   const nameOf = (label: string): string => label.split(" ")[0];
@@ -2594,7 +2641,7 @@ export function read(
   /** One arrow, whose sides and amount are worked out. Gives back how much it really moves. */
   function moves(
     s: Of<"arrow"> & Here,
-    { from, to, much, label }: { from: Side[]; to: Side[]; much: Num | null; label: string | null },
+    { from, to, much, label, squares }: { from: Side[]; to: Side[]; much: Num | null; label: string | null; squares?: Squares },
     env: Env,
   ): Num {
     const muchAt = s.much?.at,
@@ -2666,12 +2713,13 @@ export function read(
           o.at,
           "Write it the other way round, as the other square sees it: water -> water(1, 0) at 10% * water",
         );
-      const far = to.find((x) => x.off && ![x.off.x, x.off.y].every((v) => v.constant && Number.isInteger(Number(v.data))));
+      const known = (v: Num) => (v.constant ? [v.data] : (bySquare(v) ?? [NaN])),
+        far = to.find((x) => x.off && ![x.off.x, x.off.y].every((v) => known(v).every(Number.isInteger)));
       if (far)
         fail(
           "Which square it goes to has to be known before the world runs: (1, 0) is the next one to the right.",
           far.at,
-          "How much goes there may depend on everything around. So write one arrow for each direction: water -> water(1, 0) at 10% * max(height - height(1, 0), 0)",
+          "How much goes there may depend on everything around. So let it go to all of them: water -> water(there) at 10% * max(height - height(there), 0), there within 1",
         );
     }
     if (env.closed && from.some((f) => ["water", "soup", "other", "known"].includes(f.kind)))
@@ -2694,6 +2742,7 @@ export function read(
       from,
       to,
       much: v ? number(v, muchAt) : null,
+      squares,
       guard: env.guard ?? null,
       cases: env.cases,
       inside: env.inside,
@@ -3469,7 +3518,7 @@ export function read(
     rebuilt(v, (x) => {
       if (
         (x.op === "here" && (x.data !== e.water || x.args.length)) ||
-        ["look", "luck", "much", "square", "strange"].includes(x.op) ||
+        ["look", "luck", "much", "square", "strange", "told"].includes(x.op) ||
         (e.n > 1 && (x.op === "spot" || ["pick", "choose", "sum", "shift", "most", "which", "table"].includes(x.op)))
       )
         ok = false;
@@ -3516,6 +3565,7 @@ export function read(
     spots = {
       known: atFirstKnown,
       around: firstAround,
+      told: firstTold,
       net: eachStep.flatMap(all).find((s) => s.t === "think")?.at,
       soup: [...names.values()].find((e) => e.what === "soup")?.at,
       room: of("world").find((s) => s.t === "setting" && s.name === "room")?.at ?? part("cell")[0].at,

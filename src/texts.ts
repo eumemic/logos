@@ -167,9 +167,15 @@ const eachSquare = ({ name, squares, luck, lines }: { name: string; squares: num
 ${lines}
 }
 `;
-/** The same as `change`, if one thing depends on another. */
-export const law = ({ squares, lines }: { squares: number; lines: string }): string =>
-  eachSquare({ name: "change", squares, luck: "hash(own ^ hash(p.tick ^ hash(p.seed)))", lines });
+/** The same as `change`, if one thing depends on another; or `share`, in which squares work out what others need. */
+export const law = ({ squares, lines, name = "change" }: { squares: number; lines: string; name?: string }): string =>
+  eachSquare({ name, squares, luck: "hash(own ^ hash(p.tick ^ hash(p.seed)))", lines });
+/** What a square puts down for others in the law of places, and how they read it. `place`: where in `given`. */
+export const say = (place: string, x: string): string => `given[${place}] = bitcast<i32>(select(${x}, 0.0, abs(${x}) < 1e-30));`,
+  heard = (place: string): string => `bitcast<f32>(given[${place}])`;
+/** A program in which nobody writes what somebody else reads in the same pass. There `given` can be a list like any other, which is quicker. */
+export const calm = (program: string): string =>
+  program.replace("given: array<atomic<i32>>", "given: array<i32>").replace(/atomicLoad\(&given\[([^\]]*)\]\)/g, "given[$1]");
 const neighbours = `  let x = i % R; let l = (x + R - 1u) % R; let r = (x + 1u) % R; let own = i - x; \
 let up = (own + R * R - R) % (R * R); let down = (own + R) % (R * R);
 `;

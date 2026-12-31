@@ -152,6 +152,8 @@ function boundsOf(n: Num, seen: NonNullable<Parameters<typeof bounds>[1]>): Boun
         return [-2048, 2048];
       case "way":
         return [-8, 8];
+      case "told":
+        return bounds(n.data);
       case "squares": {
         const [a, b] = g(0),
           many = n.data.x.length;

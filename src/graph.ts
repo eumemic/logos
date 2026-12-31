@@ -355,6 +355,9 @@ export const bySquare: (n: Num) => (number | boolean)[] | null = fromBelow((n) =
   if (!f || !many || of.includes(null)) return null;
   return Array.from({ length: many }, (_, s) => f(...(of.map((v) => (Array.isArray(v) ? v[s] : v)) as [any, any, any])));
 });
+/** v, as the square works it out that lies so far away. Whatever others need each square works out only once, before anything changes, and writes it down for them. */
+export const told = (off: XY, v: Num): Num =>
+  v.constant || v.op === "table" ? v : node("told", [off.x, off.y], v.shape, v.kind, v);
 /** Whether it is another one for each square of the sum around it. */
 export const isBySquare: (n: Num) => boolean = fromBelow(
   (n) => n.op === "way" || (n.op !== "squares" && n.args.some(isBySquare)),

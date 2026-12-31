@@ -85,9 +85,10 @@ place
   if stone > 1                                  # and decide
     stone -> scraps at 0.1 * stone
   scent -> scent(1, 0)  at 20% * scent          # and pass something on to another square: a wind from the left
+  scraps -> scraps(there)  at 1% * scraps, there within 1.5      # or to all squares around
 ```
 
-Rivers need an arrow for each direction: `water -> water(1, 0) at 20% * max(level - level(1, 0), 0)`, with `level = height + water`.
+**To all squares around**, for places and for cells: `water -> water(there) at 20% * max(level - level(there), 0), there within 1` is a river, with `level = height + water`. It stands for one arrow to each square that is no farther away than that, the own one among them. `there` is the way to it, so each can get something else: `energy -> scent(there) at 0.01 / (1 + length(there)), there within 3`. If all of them together want more than there is, each gets the same part of what it wants, and without `at` everything is shared out evenly. `random()` in it draws anew for each of them.
 
 A thing that fades by 1% and gets 0.01 in every step gathers up to 1. What spreads by more than 80% does so in several rounds, and some of it comes back: with `spreads 100%` 29% stay on the square.
 
@@ -293,7 +294,7 @@ place
   has stone
   has food                                                # without `spreads`, which goes through everything
   open = if stone > 0.5 then 0 else 1
-  food -> food(1, 0) at 10% * open(1, 0) * food           # and the same for (-1, 0), (0, 1) and (0, -1)
+  food -> food(there) at 10% * open(there) * food, there within 1
 cell
   each step
     aim = limit(jitter(), 0.9)                            # shorter than the wall is thick
@@ -329,6 +330,7 @@ Laws are refused if there is no end to them in practice:
 
 - if a compiler would need more than about a second for them, or more than 200,000 expressions, 50,000 different calculations or 600,000 characters of programs come of them. That happens when formulas use other formulas again and again, because these are worked out anew each time;
 - if more than 1,000 calculations need each other one after the other;
+- if each square had to write down more than 256 numbers for the squares around it. An arrow of places to all of them, `there within 1.5`, takes one for each square to which something else goes, and for each place of a row;
 - if a graphics card would have to go through more than 500 billion statements in one step, with as many cells as there is room for. A sum over the 197 squares of `near(8)` counts for each of them, and each cell counts. So on little ground there can be more for each cell than on much. For one cell or one point of what `show` says it may be 50,000.
 
 The worlds that there are stay far below: they need 40 milliseconds, 260,000 characters and 90 billion statements at most on 512 x 512 squares.
@@ -354,7 +356,7 @@ The worlds that there are stay far below: they need 40 milliseconds, 260,000 cha
 | `met` | the one other cell that a cell meets in this step, if any |
 | `nobody` | no cell: front = nobody |
 | `me` | the cell itself, for a daughter who is to remember her mother: child.front = me |
-| `there` | in a sum over the squares around: the way to the one whose turn it is; sum(grass(there), there within 5) |
+| `there` | in a sum over the squares around, and in an arrow to all of them: the way to the one whose turn it is; sum(grass(there), there within 5) |
 
 | Core functions | |
 | --- | --- |

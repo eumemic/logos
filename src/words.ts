@@ -473,7 +473,8 @@ export const values: Record<string, string> = table({
   met: "the one other cell that a cell meets in this step, if any",
   nobody: "no cell: front = nobody",
   me: "the cell itself, for a daughter who is to remember her mother: child.front = me",
-  there: "in a sum over the squares around: the way to the one whose turn it is; sum(grass(there), there within 5)",
+  there:
+    "in a sum over the squares around, and in an arrow to all of them: the way to the one whose turn it is; sum(grass(there), there within 5)",
 });
 /** Those that came later than others, so something in the laws may have the same name, and goes first. */
 export const LATER = ["met", "nobody", "me", "there"];

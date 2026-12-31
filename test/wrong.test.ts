@@ -650,6 +650,48 @@ wrong(
   "there",
 );
 wrong(
+  "an arrow to squares around that doesn't say how far",
+  { place: "  grass -> grass(there) at 1% * grass" },
+  "water -> water(there) at 10% * water, there within 1.5",
+  "grass(there)",
+);
+wrong(
+  "an arrow with squares around to which nothing goes",
+  { place: "  grass -> grass(1, 0) at 1% * grass, there within 1" },
+  "Nothing here goes to the squares around",
+  "there within 1",
+);
+wrong(
+  "something else behind the amount of an arrow",
+  { step: "    energy -> grass at 0.1, grass > 1" },
+  "Behind the amount only the squares can stand to which an arrow goes",
+  "grass > 1",
+);
+wrong(
+  "an arrow to squares around that makes something else on each",
+  { place: "  grass -> (10% * length(there)) food[0](there) + grass at 1% * grass, there within 1" },
+  "made in the same way for all squares",
+  "length(there)",
+);
+wrong(
+  "a bite given to all squares around",
+  { step: "    met.energy -> grass(there) at 0.1, there within 1" },
+  "Take it first, and give it away with a second arrow",
+  "met.energy ->",
+);
+wrong(
+  "an arrow to squares around that divides by 0 on the own one",
+  { place: "  grass -> grass(there) at 1% * grass / length(there), there within 1" },
+  "On one's own square this divides by 0",
+  "/ length(there)",
+);
+wrong(
+  "too many squares around for too many things",
+  { place: "  food -> food(there) at 0.1% * food * (9 + there.x + 17 * there.y), there within 8" },
+  "Each square would have to write down",
+  "food(there)",
+);
+wrong(
   "a sum over squares that doesn't say how far",
   { step: "    fear = sum(grass(there))" },
   "`there` is only known in a sum over the squares around",
@@ -749,7 +791,12 @@ wrong(
   },
   "if that depends on it as well",
 );
-wrong("a wind with luck", { place: "  grass -> grass(1, 0) at 0.1 * random() * grass" }, "can't depend on luck", "* random()");
+wrong(
+  "a wind with the luck of another place",
+  { place: "  lot = random()\n  grass -> grass(1, 0) at 0.1 * lot(1, 0) * grass" },
+  "What a place has drawn by lot, nobody else knows",
+  "lot = random()",
+);
 wrong("a place that knows cells", { place: "  -> food[0] at 0.01 * energy" }, "knows nothing about the cells", "energy");
 wrong("a cell that knows where it is", { step: "    fear = x" }, "doesn't know where", "fear = x");
 wrong("a misspelt property", { place: "  has honey spread 4%" }, "Did you mean `spreads`?", "honey");

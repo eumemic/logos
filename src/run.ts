@@ -73,6 +73,8 @@ interface Programs {
   rounds: number;
   /** Whether places change by a pass that looks at each square by itself. */
   law: boolean;
+  /** How much of `given` has to be empty when a step begins (About). */
+  empty?: number;
 }
 export async function open({ device, compiled, state, seed, mutations = true, format = null }: Options): Promise<World> {
   check(compiled, state);
@@ -205,7 +207,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       }),
     );
     return {
-      ...{ files, P, rounds: about.rounds, law: about.passes.change === "law" },
+      ...{ files, P, rounds: about.rounds, law: about.passes.change === "law", empty: about.empty },
       asks: Array.from({ length: about.asks }, (_, k) => (k ? `ask_${k + 1}` : "ask")),
     };
   }
@@ -356,6 +358,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       });
       room = room ? 0 : 1;
     }
+    if (programs.P.share) watch.part(enc, "share", (c) => go(c, "share", at + 1, ...rows(Math.ceil(squares / 64))));
     watch.part(enc, "places", (c) => {
       for (let s = 0; s <= programs.rounds; s++) {
         go(c, s ? "spread" : "change", at + 1, ...rows(!s && programs.law ? Math.ceil(squares / 64) : onSquares));
@@ -363,7 +366,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       }
     });
     watch.rest();
-    enc.clearBuffer(B.given);
+    enc.clearBuffer(B.given, 0, programs.empty);
   }
   function step(many: number) {
     while (many > 0) {
@@ -604,7 +607,7 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
   let turns = 0; // whoever turns a world twice at once gets the last one
   async function turn(to: Compiled): Promise<void> {
     const mine = ++turns,
-      other = different(compiled, to);
+      other = different(compiled, to, B.given.size);
     if (other)
       throw new Error(
         `These laws can't take over a world that runs, because they change ${other}. Open a new one with them, from its state.`,
@@ -619,6 +622,12 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
       q.submit([enc.finish()]);
       read();
       then(Promise.resolve(), () => family.turn(now));
+    }
+    if (programs.empty !== next.empty) {
+      // What squares have told each other last is still there, where the others may look for something else
+      const enc = device.createCommandEncoder();
+      enc.clearBuffer(B.given);
+      q.submit([enc.finish()]);
     }
     programs = next;
     settings = settingsOf(to);
@@ -653,13 +662,14 @@ const copiesAlike = (a: Compiled, b: Compiled): boolean => {
   const RATE = 2;
   return a.files.births === b.files.births && a.about.settings[RATE] === b.about.settings[RATE];
 };
-/** What these laws lay out in memory in another way, or null if they are the same up to numbers. */
-function different(a: Compiled, b: Compiled): string | null {
+/** What these laws lay out in memory in another way, or null if they are the same up to numbers. `given`: so much room there is for what is only needed within a step. If they need less of it, that is no difference. */
+function different(a: Compiled, b: Compiled, given: number): string | null {
   const same = (what: (c: Compiled) => unknown) => JSON.stringify(what(a)) === JSON.stringify(what(b));
   if (!same(({ side, about: { dish } }) => [side, dish])) return "how large the world is";
   if (!same(({ form }) => form.map(({ lies: _, ...f }) => f)))
     return "what there is at places, in cells or in genes, or in which bounds";
-  if (!same(({ about: { room, cells, sizes } }) => [room, cells, sizes])) return "how much room there is";
+  if (!same(({ about: { room, cells, sizes } }) => [room, cells, { ...sizes, given: 0 }]) || b.about.sizes.given > given)
+    return "how much room there is";
   return same(({ places: { waters, genes, carried, nets }, about }) => {
     const { buffers, still, births, words, state, row, fours, ground, soup, settings } = about;
     return [

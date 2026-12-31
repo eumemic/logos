@@ -7,11 +7,13 @@ import {
   DEEPEST,
   div,
   each,
+  isBySquare,
   isThere,
   listed,
   max,
   min,
   mul,
+  need,
   node,
   num,
   seen,
@@ -19,12 +21,13 @@ import {
   spotAt,
   sub,
   sum,
+  told,
   TooDeep,
   where,
   whole,
   XY,
 } from "./graph.ts";
-import type { Num, Rule, Soup, Water } from "./graph.ts";
+import type { Num, Rule, Soup, Squares, Water } from "./graph.ts";
 import { fixed } from "./facts.ts";
 import type { At } from "./parse.ts";
 import { ALIKE, apart, bounds, highest, picked, rebuilt, TRIED, WORDS } from "./pairs.ts";
@@ -69,13 +72,16 @@ export interface Arrow {
   to: Side[];
   /** How much; null: everything. */
   much: Num | null;
+  /** It stands for one arrow to each of these squares: mass -> mass(there) at 10% * mass, there within 1.5. */
+  squares?: Squares;
   /** When it happens; null: always. */
   guard: Num | null;
   /** In which cases of which `if` it stands (laws.ts). */
   cases?: readonly (readonly [of: object, which: number])[];
   inside: "cell" | "place" | "top";
-  // What settle finds out about it
+  // What settle finds out about it. amount: how much it wants to move, to all squares together; wants: to each of them
   amount?: Num | null;
+  wants?: Num[] | null;
   got?: Map<Side, Num>;
   outside?: number;
 }
@@ -86,6 +92,7 @@ const MOST = 48, // so many products of something of mine and something of their
   ZERO = num(0),
   ONE = num(1),
   HERE = [ZERO, ZERO],
+  OWN = new XY(ZERO, ZERO),
   positive = (w: Num): Num => (bounds(w)[0] >= 0 ? w : max(w, 0)),
   one = (v: Num): Num => (v.shape > 1 ? sum(v) : v),
   only =
@@ -101,6 +108,26 @@ const element = (v: Num, pick?: Side["pick"]): Num =>
       ? node("pick", [v], 1, v.kind, Number(pick.k.data))
       : sum(where(calc("==", each(v.shape), pick.k), v, 0));
 const place = (off?: XY | null): Num[] => (off ? [off.x, off.y] : HERE);
+/** Whether this goes to the square whose turn it is: mass(there). */
+export const goesThere = ({ off }: Side): boolean => !!off && (isBySquare(off.x) || isBySquare(off.y));
+/** v for each of these squares, with the way there in its place. Luck that has a way is another one for each. */
+const onEach = ({ x, y }: Squares, v: Num): Num[] =>
+  x.map((_, k) =>
+    rebuilt(v, (n) => {
+      if (n.op === "way") return num(n.data[0][n.data[1]][k]);
+      if (n.op === "luck" && n.args.length) return node("luck", [], n.shape, "f", n.data + 131072 * (x[k] + 8 + 17 * (y[k] + 8)));
+      return n.op === "squares" ? n : null; // (that is a sum of its own)
+    }),
+  );
+/** All of them added up, two by two, so that little builds on one another. */
+const together = (all: Num[]): Num =>
+  all.length < 2 ? (all[0] ?? ZERO) : add(together(all.slice(0, all.length >> 1)), together(all.slice(all.length >> 1)));
+/** What goes to each of the squares around, if so much (e) flows in all: each gets the same part of what it wants. */
+function eachOf({ wants, squares, amount, guard }: Arrow, e: Num): Num[] {
+  if (!wants) return squares!.x.map(() => div(e, squares!.x.length)); // all want everything
+  const part = e === amount ? ONE : where(calc("==", e, amount!), 1, div(e, max(amount!, 1e-12)));
+  return wants.map((w) => (constant(w) === 0 ? ZERO : mul(w, guard ? where(guard, part, 0) : part)));
+}
 /** Is the square so far away the cell's own? null: surely, false: surely not, otherwise a Num that is true or false. */
 export function itself(off?: XY | null): Num | false | null {
   if (!off) return null;
@@ -151,20 +178,15 @@ function inTurn(v: Num, met: Num): Num {
     0,
   );
 }
-/** Something that a place works out, as the place so far away works it out for itself. */
-const seenFrom = (v: Num, off: Num[], side: number, fail: (text: string) => never): Num =>
-  rebuilt(v, (n) => {
+/** Something that a place works out, as the place so far away works it out for itself. Its luck nobody else knows, nor what words lie there, so of that it has to tell. */
+function seenFrom(v: Num, off: Num[], side: number): Num {
+  if (need([v]).some((n) => ["luck", "much", "strange"].includes(n.op))) return told(new XY(off[0], off[1]), v);
+  return rebuilt(v, (n) => {
     const there = (args: Num[]) => (args.length ? args : HERE).map((a, k) => add(a, off[k]));
-    if (["here", "square", "look"].includes(n.op)) return node(n.op, there(n.args), n.shape, n.kind, n.data);
-    if (n.op === "spot") return spotAt(n, off[n.data === "x" ? 0 : 1], side);
-    if (["luck", "much", "strange"].includes(n.op))
-      fail(
-        n.op === "luck"
-          ? "What goes to another square can't depend on luck."
-          : "What goes to another square can't depend on words.",
-      );
-    return null;
+    if (["here", "square", "look", "told"].includes(n.op)) return node(n.op, there(n.args), n.shape, n.kind, n.data);
+    return n.op === "spot" ? spotAt(n, off[n.data === "x" ? 0 : 1], side) : null;
   });
+}
 
 /** Which part of what is there a wish is. Most wishes are written as such a part (10% * grass), then nothing has to be divided. */
 function part(wish: Num, have: Num): Num {
@@ -217,8 +239,12 @@ export function settle(
     flows = new Map<string, Num>(),
     events = new Map<Arrow, Num>(),
     wishes = new Map<string, { entry: Amount; off?: XY | null; all: { a: Arrow; f: Side; v: Num }[] }>(),
-    arrivals: [Side, Num, Arrow][] = []; // in the law of places: what goes to other squares, and so comes from others
-  for (const a of arrows) a.amount = a.much === null ? null : a.guard ? where(a.guard, a.much, 0) : a.much;
+    arrivals: { a: Arrow; gifts: [to: Side, much: Num][] }[] = []; // in the law of places: what goes to other squares, and so comes from others
+  for (const a of arrows) {
+    if (a.squares) a.wants = a.much && onEach(a.squares, positive(a.much));
+    const all = a.wants ? together(a.wants) : a.much;
+    a.amount = all && a.guard ? where(a.guard, all, 0) : all;
+  }
 
   // --- 1. what cells take from each other, each place of a row by itself: from all others on a square, or from a single one
   /** What the cells of a square put down together. Whoever needs the same sum once more gets that one. */
@@ -413,7 +439,8 @@ export function settle(
   // What comes in counts first, in whichever order the arrows are written. If a cell paid before it ate, it could never pay more than it had, and a crumb a step would keep it alive for ever
   const comesIn = (a: Arrow) => a.from.every((f) => f.kind !== "own");
   for (const a of [...arrows.filter(comesIn), ...arrows.filter((a) => !comesIn(a))]) {
-    let e = events.get(a) ?? null;
+    let e = events.get(a) ?? null,
+      each: Num[] | null = null; // what goes to each of the squares around
     if (e === null) {
       const own = a.from.filter((f) => f.kind === "own"),
         wish = a.amount ? positive(a.amount) : null,
@@ -432,14 +459,19 @@ export function settle(
           a.at,
           "An arrow with nothing on its left needs one: -> grass at 0.01",
         );
+      // How much goes to all squares around, and to each of them, a place works out only once: for itself, and for those who get it
+      let wanted = wish && one(wish);
+      if (a.squares) {
+        each = eachOf(a, e);
+        if (a.inside === "place") [e, wanted] = [told(OWN, e), wanted && told(OWN, wanted)];
+      }
       for (const f of own) {
         const entry = f.entry!,
           have = after.get(entry)!,
           alone = own.length === 1 && !got.size && wish !== null && wish.shape > 1;
         change(after, f, mul(e, f.share!), -1);
         // A row paid out of a single amount: if it wants all there is, exactly 0 has to be left, or `energy = 0` would never be true
-        if (e.shape > 1 && entry.n === 1)
-          after.set(entry, max(alone ? sub(have, mul(one(wish!), f.share!)) : after.get(entry)!, 0));
+        if (e.shape > 1 && entry.n === 1) after.set(entry, max(alone ? sub(have, mul(wanted!, f.share!)) : after.get(entry)!, 0));
       }
       if (got.size && a.from.length + (got.size === 1 ? sources.length + own.length : 0) > 1)
         for (const [f, x] of got) {
@@ -451,23 +483,36 @@ export function settle(
     const moved = e;
     portions(a, fail).forEach((v, k) => {
       const t = a.to[k];
-      if (t.kind !== "nothing") give(t, mul(moved, v), a);
+      if (t.kind === "nothing") return;
+      if (!each || !goesThere(t)) return give(t, mul(moved, v), a);
+      const on = (n?: Num | null) => n && onEach(a.squares!, n),
+        [x, y, places, turns] = [on(t.off!.x)!, on(t.off!.y)!, on(t.pick?.k), on(t.turn)];
+      const gifts = each.map((much, s): [Side, Num] => [
+        { ...t, off: new XY(x[s], y[s]), pick: places ? { k: places[s] } : t.pick, turn: turns ? turns[s] : t.turn },
+        mul(much, v),
+      ]);
+      if (t.kind === "own") arrivals.push({ a, gifts });
+      else for (const [to, much] of gifts) give(to, much, a);
     });
   }
-  for (const [t, v, a] of arrivals) {
-    const back = place(t.off).map((x) => num(-Number(x.data)));
-    change(
-      after,
-      t,
-      seenFrom(v, back, side, (text) => fail(text, a.muchAt ?? a.at)),
-      1,
-    );
+  for (const { a, gifts } of arrivals) {
+    const [t] = gifts[0],
+      k = t.pick?.k,
+      // Which number of a row gets it depends on who gives it, unless that is always the same
+      theirs = !!k && (!k.constant || gifts.some(([{ pick }]) => pick!.k !== k)),
+      come = gifts.map(([{ off, pick, turn }, much]) => {
+        const back = place(off).map((x) => num(-Number(x.data))),
+          v = turn && a.squares ? mul(one(much), turn) : much,
+          its = theirs ? only(pick!.k!, v)(t.entry!.n) : v;
+        return a.squares ? told(new XY(back[0], back[1]), its) : seenFrom(its, back, side);
+      });
+    change(after, theirs ? { ...t, pick: null } : t, together(come), 1);
   }
   function give(t: Side, v: Num, a: Arrow): void {
     if (t.turn) v = mul(one(v), t.turn);
     if (t.kind === "child") return change(child, t, v, 1);
     if (constant(v) === 0) return;
-    if (t.kind === "own" && t.off) return void arrivals.push([t, v, a]);
+    if (t.kind === "own" && t.off) return void arrivals.push({ a, gifts: [[t, v]] });
     if (t.kind === "own") return change(after, t, v, 1);
     if (t.kind === "soup") {
       if (v.shape > 1) v = sum(v);
@@ -608,10 +653,11 @@ export function resolved(flows: Map<string, Num>, fail: (label: string) => never
     return v;
   };
   const swap = (n: Num): Num | null => {
-    if (n.op === "seen") {
-      // What another cell says about itself can depend on what flows there
-      const its = rebuilt(n.data, swap, done);
-      return its === n.data ? null : seen(rebuilt(n.args[0], swap, done), its);
+    if (n.op === "seen" || n.op === "told") {
+      // What another cell or another square says about itself can depend on what flows there
+      const its = rebuilt(n.data, swap, done),
+        [a, b] = n.args.map((x) => rebuilt(x, swap, done));
+      return its === n.data ? null : b ? told(new XY(a, b), its) : seen(a, its);
     }
     if (n.op === "wanted") {
       // What others want of a cell can depend on what flows there, too

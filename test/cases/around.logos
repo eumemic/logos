@@ -1,0 +1,27 @@
+# What is given to all squares around: by places, a row and a single amount, more than there is, and by cells
+place
+  has height kept
+  has water kept
+  has sand[3]
+  has scent  worth 0, fades 10%
+  level = height + water
+  water -> water(there) at 15% * max(level - level(there), 0), there within 1.5
+  sand -> sand(there) at [1, 2, 3] * sand / (2 + length(there)), there within 1
+  scent -> scent(there), there within 2
+cell
+  has energy
+  inherits skin angle
+  remembers crowd
+  each step
+    crowd = sum(others(there), there within 1.5)
+    sand -> energy at 5% * sand
+    energy -> sand[1](there) at 1% * energy * (1 + others(there)), there within 1.5
+    -> scent(unit(speed) + there) at 0.1 * fit(skin, angle(there)), there within 1
+    speed = 0.5 * toward(scent) + 0.2 * jitter()
+  divides when energy > 2 and crowd < 5
+    energy -> child.energy at 10% * energy
+  dies when energy < 0.1
+    energy -> sand[0](there), there within 1
+show
+  cells by energy
+  places by water, sand[0], scent

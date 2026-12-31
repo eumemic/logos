@@ -53,6 +53,8 @@ export interface About {
   settings: number[];
   floats: number;
   soup?: { places: number; each: number };
+  /** So many bytes of `given` have to be empty when a step begins, if not all: what squares tell each other is written anew in any case. */
+  empty?: number;
 }
 /** Where the parts of a net lie among the genes (`connectionAt` in wgsl.ts finds a single one). */
 export interface NetPlaces {
@@ -135,15 +137,17 @@ function mistakeIn(e: unknown, spots: Read["spots"] = {}): Mistake {
   const why = (e as Error).message,
     about = /those who know it/.test(why)
       ? "known"
-      : /squares around/.test(why)
-        ? "around"
-        : /net|units/i.test(why)
-          ? "net"
-          : /soup/i.test(why)
-            ? "soup"
-            : /room|side/i.test(why)
-              ? "room"
-              : null,
+      : /for the squares around/.test(why)
+        ? "told"
+        : /squares around/.test(why)
+          ? "around"
+          : /net|units/i.test(why)
+            ? "net"
+            : /soup/i.test(why)
+              ? "soup"
+              : /room|side/i.test(why)
+                ? "room"
+                : null,
     gap = /^This can't be used here|^A row of|^A number in this world/.test(why);
   return (about && spots[about]) || gap
     ? new Mistake(

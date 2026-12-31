@@ -1,11 +1,12 @@
-// Sums over the squares around: sum(grass(there), there within 5). They are the same as if every square were written out, to the last bit. (What they mean, and that every card does the same, is proven for the texts in right.ts.)
+// Sums over the squares around: sum(grass(there), there within 5), and arrows to all of them: grass -> grass(there) at 1% * grass, there within 1. They are the same as if every square were written out. (What they mean, and that every card does the same, is proven for the texts in right.ts.)
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compile } from "../src/compile.ts";
 import { openSlowly } from "../src/software.ts";
+import { start } from "../src/start.ts";
 import { mark } from "../src/state.ts";
 import type { State } from "../src/state.ts";
-import { anything } from "./help.ts";
+import { anything, lawsOf, WORLDS } from "./help.ts";
 import type { Parts } from "./right.ts";
 import { world } from "./right.ts";
 
@@ -95,4 +96,108 @@ test("what a cell eats on its own square has nothing to do with what else it loo
   }
   assert.equal(energies[1], energies[0]);
   assert.equal(energies[2], energies[0]);
+});
+
+// --- arrows to all of them
+/** Places on which nobody lives. */
+const land = (place: string): string => `place\n${place}\ncell\n  has energy\n  divides when no\n  dies when no\n`;
+/** What lies there after some steps. `first`: how much of each lies on a square (counted from 0) in the beginning, 0 if nobody says it. */
+async function later(
+  place: string,
+  first: Record<string, (square: number) => number | number[]>,
+  { steps = 1, seed = 5 } = {},
+): Promise<Record<string, number[]>> {
+  const compiled = compile(land(place), { side: 32 }),
+    recipe = Object.fromEntries(Object.entries(first).map(([k, f]) => [k, ({ number }: { number: number }) => f(number - 1)])),
+    w = await openSlowly({ compiled, state: start(compiled, { side: 32, cells: 0, place: recipe }), seed, races: true });
+  w.step(steps);
+  return Object.fromEntries(Object.entries((await w.state()).lists).map(([k, { data }]) => [k.slice(6), Array.from(data)]));
+}
+const at = (x: number, y: number): number => 32 * y + x,
+  sum = (all: number[]): number => all.reduce((a, b) => a + b, 0),
+  /** Whole numbers that lie there without any order. */
+  heap = (q: number): number => (q * 7919) % 200;
+test("an arrow to all squares around is one arrow for each of them", async () => {
+  const some = (far: number, what: (x: number, y: number) => string) =>
+      all(far, (way) => way)
+        .slice(1, -1)
+        .split(" + ")
+        .map((way) => what(...(way.slice(1, -1).split(", ").map(Number) as [number, number])))
+        .join("\n"),
+    has = "  has ore\n  has rocks[3]\n  has mud",
+    first = { ore: heap, rocks: (q: number) => [heap(q), heap(q + 1), heap(q + 2)], mud: heap },
+    short = await later(
+      `${has}
+  ore -> ore(there) at floor(ore * (2 + there.x) / 40), there within 1.5
+  rocks -> rocks(there) at floor(rocks * [1, 2, 3] / 99), there within 2
+  mud -> 50% ore(there) + rocks[1](there) at 2 * floor(mud * ore(there) / 5000), there within 1`,
+      first,
+      { steps: 6 },
+    ),
+    long = await later(
+      `${has}
+${some(1.5, (x, y) => `  ore -> ore(${x}, ${y}) at floor(ore * ${2 + x} / 40)`)}
+${some(2, (x, y) => `  rocks -> rocks(${x}, ${y}) at floor(rocks * [1, 2, 3] / 99)`)}
+${some(1, (x, y) => `  mud -> 50% ore(${x}, ${y}) + rocks[1](${x}, ${y}) at 2 * floor(mud * ore(${x}, ${y}) / 5000)`)}`,
+      first,
+      { steps: 6 },
+    );
+  assert.deepEqual(short, long);
+  assert.equal(
+    sum([...short.ore, ...short.rocks, ...short.mud]),
+    sum([...Array(1024).keys()].map((q) => 3 * heap(q) + heap(q + 1) + heap(q + 2))),
+  );
+});
+test("if all squares around together want more than there is, each gets the same part of what it wants", async () => {
+  const { ore, gas, mud } = await later(
+      "  has ore\n  has gas\n  has mud[2]\n  ore -> ore(there) at 1 + there.x, there within 1\n  gas -> gas(there), there within 1.5\n  mud[0] -> mud[1](there) at 1 + there.x, there within 1",
+      {
+        ore: (q) => (q === at(10, 10) ? 2 : 0),
+        gas: (q) => (q === at(20, 20) ? 9 : 0),
+        mud: (q) => [q === at(5, 5) ? 100 : 0, 0],
+      },
+    ),
+    round = (v: number) => Number(v.toFixed(5)),
+    cross = (all: number[], x: number, y: number) =>
+      [at(x, y - 1), at(x - 1, y), at(x, y), at(x + 1, y), at(x, y + 1)].map((q) => round(all[q]));
+  assert.deepEqual(cross(ore, 10, 10), [0.4, 0, 0.4, 0.8, 0.4]);
+  assert.equal(round(sum(ore)), 2);
+  assert.deepEqual(
+    [19, 20, 21].flatMap((y) => [19, 20, 21].map((x) => round(gas[at(x, y)]))),
+    Array(9).fill(1),
+  );
+  const [stays, comes] = [0, 1].map((e) => mud.filter((_, k) => k % 2 === e));
+  assert.deepEqual(cross(comes, 5, 5), [1, 0, 1, 2, 1]); // there was enough
+  assert.equal(stays[at(5, 5)], 95);
+});
+test("each of the squares around has luck of its own", async () => {
+  const from = Array.from({ length: 64 }, (_, k) => at(4 * (k % 8), 4 * Math.floor(k / 8))),
+    { dew } = await later("  has dew\n  dew -> dew(there) at floor(0.5 + random()), there within 1", {
+      dew: (q) => (from.includes(q) ? 10 : 0),
+    }),
+    beside = (q: number) => [1, 31, 32, 992].map((by) => dew[(q + by) % 1024]);
+  assert.ok(new Set(from.map((q) => beside(q).join(""))).size > 10, "most of the sixteen ways come about");
+  assert.ok(Math.abs(sum(from.flatMap(beside)) / 256 - 0.5) < 0.1);
+  assert.equal(sum(dew), 640);
+});
+test("which place of a row gets something, the square says that gives it", async () => {
+  for (const arrow of [
+    "ore -> metals[kind](1, 0) at ore",
+    "ore -> metals[kind](there) at if there.x = 1 then ore else 0, there within 1",
+  ]) {
+    const { metals } = await later(`  has ore\n  has metals[4]\n  kind = floor(mod(x + 16, 4))\n  ${arrow}`, {
+      ore: (q) => (q === at(2, 7) ? 1 : 0),
+    });
+    assert.deepEqual(metals.slice(4 * at(3, 7), 4 * at(4, 7)), [0, 0, 1, 0], arrow);
+  }
+});
+test("what goes to the squares around is worked out once, by the square that gives it, and nobody else pays for that", () => {
+  const { files, about } = compile(land("  has ore\n  ore -> ore(there) at 1% * ore * exp(-ore), there within 1.5"), {
+      side: 32,
+    }),
+    [share, change] = ["share", "change"].map((pass) => files.law.split(`fn ${pass}(`)[1].split(/\n}\n(?:@|fn )/)[0]);
+  assert.equal(about.passes.share, "law");
+  assert.equal(share.split("exp1(").length - 1, 1);
+  assert.ok(!change.includes("exp1("));
+  for (const name of WORLDS) assert.ok(!("share" in compile(lawsOf(name), { side: 64 }).about.passes), name);
 });

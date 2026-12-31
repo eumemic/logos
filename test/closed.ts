@@ -127,6 +127,16 @@ add(
   ),
 );
 add(
+  "to all squares around",
+  closed(
+    "    a -> energy at 0.2 * a\n    energy -> a(there) at 0.1 * energy / (1 + length(there)), there within 1.5\n    energy -> store at 0.05 * energy\n    store -> 50% b(there) + row[2](there) at 0.3 * (1 + others(there)), there within 1",
+    {
+      place:
+        "  a -> a(there) at 3 * a * max(b - b(there), 0), there within 1\n  row -> row(there), there within 1.5\n  b -> 25% a(there) + b at 0.2 * b * random(), there within 1\n",
+    },
+  ),
+);
+add(
   "between parts of rows",
   closed(
     "    row[0..3] -> 1 row[1..4] + energy at 0.1 * row[0..3]\n    row[4] + energy -> row[0] at 0.1 * row[4]\n    row[1..2] -> store at 0.01",

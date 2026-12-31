@@ -10,6 +10,8 @@ All worlds at [logos.garden](https://logos.garden) come out as before, to the la
 
 - **Whom another cell remembers:** `front.back` is another cell, and `front = front.front` hands a tie on. It is nobody if it is the cell itself that asks, or somebody more than 8 squares away from it.
 - **Rows of cells:** `remembers tied[4] cell`. `tied.energy` is what each of them has, `sum(tie(tied))` adds up a function over all of them, `count(tied)` is how many there are, and `tied.energy -> energy at ...` takes from each.
+- **An arrow to all squares around:** `water -> water(there) at 20% * max(level - level(there), 0), there within 1`. It stands for one arrow to each of them, up to 8 squares away, for places and for what cells give. What goes where is worked out only once, by the square that gives it. So eight arrows are one now, faster than before, and matter stays protected by `kept` where one had to add up by hand.
+- **What goes to another square can depend on luck,** and on the words in a soup: `food -> food(1, 0) at floor(0.1 * food + random())`.
 - **One place of a row can be set:** `habit[kind] = 1`, `tied[0] = met`, `child.tied[0] = me`.
 - `(a, b)` can be made of two rows: a row of directions, as `direction(taste)` is one already.
 - Functions can take a soup, or what has an angle: `rest(s, w) = sum(s) - s[w]`.
@@ -22,6 +24,10 @@ And three things are refused that meant nothing, or something else than it seeme
 - `count(taste)`, for a row of numbers: that added them up. `count(taste > 0)` is right.
 - `mix(speed, 1, 10%)`, between a direction and a number.
 - `limit(v, w)` and `mix(v, w, u)` with a direction in the place of the last number.
+
+A world that runs takes over knobs (`world.turn`) also if it needs less room with them. Until now it had to be opened anew.
+
+One fault is cured: in `ore -> metals[kind](1, 0)`, if `kind` is another one on each square, the square that got it said which of the metals it was. Now the one that gives it does. (No world at logos.garden has such an arrow.)
 
 The bits of words, `door & mask`, `|`, `<<` and `>>`, stand in the guide now.
 

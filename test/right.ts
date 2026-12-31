@@ -338,8 +338,44 @@ const PARTS: Record<string, Parts> = {
     place:
       "  has seeds spreads 10%\n  seeds -> grass at 0.01 * seeds\n  rich = 0.5 + 0.5 * sin(2 * pi * x / side)\n  -> seeds at 0.01 * rich",
   },
+  "water that runs wherever it is lower": {
+    place:
+      "  has height kept\n  has water kept\n  level = height + water\n  water -> water(there) at 10% * max(level - level(there), 0), there within 1.5",
+  },
   "a wind": {
     place: "  grass -> grass(1, 0) at 0.1 * grass\n  food[0] -> food[1](0, -2) at 0.1 * max(food[0] - smooth(grass), 0)",
+  },
+  "a wind with luck": {
+    place: "  grass -> grass(1, 0) at 0.1 * random() * grass\n  food -> food(0, 1) at floor(food + random(4)) / 4",
+  },
+  "a wind that depends on words, and sorts": {
+    place:
+      "  kind = floor(mod(x, 4))\n  grass -> grass(1, 0) at 0.1 * grass * soup[5] / (1 + sum(soup))\n  grass -> food[kind](0, 1) at 0.1 * grass",
+  },
+  "an arrow to all squares around": {
+    place:
+      "  weight(d) = max(1 - 0.4 * length(d), 0) / 4\n  grass -> grass(there) at 2 * grass * weight(there), there within 1.5\n  gone: food -> food(there) at [1, 2, 3, 4] * food * weight(there), there within 1\n  grass -> food[0] at 0.1 * min(sum(gone), 1) * grass",
+  },
+  "an arrow to all squares around, after others": {
+    place:
+      "  rain = sum(grass(there), there within 1.5)\n  grass -> grass(1, 0) at 30% * grass\n  grass -> grass(there) at 3 * grass * grass(there) / max(rain, 0.01), there within 1.5\n  grass -> food[0] at 50% * grass\n  food[0] -> grass(there) at 10% * food[0] * exp(-length(there)), there within 4",
+  },
+  "everything shared out, and something out of nothing": {
+    place: `${SIGNAL}\n  food -> food(there), there within 1.5\n  if chance(2%)\n    -> scent(there) at 0.1 * exp(-length(there)), there within 3`,
+  },
+  "to some of the squares around, by luck": {
+    place:
+      "  beside(d) = length(d) > 0 and d.x * d.y <= 0\n  some(much) = floor(much + random())\n  grass -> grass(there) at if beside(there) then some(2 * grass) / 9 else 0, there within 1.5\n  food -> food(there) at 0.1 * random(4) * food, there within 1",
+  },
+  "to the squares around, into other things": {
+    place: `${SIGNAL}\n  has nest[angle] worth 0, fades 10%\n  kind = floor(mod(x, 4))\n  grass -> 25% food[kind](there) + 25% food[there.x + 1](there) + 25% food[0](0, 1) + grass at 10% * grass * (1 + there.y), there within 1\n  food[0..2] -> food[1..3](there) at 1% * food[0..2], there within 1\n  grass + food[3] -> 1 food[2](there) + grass at 1% * grass, there within 1\n  -> nest[angle(there)](there) at min(grass, 1) / 10, there within 1`,
+  },
+  "what cells give to all squares around": {
+    place: SIGNAL,
+    cell: "  has load[food]",
+    step: "    food -> load at 10% * food\n    load -> food(there) at 20% * load / (1 + length(there)), there within 1.5\n    energy -> 50% grass(there) + food[1] at 0.01 * others(there) * energy, there within 2\n    grass -> food[2](there) at 5% * grass, there within 1\n    -> scent(2 * unit(speed) + there) at if chance(50%) then 0.1 else 0, there within 1\n    speed = 0.3 * toward(scent)",
+    divides: "    energy -> grass(there) at 2% * energy, there within 1",
+    dies: "energy = 0\n    load -> food(there), there within 1",
   },
   "water that runs downhill": {
     place:

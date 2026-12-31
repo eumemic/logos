@@ -90,6 +90,7 @@ for (const name of [
   "trade2",
   "nets",
   "river",
+  "around",
   "winds",
   "bite",
   "far",

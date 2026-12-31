@@ -71,7 +71,15 @@ export type Statement = { at: At } & (
   | { t: "divides" | "dies"; when: Expr; block: Statement[] }
   | { t: "if" | "else"; c: Expr | null; block: Statement[] }
   | { t: "every"; n: Expr; block: Statement[] }
-  | { t: "arrow"; label: { name: string; at: At } | null; from: SideText[]; to: SideText[]; much: Expr | null }
+  | {
+      t: "arrow";
+      label: { name: string; at: At } | null;
+      from: SideText[];
+      to: SideText[];
+      much: Expr | null;
+      /** How far away the squares are to which it goes: there within 1.5. */
+      within: Expr | null;
+    }
   | { t: "set"; name: string; nameAt: At; params: { name: string; at: At }[] | null; value: Expr }
   | { t: "set other"; target: Expr; value: Expr }
   | { t: "deal"; share: Expr; who: Expr }
@@ -612,6 +620,8 @@ function side(r: Reader, whole: boolean): SideText[] {
   } while (r.take("+"));
   return out;
 }
+/** An arrow to all squares around. */
+export const ALL_AROUND = "water -> water(there) at 10% * water, there within 1.5";
 function arrow(r: Reader, label: { name: string; at: At } | null): Of<"arrow"> {
   const start = r.now.at,
     from = r.is("->") ? [] : side(r, false);
@@ -625,9 +635,16 @@ function arrow(r: Reader, label: { name: string; at: At } | null): Of<"arrow"> {
       `${much.text} * grass is a share of what lies there, and ${much.v} without the % a fixed amount.`,
       much.at,
     );
-  const at = span(start, (much ?? to.at(-1)!).at);
+  let within: Expr | null = null;
+  if (r.take(",")) {
+    if (r.now.text !== "there" || r.next.text !== "within")
+      r.fail("Behind the amount only the squares can stand to which an arrow goes.", ALL_AROUND);
+    r.k += 2;
+    within = expression(r);
+  }
+  const at = span(start, (within ?? much ?? to.at(-1)!).at);
   r.done("How much an arrow moves stands behind `at`, at the end: food -> energy + 40% waste at 0.1 * food");
-  return { t: "arrow", label, from, to, much, at };
+  return { t: "arrow", label, from, to, much, within, at };
 }
 /** Names with what is said about them: has food[4] fades 1%, spreads 5% */
 function declaration(r: Reader, verb: "has" | "inherits" | "remembers", properties: Record<string, Property>): Of<"has"> {

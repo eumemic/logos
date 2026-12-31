@@ -131,3 +131,44 @@ test("laws that need another place for something can't take over a world that ru
   for (const x of [w, right]) x.step(5);
   assert.equal(await mark(await w.state()), await mark(await right.state()));
 });
+test("knobs can change how much squares tell each other, as long as there is room for it", async () => {
+  const laws = (far: number, luck: number) =>
+      compile(
+        `knob far  from 0 to 3
+knob luck from 0 to 1
+place
+  has ore
+  has food[3]
+  ore -> ore(there) at 1% * ore * (9 + there.x), there within far
+  food -> food(there) at luck * random(3) * food / 20, there within 1.5
+  food[0] -> food[1] at 1% * food[0]
+cell
+  has energy
+  each step
+    food -> energy at 10% * food
+    other.energy -> energy at luck * other.energy / 10
+    energy -> ore at 0.05
+  divides when energy > 1
+  dies when energy = 0
+`,
+        { side: 32, knobs: { far, luck } },
+      ),
+    begins = laws(2, 0.5),
+    w = await openSlowly({ compiled: begins, state: anything(begins, 100), seed: 5 });
+  w.step(5);
+  // Fewer squares, nobody bites and nothing depends on luck, and all of it again
+  for (const [far, luck] of [
+    [1, 0.5],
+    [2, 0],
+    [1, 0],
+    [2, 0.5],
+  ]) {
+    const other = laws(far, luck),
+      right = await openSlowly({ compiled: other, state: { ...(await w.state()), knobs: other.knobs }, seed: 5 });
+    assert.ok(other.about.sizes.given <= begins.about.sizes.given);
+    await w.turn(other);
+    for (const x of [w, right]) x.step(6);
+    assert.equal(await mark(await w.state()), await mark(await right.state()), `${far}, ${luck}`);
+  }
+  await assert.rejects(w.turn(laws(3, 0.5)), /how much room/);
+});

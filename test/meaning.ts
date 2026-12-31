@@ -247,6 +247,7 @@ const SPECIAL: Record<string, (s: Step, n: Num) => Value> = {
     const q = s.there(n.args);
     return row(n, (e) => s.water.get(n.data)![q * n.data.n + e]);
   },
+  told: (s, n) => s.told_(s.there(n.args), n.data),
   look: (s, n) => row(n, (e) => s.between(n.data, e, s.limit(s.number(n.args[0])), s.limit(s.number(n.args[1])))),
   total: (s, n) => s.totals[n.data][s.there(n.args)] / ONE,
   caught: (s, n) => s.caught(n),
@@ -403,6 +404,7 @@ export class Step {
       this.lying.set(water, law ? now.map((v) => Math.max(v, 0)) : now);
       after.set(water, new Float64Array(now.length));
     }
+    this.said = new Map();
     this.limit = (v) => v; // places may look as far as they like: what one gives, another one has to work out, too
     for (let q = 0; q < this.side ** 2; q++) {
       this.on(q);
@@ -425,6 +427,17 @@ export class Step {
         corners = v(-1, -1) + v(1, -1) + v(-1, 1) + v(1, 1);
       return stored(Math.max(here + water.spread[e] * (4 * sides + corners - 20 * here) * 0.2, 0));
     });
+  }
+
+  /** What another square works out for itself. */
+  told_(q: number, v: Num): Value {
+    const { own, luck, place, known } = this;
+    this.on(q);
+    if (!this.said.has(q)) this.said.set(q, { known: this.known, told: this.told });
+    this.known = this.said.get(q)!.known;
+    const says = this.value(v);
+    Object.assign(this, { own, luck, place, known });
+    return says;
   }
 
   // --- cells
