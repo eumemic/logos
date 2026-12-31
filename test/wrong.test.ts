@@ -120,6 +120,12 @@ wrong(
   "Nothing limits",
   "0.1 * scent",
 );
+wrong(
+  "a mark that is set anew from what lies on other squares, and isn't said to be worth nothing",
+  { place: "  has kind fades 100%\n  -> kind at if grass > 0.5 then kind(1, 0) else kind" },
+  "has kind worth 0, fades 100%",
+  "-> kind at",
+);
 wrong("grass that comes ever faster", { place: "  -> grass at 0.00001 * time" }, "Nothing limits", "* time");
 wrong(
   "as much of the next thing in a row, which is worth more",
