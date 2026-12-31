@@ -255,6 +255,12 @@ const PARTS: Record<string, Parts> = {
   "a slope of something calculated": { step: "    speed = tanh(slope(sum(taste * food), 2))" },
   "a slope of what was worked out before": { step: "    all = sum(food)\n    speed = toward(all)" },
   "a formula at another place": { place: "  rich = grass / (1 + grass)", step: "    fear = rich(1, 0)" },
+  "one from another square": {
+    cell: "  remembers way direction\n  remembers friend cell\n  remembers awake flag\n  remembers here direction\n  likes = fit(skin, met(1, 0).skin) + met(1, 0).fear",
+    step: "    beside = met(way)\n    chosen = beside and length(beside.way + way) < 0.1\n    fear = met(1, 0).energy + 2 * met(-1, 0).teeth + chosen + 0.1 * beside.likes\n    if chosen\n      friend = beside\n    beside.energy -> energy at 10% * sigmoid(teeth) * beside.energy\n    met(0, 1).energy -> 80% energy + grass at 0.02 * met(0, 1).awake\n    awake = sum(if met(there) and met(there).awake then 0 else 1, there within 1) > 3\n    way = direction(floor(4 * random()) / 4)\n    speed = 0.1 * toward(met(0.5 * speed)) + 0.05 * jitter()",
+    divides: "    child.friend = friend\n    child.fear = fear + 1",
+    dies: "energy = 0 or met(1, 1) and met(1, 1).energy > 2.5",
+  },
   "names like functions, and x": {
     cell: "  inherits angle angle",
     step: "    slope = 0.1 * grass\n    x = slope + angle\n    fear = x + angle(speed)",

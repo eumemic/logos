@@ -468,7 +468,7 @@ export const values: Record<string, string> = table({
   y: "in `place`: how far below the middle, in squares",
   pi: "3.14159",
   mutation: "how often a gene changes when it is copied (0 in a run without mutations)",
-  met: "the one other cell that a cell meets in this step, if any",
+  met: "the one other cell that a cell meets in this step, if any; met(1, 0): the one from the square to the right",
   nobody: "no cell: front = nobody",
   me: "the cell itself, for a daughter who is to remember her mother: child.front = me",
   there: "in a sum over the squares around: the way to the one whose turn it is; sum(grass(there), there within 5)",

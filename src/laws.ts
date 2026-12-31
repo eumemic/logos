@@ -1190,13 +1190,25 @@ export function read(
           "sum(grass(there), there within 5)",
         );
       case "met":
-        if (inside === "place") fail("A place knows nothing about the cells on it.", n.at);
-        if (inside === "top") fail("`met` isn't known before the world runs.", n.at);
-        if (!env.knows) unknownHere(n.at);
-        return node("met", [], 1, "c");
+        return met(env, n.at);
     }
     if (functions[n.name]) fail(`\`${n.name}\` is a function: ${functions[n.name].like}`, n.at);
     return unknown(n.name, n.at, env);
+  }
+  /** Whom a cell meets, on its own square or on another one. */
+  function met(env: Env, at: At, off?: XY): Num {
+    if (env.inside === "place") fail("A place knows nothing about the cells on it.", at);
+    if (env.inside === "top") fail("`met` isn't known before the world runs.", at);
+    if (!env.knows) unknownHere(at);
+    if (!off) return node("met", [], 1, "c");
+    if (env.closed === "divides when")
+      fail(
+        "Whom a cell meets on another square is only known until it goes on, and it divides after that.",
+        at,
+        `Remember it, and what is known of it, below \`each step\`: partner = ${src(at)}`,
+      );
+    const { x, y } = reach(off, at);
+    return [x, y].every((v) => v.constant && Number(v.data) === 0) ? node("met", [], 1, "c") : node("beside", [x, y], 1, "c");
   }
   const unknownHere = (at: At): never =>
     fail(
@@ -1221,6 +1233,7 @@ export function read(
     if (n.t === "if") return aCell(n.yes, env, under) || aCell(n.no, env, under);
     if (n.t === "call" && n.f.t === "name") {
       const f = env.vars.get(n.f.name)?.fn ?? names.get(n.f.name);
+      if (n.f.name === "met" && !f && !env.vars.has("met") && !env.params?.has("met")) return true;
       if (f?.what !== "formula" || f.params?.length !== n.args.length || under.includes(f)) return false;
       const params = new Map(f.params.map((p, k) => [p.name, { ast: n.args[k], env }]));
       return aCell(f.value, { ...env, vars: new Names(), params }, [...under, f]);
@@ -1472,6 +1485,7 @@ export function read(
       return byNow(e, n, env, inner);
     }
     if (f === "others") return others(reach(together(offset(n.args, env, n.at), env.shift)!, n.at), env, n.at);
+    if (f === "met") return met(env, n.at, together(offset(n.args, env, n.at), env.shift)!);
     const w = functions[f];
     if (!w) return unknown(f, n.f.at, env, true);
     const looks = n.args.find((x) => x.t === "dot" && x.of.t === "name" && x.of.name === "other");

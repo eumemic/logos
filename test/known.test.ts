@@ -59,6 +59,31 @@ test("two cells of each square meet, and each meets the one that meets it", asyn
   for (let k = 0; k < now.cells; k++) assert.equal(pairs.get(square(k)) ?? 0, many[k] ? 2 : 0);
   assert.ok(new Set(many).size > 4, "crowds of all sizes");
 });
+test("two squares that look at each other meet, whoever is drawn on each of them, and only those", async () => {
+  const laws = still(
+      "  inherits name_ word changes 0%\n  remembers right word\n  remembers left word\n  remembers here word\n  remembers same word\n  remembers many",
+      "    right = met(1, 0).name_\n    left = met(-1, 0).name_\n    here = met(energy - 1, 0).name_\n    same = met.name_\n    many = others(1, 0)",
+    ),
+    before = begin(laws, { cells: 1500, cell: { energy: 1, name_: ({ number }) => number } }),
+    now = await after(laws, before, 1),
+    [name, right, left, here, same, many, at] = ["name_", "right", "left", "here", "same", "many", "place"].map((of) =>
+      list(now, of),
+    ),
+    square = (k: number, dx = 0) => 32 * Math.floor(at[2 * k + 1]) + ((Math.floor(at[2 * k]) + dx) % 32),
+    crowds = Map.groupBy(name.keys(), (k) => square(k)),
+    drawn = new Set<number>();
+  assert.deepEqual(here, same, "no way is the own square");
+  for (let k = 0; k < now.cells; k++) {
+    if (!right[k]) continue;
+    const it = name.indexOf(right[k]);
+    assert.equal(left[it], name[k]);
+    assert.equal(square(it), square(k, 1));
+    assert.ok(!drawn.has(square(k)), "one for each square");
+    drawn.add(square(k));
+  }
+  for (const [at, [one]] of crowds) assert.equal(drawn.has(at), many[one] > 0);
+  assert.ok([...crowds.values()].some((all) => all.length > 4));
+});
 test("whom a cell meets is drawn anew in each step, and nobody is drawn more often than others", async () => {
   const laws = still(
       "  inherits name_ whole within 0 to 3 changes 0%\n  remembers times[4]",

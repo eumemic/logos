@@ -190,6 +190,8 @@ cell
     child inherits 50% from met                   # so many of her genes come from there, the others from her mother
 ```
 
+`met(1, 0)` is one from the square to the right. In every step one cell is drawn on each square, and those two find each other: for the one who is drawn here, `met(1, 0)` is the one who is drawn there, and for all others it is nobody. Where only one lives on a square that is simply the neighbour. Any direction will do, `met(way)`, up to 8 squares. Whether that one looks here, too, can be asked: `length(met(way).way + way) < 0.1`. All neighbours together: `sum(met(there).energy, there within 1)`.
+
 With `front = met` a cell holds on to somebody else, and with `front = nobody` it lets go. (It also does if it meets nobody, so ask `if met` before.) It is only one cell, so amounts and conditions can be anything here. All that is known of it is as it was at the beginning of the step, and 0 if there is nobody: `met.energy < 1` is true for all who are alone, `met and met.energy < 1` isn't. If several take from the same one, each gets its share; an arrow without `at` takes everything. Whoever has died or is more than 8 squares away is forgotten. Of a crowd only two meet in a step, so for what many do at once there is `other`.
 
 `child inherits` deals out whole genes, of a table each row by itself, of a net each unit with all that it hears; mistakes happen as always. From somebody who has died in this step nothing is inherited.
@@ -339,7 +341,7 @@ The worlds that there are stay far below: they need 40 milliseconds, 260,000 cha
 | `y` | in `place`: how far below the middle, in squares |
 | `pi` | 3.14159 |
 | `mutation` | how often a gene changes when it is copied (0 in a run without mutations) |
-| `met` | the one other cell that a cell meets in this step, if any |
+| `met` | the one other cell that a cell meets in this step, if any; met(1, 0): the one from the square to the right |
 | `nobody` | no cell: front = nobody |
 | `me` | the cell itself, for a daughter who is to remember her mother: child.front = me |
 | `there` | in a sum over the squares around: the way to the one whose turn it is; sum(grass(there), there within 5) |
