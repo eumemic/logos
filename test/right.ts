@@ -269,6 +269,11 @@ const PARTS: Record<string, Parts> = {
     step: "    tied[mod(age, 40)] = met\n    fear = (if tied[40 * skin] then 1 else 0) + signs[48 * skin] / 65536",
     divides: "    child.fear = signs[48 * skin] / 65536",
   },
+  "the next word in a row, and the one before": {
+    cell: "  inherits signs[4] word\n  remembers doors[4] word",
+    step: "    doors = signs.next\n    fear = ones(signs.before[2]) + sum(signs.next & 255) / 256 + best(doors.before) + (if signs.next[3] = 0 then 1 else 0)",
+    divides: "    child.signs = xor(signs.before, 5)",
+  },
   "short rows of cells beside others": {
     cell: "  inherits plan[16]\n  remembers tied[6] cell\n  remembers friends[16] cell",
     step: "    tied[mod(age, 6)] = met\n    friends[mod(age, 16)] = met\n    k = 16 * skin\n    fear = (plan + 1)[k] + (plan * 2)[k] + (plan * plan)[k] + (if friends[k] then 1 else 0) + (if tied[6 * skin] then 2 else 0)",

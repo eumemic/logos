@@ -381,8 +381,10 @@ export const most = (row: Value): Num => node("most", [real(row)], 1);
 /** The place of the largest number in a row, or `otherwise` if none of them is more than nothing. */
 export const best = (row: Value, otherwise: Value): Num => node("which", [real(row), whole(otherwise)], 1, "i");
 /** The same row `by` places further (1: each gets the number of the one before it; -1: of the one after it), with `edge` where there is none. */
-export const shifted = (row: Value, by: number, edge: Value = 0): Num =>
-  node("shift", [num(row), num(edge)], num(row).shape, "f", -by);
+export const shifted = (row: Value, by: number, edge: Value = 0): Num => {
+  const all = num(row);
+  return node("shift", [all, all.kind === "i" ? whole(edge) : num(edge)], all.shape, all.kind === "i" ? "i" : "f", -by);
+};
 /** Shares that are the larger the larger a number is, and 1 together. */
 export function softmax(row: Value): Num {
   const each = real(row),
