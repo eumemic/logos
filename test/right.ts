@@ -346,6 +346,18 @@ const PARTS: Record<string, Parts> = {
   "a wind": {
     place: "  grass -> grass(1, 0) at 0.1 * grass\n  food[0] -> food[1](0, -2) at 0.1 * max(food[0] - smooth(grass), 0)",
   },
+  "neighbours that know each other's luck": {
+    place:
+      "  lot = random()\n  lots = random(4)\n  lucky = chance(30%)\n  kind = whole(4 * random())\n  way = floor(3 * lots) - 1\n  trades(d) = lot + lot(d) < 0.5\n  grass -> grass(there) at if trades(there) then 5% * grass else 0, there within 1\n  food[0..2] -> food[1..3] at 10% * food[0..2] * lots(0, 1)[1..3]\n  if lucky(1, 0) and not lucky(0, -1)\n    grass -> food[kind(1, 0)] at 10% * grass\n  food[3] -> food[0] at 10% * food[3] * lot(way[0], way[1])",
+  },
+  "what squares work out for each other, one after the other": {
+    place:
+      "  one = sum(grass(there), there within 1)\n  two = sum(one(there), there within 1)\n  pull = sum(there * grass(there), there within 1.5)\n  push = pull(1, 0) - pull(0, 1)\n  rise(f) = f(1, 0) - f(-1, 0)\n  grass -> food[0] at 0.001 * grass * max(two(1, 0) - one(0, 1) + rise(one), 0)\n  food -> food(there) at 1% * food * min(one(there), 1), there within 1\n  food[1] -> food[2](1, 0) at 1% * food[1] * min(length(push), 1) * random()",
+  },
+  "farther than 8 squares": {
+    place:
+      "  crowd = sum(grass(there), there within 8)\n  edge = abs(grass(1, 0) - grass(-1, 0))\n  grass -> food[0] at 0.0001 * grass * (crowd(8, 0) + crowd(-8, 0))\n  food[0] -> grass at 10% * food[0] * min(edge(8, 0) + edge(0, -8), 1)",
+  },
   "a wind with luck": {
     place: "  grass -> grass(1, 0) at 0.1 * random() * grass\n  food -> food(0, 1) at floor(food + random(4)) / 4",
   },

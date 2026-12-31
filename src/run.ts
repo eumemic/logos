@@ -70,6 +70,8 @@ interface Programs {
   P: Record<string, GPUComputePipeline>;
   /** Those in which cells say what they want. */
   asks: string[];
+  /** Those in which squares tell each other something before places change. */
+  shares: string[];
   rounds: number;
   /** Whether places change by a pass that looks at each square by itself. */
   law: boolean;
@@ -209,6 +211,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     return {
       ...{ files, P, rounds: about.rounds, law: about.passes.change === "law", empty: about.empty },
       asks: Array.from({ length: about.asks }, (_, k) => (k ? `ask_${k + 1}` : "ask")),
+      shares: Object.keys(about.passes).filter((name) => name.startsWith("share")),
     };
   }
   let programs = await ready(compiled);
@@ -358,7 +361,8 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       });
       room = room ? 0 : 1;
     }
-    if (programs.P.share) watch.part(enc, "share", (c) => go(c, "share", at + 1, ...rows(Math.ceil(squares / 64))));
+    if (programs.shares.length)
+      watch.part(enc, "share", (c) => programs.shares.forEach((share) => go(c, share, at + 1, ...rows(Math.ceil(squares / 64)))));
     watch.part(enc, "places", (c) => {
       for (let s = 0; s <= programs.rounds; s++) {
         go(c, s ? "spread" : "change", at + 1, ...rows(!s && programs.law ? Math.ceil(squares / 64) : onSquares));

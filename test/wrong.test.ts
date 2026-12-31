@@ -262,14 +262,14 @@ for (const [what, step, words] of [
 wrong("a gene that changes too often", { cell: "  inherits a changes 500%" }, "between 0% and 100%", "inherits a");
 for (const [what, parts] of Object.entries({
   "from a cell": { step: "    fear = wet" },
-  "from another square": { place: "\n  -> grass at 0.1 * wet(1, 0)" },
   "in a slope": { place: "\n  -> grass at 0.1 * sigmoid(slope(wet).x)" },
   "through another formula": { cell: "  dry = 1 - wet", step: "    fear = dry" },
+  "on the ground": { show: "show\n  places by wet(1, 0)" },
 } as Record<string, Parts>))
   wrong(
     `what a place has drawn by lot, asked for ${what}`,
     { ...parts, place: `  wet = grass + random()${parts.place ?? ""}` },
-    "What a place has drawn by lot, nobody else knows",
+    /cell|formula/.test(what) ? "What a place draws by lot, no cell knows" : "What another place draws by lot, nobody knows here",
     "wet = ",
   );
 for (const [what, arrow] of [
@@ -780,10 +780,22 @@ wrong(
   "if that depends on it as well",
 );
 wrong(
-  "a wind with the luck of another place",
-  { place: "  lot = random()\n  grass -> grass(1, 0) at 0.1 * lot(1, 0) * grass" },
-  "What a place has drawn by lot, nobody else knows",
+  "a name inside of if with the luck of another place",
+  { place: "  if grass > 1\n    lot = random()\n    grass -> food[0] at 0.1 * lot(1, 0)" },
+  "Others can look at it if it is a formula of the place",
+  "lot(1, 0)",
+);
+wrong(
+  "luck of places, between squares",
+  { place: "  lot = random()\n  grass -> food[0] at 0.1 * smooth(lot(0.5, 0) * grass)" },
+  "What another place draws by lot, nobody knows here",
   "lot = random()",
+);
+wrong(
+  "asking another place for something too far away",
+  { place: "  crowd = sum(grass(there), there within 8)\n  grass -> food[0] at 1% * crowd(9, 0)" },
+  "crowd = sum(grass(there), there within 8), and then crowd(8, 0)",
+  "crowd(9, 0)",
 );
 wrong("a place that knows cells", { place: "  -> food[0] at 0.01 * energy" }, "knows nothing about the cells", "energy");
 wrong("a cell that knows where it is", { step: "    fear = x" }, "doesn't know where", "fear = x");
@@ -951,7 +963,8 @@ const twice = (n: number, indent: string, first: string, more = (a: string) => `
   calls = (n: number) =>
     ["  f0(v) = v", ...Array.from({ length: n }, (_, k) => `  f${k + 1}(v) = f${k}(v) + f${k}(v + 1)`)].join("\n");
 for (const [what, parts, words] of [
-  ["formulas", { place: `${twice(60, "  ", "x")}\n  -> grass at tanh(a60)` }, /Too much has to be worked out/],
+  ["formulas", { cell: twice(60, "  ", "energy"), step: "    fear = a60" }, /Too much has to be worked out/],
+  ["formulas of places, each worked out only once", { place: `${twice(60, "  ", "x")}\n  -> grass at tanh(a60)` }, null],
   ["functions", { place: `${calls(60)}\n  -> grass at tanh(f60(x))` }, /Too much has to be worked out/],
   ["names in a step", { step: `${twice(60, "    ", "energy")}\n    fear = a60` }, null],
   [
@@ -981,7 +994,7 @@ for (const [what, parts, words] of [
   [
     "rows",
     { place: `${twice(60, "  ", "food", (a) => `if 0..3 = 1 then ${a} else 0.5 * ${a}`)}\n  food -> grass at 0.001 * a60` },
-    /Too much has to be worked out/,
+    null,
   ],
   [
     "how many others are near many places",

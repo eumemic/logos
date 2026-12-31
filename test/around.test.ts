@@ -201,3 +201,55 @@ test("what goes to the squares around is worked out once, by the square that giv
   assert.ok(!change.includes("exp1("));
   for (const name of WORLDS) assert.ok(!("share" in compile(lawsOf(name), { side: 64 }).about.passes), name);
 });
+
+// --- what squares work out for each other
+/** The square so far from this one. */
+const from = (q: number, x: number, y: number): number => at((q + x + 32) % 32, (Math.floor(q / 32) + y + 32) % 32);
+test("what a square draws by lot, the others know in the same step", async () => {
+  const { mine, hers, all } = await later(
+    "  has mine worth 0\n  has hers worth 0\n  has all worth 0\n  lot = random()\n  -> mine at lot\n  -> hers at lot(1, 0)\n  -> all at sum(lot(there), there within 1)",
+    {},
+  );
+  assert.ok(new Set(mine).size > 1000);
+  mine.forEach((lot, q) => {
+    assert.equal(hers[q], mine[from(q, 1, 0)]);
+    assert.ok(
+      Math.abs(all[q] - (lot + mine[from(q, 1, 0)] + mine[from(q, -1, 0)] + mine[from(q, 0, 1)] + mine[from(q, 0, -1)])) < 1e-5,
+    );
+  });
+});
+test("places look farther than 8 squares if they ask each other", async () => {
+  const { far, cheap } = await later(
+      "  has ore\n  has far worth 0\n  has cheap worth 0\n  crowd = sum(ore(there), there within 8)\n  edge = ore(1, 0) + ore(-1, 0)\n  -> far at min(crowd(8, 0), 9)\n  -> cheap at min(edge(8, 0), 9)",
+      { ore: (q) => (q === at(20, 9) ? 1 : 0) },
+    ),
+    seen = (all: number[]) => all.flatMap((v, q) => (v ? [`${(q % 32) + 8 - 20} ${Math.floor(q / 32) - 9}`] : [])).sort(),
+    some = Array.from({ length: 17 }, (_, k) => k - 8);
+  assert.deepEqual(seen(far), some.flatMap((y) => some.filter((x) => x * x + y * y <= 64).map((x) => `${x} ${y}`)).sort());
+  assert.deepEqual(seen(cheap), ["-1 0", "1 0"]);
+});
+test("a square says how it was when the step began, like all that lies elsewhere, whatever cells have done since", async () => {
+  const laws = world({
+      place:
+        "  has cheap worth 0, fades 100%\n  has dear worth 0, fades 100%\n  rich = grass / (1 + grass)\n  richer = grass / (1 + grass) + 0 * random()\n  -> cheap at rich(1, 0)\n  -> dear at richer(1, 0)",
+    }),
+    compiled = compile(laws, { side: 32 }),
+    w = await openSlowly({ compiled, state: anything(compiled, 600), seed: 5 });
+  assert.ok("share" in compiled.about.passes);
+  w.step(3);
+  const { lists } = await w.state();
+  assert.deepEqual(lists["place.dear"].data, lists["place.cheap"].data);
+});
+test("what many squares ask for is worked out once, in as many rounds as it takes", () => {
+  const { files, about } = compile(
+      land(
+        "  has ore\n  has c worth 0\n  crowd = sum(exp(-ore(there)), there within 5)\n  steep = crowd(1, 0) - crowd(-1, 0)\n  both = sum(steep(there), there within 2)\n  -> c at min(abs(both(1, 0)), 1)\n  c -> nothing",
+      ),
+      { side: 32 },
+    ),
+    passes = Object.keys(about.passes).filter((name) => name.startsWith("share"));
+  assert.deepEqual(passes, ["share", "share_2", "share_3"]);
+  const [first, ...rest] = [...passes, "change"].map((pass) => files.law.split(`fn ${pass}(`)[1].split(/\n}\n(?:@|fn )/)[0]);
+  assert.ok(first.includes("exp1("));
+  for (const pass of rest) assert.ok(!pass.includes("exp1("));
+});

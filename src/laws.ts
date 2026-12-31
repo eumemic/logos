@@ -38,6 +38,7 @@ import {
   sub,
   sum,
   TooDeep,
+  told as saidThere,
   TooMuch,
   TURNED,
   unit,
@@ -99,6 +100,7 @@ const isSomebody: (who: Num) => Num = remembering((who) =>
 );
 /** Does this depend on what a cell really gets? */
 const isGot: (v: Num) => boolean = fromBelow((v) => ["scoop", "caught"].includes(v.op) || v.args.some(isGot));
+class TooFar extends Mistake {} // something lies farther away than anybody looks
 class Skip extends Error {} // something that depends on a mistake that has been reported already
 /** What is said if too many calculations build on one another. */
 export const tooDeep = (at?: At): Mistake =>
@@ -354,6 +356,10 @@ interface Env {
   there?: number;
   /** The squares to which an arrow goes. Each of them has luck of its own, as if there were an arrow for each. */
   each?: Squares;
+  /** Whether a square works this out for others that look at it: then its luck counts. */
+  tells?: boolean;
+  /** In the law of places: what formulas give there. That doesn't change while the law is gone through. */
+  known?: Map<string, Num | XY>;
   /** Whether other.x may stand here. "around": in a sum over squares, where what is there for each of the others is added up as well. */
   other: false | "sum" | "arrow" | "around";
   /** Whether it is known here whom a cell has met, and what those are like whom it remembers. */
@@ -686,11 +692,13 @@ export function read(
   });
   const luck = (n: Expr, env: Env, k: number, shape: number): Num => {
     const formula = env.under.at(-1);
-    if (formula?.inside === "place" && (env.inside === "cell" || env.shift))
+    if (formula?.inside === "place" && (env.inside === "cell" || (env.shift && !env.tells)))
       fail(
-        "What a place has drawn by lot, nobody else knows.",
+        env.inside === "cell"
+          ? "What a place draws by lot, no cell knows."
+          : "What another place draws by lot, nobody knows here.",
         n.at,
-        `\`${formula.name}\` depends on luck, and here it is asked for from ${env.inside === "cell" ? "a cell" : "another square"}. If others are to know it, the place has to put it down: -> drawn at random(), with \`has drawn worth 0, fades 100%\``,
+        `\`${formula.name}\` depends on luck. ${env.inside === "cell" ? "If cells are to know it, the place has to put it down" : "In the law of places others can look at it: lot(1, 0). To use it elsewhere, put it down"}: -> drawn at random(), with \`has drawn worth 0, fades 100%\``,
       );
     if (!ids.has(n)) ids.set(n, ++idCount);
     const key = `${env.path}#${ids.get(n)}.${k}`;
@@ -702,10 +710,10 @@ export function read(
     for (const x of [v.x, v.y]) {
       const far = x.constant ? Math.abs(x.data) : Math.max(0, ...(bySquare(x) ?? []).map((v) => Math.abs(Number(v))));
       if (far > REACH)
-        fail(
+        throw new TooFar(
           `Nobody looks or reaches farther than ${REACH} squares, and this is ${far}.`,
-          at,
-          "What is farther away has to come here by itself: a scent that spreads, for example.",
+          wordAt ?? at,
+          "What is farther away has to come here by itself: a scent that spreads, for example. Or a place asks another one what it sees: crowd = sum(grass(there), there within 8), and then crowd(8, 0).",
         );
     }
     return v;
@@ -1039,17 +1047,7 @@ export function read(
         return look(e, null, env, n.at);
       case "formula":
         if (e.params) fail(`\`${n.name}\` is a function: ${n.name}(${e.params.map((p) => p.name).join(", ")})`, n.at);
-        if (env.under.includes(e)) fail(`\`${n.name}\` depends on itself.`, n.at);
-        return byNow(e, n, env, {
-          ...env,
-          there: undefined,
-          each: undefined,
-          vars: new Names(),
-          params: null,
-          places: undefined,
-          path: "",
-          under: [...env.under, e],
-        });
+        return formulaAt(e, n, env, env.shift);
       case "own":
         return env.state.own?.get(e) ?? fail("The amounts of a cell aren't known here.", n.at);
       case "gene":
@@ -1374,6 +1372,105 @@ export function read(
     return all;
   };
   const spoken = new WeakMap<object, Set<string>>();
+  const LUCKY = ["random", "chance", "bell", "jitter"];
+  /** About how many numbers have to be read for a formula: Infinity if it depends on luck or goes through many squares. */
+  const readFor = (e: Formula): number => {
+    if (!costs.has(e)) {
+      costs.set(e, 0); // (one that depends on itself is refused elsewhere)
+      costs.set(e, readIn(e.value));
+    }
+    return costs.get(e)!;
+  };
+  const costs = new Map<Formula, number>();
+  function readIn(n: any): number {
+    if (!n || typeof n !== "object") return 0;
+    const all = (x: object) =>
+      Object.entries(x).reduce((sum, [k, v]) => (k === "at" || k === "nameAt" ? sum : sum + readIn(v)), 0);
+    if (n.t === "call" && n.f.t === "name") {
+      // What a function gets is read as often as it speaks of it
+      const its = names.get(n.f.name);
+      if (its?.what === "formula" && its.params)
+        return its.params.reduce((sum, { name }, k) => {
+          const times = timesIn(its.value, name);
+          return sum + (times && times * readIn(n.args[k]));
+        }, readFor(its));
+    }
+    if (n.t !== "name") return all(n);
+    const its = names.get(n.name);
+    if (!its) return n.name === "there" || LUCKY.includes(n.name) ? Infinity : 0;
+    return its.what === "water" ? its.n : its.what === "formula" ? readFor(its) : 0;
+  }
+  /** How often a name stands there. */
+  const timesIn = (n: any, name: string): number =>
+    !n || typeof n !== "object"
+      ? 0
+      : n.t === "name"
+        ? Number(n.name === name)
+        : Object.entries(n).reduce((sum, [k, x]) => (k === "at" || k === "nameAt" ? sum : sum + timesIn(x, name)), 0);
+  /** From so many numbers on that have to be read for a formula, each square works it out only once and tells the others, as long as it hasn't too much to tell. (With less a card is about as fast either way.) */
+  const MANY_READ = 32,
+    MUCH_TOLD = 64;
+  let telling = 0;
+  /** Whether in the law of places others have to ask for a formula, instead of working it out for themselves: nobody else knows its luck, and going through many squares takes long. */
+  const isAsked = (e: Formula, env: Env): boolean =>
+    e.inside === "place" &&
+    env.inside === "place" &&
+    !env.show &&
+    !env.smooth &&
+    (asked.has(e) || readFor(e) === Infinity || (readFor(e) >= MANY_READ && telling < MUCH_TOLD));
+  /** What a formula gives, on another square if `shift` says so. */
+  function formulaAt(e: Formula, n: Extract<Expr, { t: "name" | "call" }>, env: Env, shift: XY | null): Num | XY {
+    if (env.under.includes(e)) fail(`\`${n.t === "name" ? n.name : src(n.f.at)}\` depends on itself.`, n.at);
+    if (shift && isAsked(e, env)) return askedThere(e, n, env, reach(shift, n.at));
+    if (!ids.has(e)) ids.set(e, ++idCount);
+    const key = `${ids.get(e)} ${shift?.x.id} ${shift?.y.id} ${env.smooth} ${env.tells}`,
+      old = env.known?.get(key);
+    if (old) return old;
+    const was = { within, here, lineNow };
+    let v: Num | XY;
+    try {
+      v = byNow(e, n, env, {
+        ...env,
+        there: undefined,
+        each: undefined,
+        vars: new Names(),
+        params: null,
+        places: undefined,
+        path: "",
+        under: [...env.under, e],
+        shift,
+      });
+    } catch (x) {
+      // From here it is too far away, but that square can say it
+      if (!(x instanceof TooFar && shift && env.known && !env.smooth)) throw x;
+      ({ within, here, lineNow } = was);
+      return askedThere(e, n, env, reach(shift, n.at));
+    }
+    env.known?.set(key, v);
+    return v;
+  }
+  const asked = new Map<Formula, Num | XY>();
+  /** What the square so far away says of a formula: the same to all who ask. All look at each other as they were when the step began. */
+  function askedThere(e: Formula, n: Extract<Expr, { t: "name" | "call" }>, env: Env, off: XY): Num | XY {
+    if (!asked.has(e)) {
+      const v = byNow(e, n, env, {
+        ...env,
+        there: undefined,
+        each: undefined,
+        vars: new Names(),
+        params: null,
+        places: undefined,
+        path: "",
+        under: [...env.under, e],
+        shift: new XY(0, 0),
+        tells: true,
+      });
+      asked.set(e, v);
+      telling += v instanceof XY ? 2 * v.x.shape : v.shape;
+    }
+    const v = asked.get(e)!;
+    return v instanceof XY ? new XY(saidThere(off, v.x), saidThere(off, v.y)) : saidThere(off, v);
+  }
   /** Whether a function may get to know through these which square it is. */
   const handsOn = (n: Expr[], env: Env): boolean => [...(env.params?.keys() ?? [])].some((name) => spokenIn(n).has(name));
   /** The squares that are no farther away than this. */
@@ -1420,6 +1517,12 @@ export function read(
     if (e?.what === "broken") throw new Skip();
     if (local && !local.fn) {
       if (!local.ast) return fail(`\`${f}\` doesn't lie at places.`, n.at);
+      if (env.inside === "place" && [...spokenIn(local.ast)].some((name) => LUCKY.includes(name) && !names.has(name)))
+        fail(
+          "What another place draws by lot, nobody knows here.",
+          n.at,
+          `Others can look at it if it is a formula of the place: ${f} = ..., outside of \`if\`.`,
+        );
       return ev(
         local.ast,
         seenThere({ ...local.env!, shift: together(offset(n.args, env, n.at), env.shift), smooth: env.smooth }, env),
@@ -1436,17 +1539,7 @@ export function read(
           "Behind a name, brackets say where to look: grass(1, 0).",
         );
       if (e.inside === "cell" && env.inside === "place") fail("A place knows nothing about the cells on it.", n.at);
-      if (!e.params)
-        return byNow(e, n, env, {
-          ...env,
-          there: undefined,
-          each: undefined,
-          vars: new Names(),
-          params: null,
-          path: "",
-          under: [...env.under, e],
-          shift: together(offset(n.args, env, n.at), env.shift),
-        }); // a formula that depends on places, looked at somewhere else
+      if (!e.params) return formulaAt(e, n, env, together(offset(n.args, env, n.at), env.shift)); // one that depends on places, looked at somewhere else
       if (n.args.length !== e.params.length)
         fail(`${f} takes ${amount(e.params.length, "value")}: ${f}(${e.params.map((p) => p.name).join(", ")})`, n.at);
       if (env.under.filter((x) => x === e).length) fail(`\`${f}\` depends on itself.`, n.at);
@@ -1645,7 +1738,9 @@ export function read(
       fail(
         "This would go through the squares around each of the squares around.",
         n.at,
-        "Let cells remember the inner sum, or put it down at places, and add that up in the next step. If it is the same for all squares, give it a name before.",
+        env.inside === "place"
+          ? "Give the inner sum a name of its own in `place`: crowd = sum(grass(there), there within 5). Then each square works it out once, and others can look at it: sum(crowd(there), there within 5). If it is the same for all squares, its name alone will do."
+          : "Let cells remember the inner sum, or put it down at places, and add that up in the next step. If it is the same for all squares, give it a name before.",
       );
     firstAround ??= n.at;
     const squares = within_(where_.b, env),
@@ -3147,7 +3242,7 @@ export function read(
             },
             mem: new Names(),
           },
-          { dark },
+          { dark, known: new Map() },
         );
       turn = of("place").filter((s) => ["arrow", "if", "else", "every"].includes(s.t));
       run(turn, env);

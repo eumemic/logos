@@ -104,7 +104,7 @@ test("laws.md has examples", () => assert.ok(blocks(read("laws")).length >= 10))
 
 const RECIPES = blocks(read("advice"));
 for (const example of RECIPES)
-  test(`advice.md: ${example.match(/has (\w+)/)![1]} ...`, () => void compile(whole(example), { side: 64 }));
+  test(`advice.md: ${example.match(/(?:has|^ {2})\s*(\w+)/m)![1]} ...`, () => void compile(whole(example), { side: 64 }));
 /** A world of 64 x 64 squares with nothing but this in it. */
 const alone = async (example: string, recipe: Omit<Recipe, "seed">) => {
   const cell = example.includes("\ncell\n") ? "" : "\ncell",
@@ -123,15 +123,47 @@ test("advice.md: what hops 8 squares in each step is soon the same everywhere", 
   assert.ok(Math.abs(mean * 64 ** 2 - 144) < 0.01);
   for (const v of all) assert.ok(Math.abs(v / mean - 1) < 0.02);
 });
+test("advice.md: places and cells that look farther than 8 squares see the same, cells a step later", async () => {
+  const [places, cells] = RECIPES.filter((r) => r.includes("sum(around(there), there within 8)")),
+    text = `place
+  has grass
+  has seen worth 0, fades 100%
+${places
+  .replace(/^place\n/, "")
+  .replaceAll("around", "ring")
+  .replace("far =", "wide =")
+  .replace("within 5) / 81", "within 4) / 49")}
+  -> seen at wide
+${cells.replace(/^place\n/, "")}
+  has energy
+  divides when no
+  dies when no
+`,
+    compiled = compile(text, { side: 64 }),
+    w = await openSlowly({
+      compiled,
+      state: start(compiled, { side: 64, seed: 1, cells: 50, cell: { energy: 1 }, place: { grass: { from: 0, to: 1 } } }),
+      seed: 2,
+    });
+  w.step(3); // (nothing changes the grass)
+  const { lists, cells: many } = await w.state();
+  for (let i = 0; i < many; i++) {
+    const [x, y] = [0, 1].map((k) => Math.floor(lists["cell.place"].data[2 * i + k]));
+    assert.ok(Math.abs(lists["cell.far"].data[i] - lists["place.seen"].data[64 * y + x]) < 1e-5);
+  }
+});
 test("advice.md: with pairs of squares there is never more than one cell on a square", async () => {
   const some = Array.from({ length: 64 ** 2 }, (_, k) => k).filter((k) => (k * 7919) % 10 < 4),
-    w = await alone(RECIPES[2], {
-      cells: some.length,
-      cell: {
-        energy: 1,
-        place: ({ number }) => [(some[number - 1] % 64) + 0.5, Math.floor(some[number - 1] / 64) + 0.5],
-      } as Recipe["cell"],
-    }),
+    w = await alone(
+      RECIPES.find((r) => r.includes("has column"))!,
+      {
+        cells: some.length,
+        cell: {
+          energy: 1,
+          place: ({ number }) => [(some[number - 1] % 64) + 0.5, Math.floor(some[number - 1] / 64) + 0.5],
+        } as Recipe["cell"],
+      },
+    ),
     wrap = (v: number) => ((Math.floor(v) % 64) + 64) % 64,
     homes = async () => {
       const { lists, cells } = await w.state(),

@@ -1,13 +1,15 @@
-# What is given to all squares around: by places, a row and a single amount, more than there is, and by cells
+# What is given to all squares around: by places, a row and a single amount, more than there is, and by cells. And what squares work out for each other
 place
   has height kept
   has water kept
   has sand[3]
   has scent  worth 0, fades 10%
   level = height + water
+  flood = sum(water(there), there within 2)
   water -> water(there) at 15% * max(level - level(there), 0), there within 1.5
   sand -> sand(there) at [1, 2, 3] * sand / (2 + length(there)), there within 1
   scent -> scent(there), there within 2
+  scent -> nothing at 1% * scent * min(flood(7, -3), 1)
 cell
   has energy
   inherits skin angle

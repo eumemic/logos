@@ -103,6 +103,12 @@ interface Singles {
   gone: number;
   other: number;
 }
+/** What each square works out for others, once in a step: how, where it begins among all that it says, and in which round. In a later one it can use what others have said in those before. */
+interface Said {
+  v: Num;
+  at: number;
+  round: number;
+}
 interface Gift {
   at: XY | null;
   much: Num[];
@@ -247,8 +253,8 @@ class Layout implements Places {
   /** What only depends on which square of a sum it is: where in the settings it stands, and the lists there. */
   ways = new Map<Num, Way>();
   tables = new Map<string, number[]>();
-  /** What squares tell each other in the law of places: how each works it out for itself, and where it begins. `saying`: how many numbers each of them has for that. */
-  said = new Map<Num, { v: Num; at: number }>();
+  /** What squares tell each other in the law of places. `saying`: how many numbers each of them has for that. */
+  said = new Map<Num, Said>();
   saying = 0;
   constructor(world: WorldRule, rule: Rule) {
     this.side = world.side;
@@ -399,15 +405,23 @@ class Layout implements Places {
   /** Where in `given` it stands what squares tell each other. The same number of all squares lies together: then whoever reads it goes through memory as straight as whoever has written it. */
   placeSaid(ends: Num[]) {
     const known = new Map<Num, Num>(),
-      own = (v: Num): Num => rebuilt(v, (n) => (n.op === "told" ? own(n.data) : null), known); // (for itself a square needn't write anything down)
-    for (const { op, data } of need(ends)) {
-      if (op !== "told" || this.said.has(data)) continue;
-      this.said.set(data, { v: own(data), at: this.saying });
-      this.saying += data.shape;
-    }
+      isOwn = ({ args: [x, y] }: Num) => isNothing(x) && isNothing(y),
+      // For itself a square needn't write anything down
+      own = (v: Num): Num => rebuilt(v, (n) => (n.op === "told" && isOwn(n) ? own(n.data) : null), known),
+      say = (data: Num): Said => {
+        const old = this.said.get(data);
+        if (old) return old;
+        const v = own(data),
+          round = Math.max(0, ...need([v]).map((n) => (n.op === "told" ? say(n.data).round + 1 : 0))),
+          said = { v, at: this.saying, round };
+        this.said.set(data, said);
+        this.saying += v.shape;
+        return said;
+      };
+    for (const n of need(ends)) if (n.op === "told") say(n.data);
     if (this.saying > SAID)
       throw new Error(
-        `Each square would have to write down ${this.saying.toLocaleString("en")} numbers in every step for the squares around it, and ${SAID} are the most: an arrow to all of them takes one for each square and each place of a row.`,
+        `Each square would have to write down ${this.saying.toLocaleString("en")} numbers in every step for the squares around it, and ${SAID} are the most: an arrow to all of them takes one for each square and each place of a row, and a formula that others look at one for each place of a row.`,
       );
   }
   /** What is different for each square that a sum goes through, and depends on nothing else, needn't be worked out while the world runs. If the sum is a loop, it stands in the settings, four numbers for each square in one list. */
@@ -721,7 +735,7 @@ const WRITTEN: Record<string, Written> = {
   // what is in the water
   look: (p, n) => `look_${p.layout.waters.get(n.data)!.index}(${p.place(n.args)}, ${n.shape > 1 ? "e" : "0u"})`,
   square: (p, n) => `water[${p.layout.at(n.data, p.square(n.args))}]`,
-  told: (p, n) => texts.heard(p.layout.saidBy(p.square(n.args), p.layout.said.get(n.data)!, n.shape)),
+  told: (p, n) => texts.heard(p.layout.saidBy(p.square(n.args), p.layout.said.get(n.data)!, n.shape), n.kind),
   same: (p, n) => {
     const square = p.square(n.args);
     return square === "own" ? "true" : `(${square} == own)`;
@@ -1440,10 +1454,15 @@ function lawOf(world: WorldRule, layout: Layout): Map<Water, Num> | null {
   ]);
   return need(all.map(([, v]) => v)).every((n) => IN_FOURS.includes(n.op)) ? null : new Map(all);
 }
-/** What each square works out for the others, before places change. */
-function shareOf(layout: Layout, shared: Shared): string {
+/** In so many rounds squares tell each other something before places change. */
+const roundsOf = ({ said }: Layout): number => 1 + Math.max(-1, ...[...said.values()].map(({ round }) => round));
+const shareName = (k: number): string => (k ? `share_${k + 1}` : "share");
+/** What each square works out for the others in this round. */
+function shareOf(layout: Layout, shared: Shared, round: number): string {
   const pass = new Alone(layout, shared, { from: "here", short: SHORT.places }),
-    all = [...layout.said.values()].map((said) => ({ v: said.v, to: layout.saidBy("own", said, said.v.shape) })),
+    all = [...layout.said.values()]
+      .filter((said) => said.round === round)
+      .map((said) => ({ v: said.v, to: layout.saidBy("own", said, said.v.shape) })),
     ends = all.map(({ v }) => v);
   hereNow(
     pass,
@@ -1451,13 +1470,13 @@ function shareOf(layout: Layout, shared: Shared): string {
   );
   pass.run([...ends.filter((v) => v.shape === 1), ...ends.filter((v) => v.shape > 1)]);
   for (const [many, rows] of Map.groupBy(all, ({ v }) => v.shape))
-    if (many === 1) for (const { v, to } of rows) pass.say(texts.say(to, pass.value(v)));
+    if (many === 1) for (const { v, to } of rows) pass.say(texts.say(to, pass.value(v), v.kind));
     else
       pass.through(
         many,
-        rows.map(({ v, to }) => [v, (x) => texts.say(to, x)]),
+        rows.map(({ v, to }) => [v, (x) => texts.say(to, x, v.kind)]),
       );
-  return texts.law({ squares: layout.squares, lines: pass.text, name: "share" });
+  return texts.law({ squares: layout.squares, lines: pass.text, name: shareName(round) });
 }
 /** What lies on its own square now, a place works out first. */
 function hereNow(pass: Alone, waters: Iterable<Water>) {
@@ -1482,7 +1501,7 @@ function lawFile(layout: Layout, law: Map<Water, Num>, heads: Heads): string {
     pass,
     waters.map((water): [Water, Num] => [water, law.get(water) ?? node("here", [], water.n, "f", water)]),
   ); // what the law says nothing about stays as it is
-  const share = layout.said.size ? shareOf(layout, shared) : "",
+  const share = Array.from({ length: roundsOf(layout) }, (_, k) => shareOf(layout, shared, k)).join(""),
     soups = soup ? texts.soup(soupNumbers(soup)) + strangersOf(shared, soup) : "",
     program = `${heads.whole("f32", false)}${shared.lines}${soups}${texts.chance}\n${looksOf(layout)}\n${share}${texts.law({ squares, lines: pass.text })}`;
   return share ? texts.calm(program) : program;
@@ -2110,7 +2129,7 @@ function spreadRounds({ waters }: Layout): number {
 /** In which file each pass is. */
 function passesOf(world: WorldRule, layout: Layout, law: boolean): Record<string, string> {
   const files: Record<string, string[]> = {
-    ...(law ? { law: [...(layout.said.size ? ["share"] : []), "change"] } : {}),
+    ...(law ? { law: [...Array.from({ length: roundsOf(layout) }, (_, k) => shareName(k)), "change"] } : {}),
     water: [...(law ? [] : ["change"]), "spread", ...(layout.soup ? ["stir"] : [])],
     cells: [...layout.rounds.map((_, k) => askName(k)), "live", "split"],
     ...(layout.still ? { births: ["copy"] } : {}),

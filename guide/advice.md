@@ -41,7 +41,15 @@ place
 
 If each cell gives it 1 once, there are `heads * side^2` cells. That is right to 1% after `side^2 / 80` steps: 50 with 64 squares along each side, 800 with 256, and 3,200 with 512.
 
-**Farther than 8 squares.** Places add up what lies around them, and in the next step somebody else adds that up. This reaches 12 squares, and what is near counts more:
+**Farther than 8 squares.** Places add up what lies around them, and others add that up. This reaches 13 squares, and what is near counts more:
+
+```
+place
+  around = sum(grass(there), there within 5) / 81
+  far = sum(around(there), there within 8) / 197                      # places can do both in one step
+```
+
+Cells come before places in a step, so for them it has to be put down, and is one step old:
 
 ```
 place
@@ -53,7 +61,9 @@ cell
     far = sum(around(there), there within 8) / 197
 ```
 
-If it has to be exact, each place can add up for others what lies on their far side. World 3374 does so, and reaches 13 squares.
+If it has to be exact, each place can add up for others what lies on their far side, a sixth of the circle for each of six. World 3374 does so, and reaches 13 squares.
+
+**An amount that is set, not changed.** Let it fade away and put down what is to be there: `has state worth 0, fades 100%`, and `-> state at next`. What was there before is `state(0, 0)`, on the own square, too. (`state -> nothing` and `-> state at next` do nearly the same. But then what was there is added and taken away again, and the last digit gets rounded.)
 
 **One cell on each square, and neighbours that meet.** Split the world into pairs of squares that touch, in another way in each step, and let one of each pair go over to the other. Then `met` is the neighbour. Whoever meets nobody knows that the other square is empty, and that nobody else can want it:
 

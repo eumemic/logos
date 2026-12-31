@@ -90,6 +90,8 @@ place
 
 **To all squares around**, for places and for cells: `water -> water(there) at 20% * max(level - level(there), 0), there within 1` is a river, with `level = height + water`. It stands for one arrow to each square that is no farther away than that, the own one among them. `there` is the way to it, so each can get something else: `energy -> scent(there) at 0.01 / (1 + length(there)), there within 3`. If all of them together want more than there is, each gets the same part of what it wants, and without `at` everything is shared out evenly. `random()` in it draws anew for each of them.
 
+**What the neighbours work out.** A formula can be looked at on other squares, too: `rich(1, 0)` is what it gives on the next square to the right, from what lay there when the step began. If that takes long, each square works it out only once and tells all who ask, in the same step. So a formula can go through many squares and be looked at from many others: with `crowd = sum(grass(there), there within 8)` places see 16 squares far, by `crowd(8, 0)`, and `sum(crowd(there), there within 2)` is no trouble. And neighbours know each other's luck: with `lot = random()` both of them know whether `lot + lot(1, 0) < 0.3`. (Cells can look at formulas elsewhere, too, but not at what a place draws by lot.)
+
 A thing that fades by 1% and gets 0.01 in every step gathers up to 1. What spreads by more than 80% does so in several rounds, and some of it comes back: with `spreads 100%` 29% stay on the square.
 
 ## Cells
@@ -154,7 +156,7 @@ A gene can be set in the same way, `child.teeth = 0.5 * teeth`, and is then copi
 2. Those that go on living move by their `speed` and are one step older.
 3. `divides when` is asked, where they are now. New cells can't do anything before the next step.
 4. `time` goes on by one. (So at places it is 1 in the first step, and never 0.)
-5. Places change: what cells have taken is gone, and of what is left so much fades as is said; what cells have given is added; then the arrows in `place` happen, all together; then things spread. (By its name alone a place sees what lies on it by then, so of something that `fades 100%` only what cells have just given. What lies on other squares, `grass(1, 0)`, and what sums over the squares around add up, the own one included, is what lay there when the step began.)
+5. Places change: what cells have taken is gone, and of what is left so much fades as is said; what cells have given is added; then the arrows in `place` happen, all together; then things spread. (By its name alone a place sees what lies on it by then, so of something that `fades 100%` only what cells have just given. What lies on other squares, `grass(1, 0)`, and what sums over the squares around add up, the own one included, is what lay there when the step began. So are formulas on other squares.)
 
 ## Others
 
@@ -315,7 +317,7 @@ Laws are refused if there is no end to them in practice:
 
 - if a compiler would need more than about a second for them, or more than 200,000 expressions, 50,000 different calculations or 600,000 characters of programs come of them. That happens when formulas use other formulas again and again, because these are worked out anew each time;
 - if more than 1,000 calculations need each other one after the other;
-- if each square had to write down more than 256 numbers for the squares around it. An arrow of places to all of them, `there within 1.5`, takes one for each square to which something else goes, and for each place of a row;
+- if each square had to write down more than 256 numbers for the squares around it. An arrow of places to all of them, `there within 1.5`, takes one for each square to which something else goes, and for each place of a row. A formula that others look at takes one, too, or one for each place of a row, if it goes through many squares or depends on luck;
 - if a graphics card would have to go through more than 500 billion statements in one step, with as many cells as there is room for. A sum over the 197 squares of `near(8)` counts for each of them, and each cell counts. So on little ground there can be more for each cell than on much. For one cell or one point of what `show` says it may be 50,000.
 
 The worlds that there are stay far below: they need 40 milliseconds, 260,000 characters and 90 billion statements at most on 512 x 512 squares.
