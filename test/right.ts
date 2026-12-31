@@ -263,7 +263,7 @@ const PARTS: Record<string, Parts> = {
       "    child.tied[1] = me\n    child.name = whole(65535 * random())\n    child.habit[0] = 5\n    if not tied[2]\n      tied[2] = child\n    tied[3] = if tied[0] then tied[0].first else child",
     dies: "energy = 0 or count(tied.rich) > 3",
   },
-  // (On an M4 these three found 0 where cells and words had been put down before: see `inList` in src/wgsl.ts. The first two always did, the third one as soon as only half of the cure was there)
+  // (On an M4 these found 0 where something had been put before, or in the third one would with half of the cure: see src/apple.ts)
   "long rows of whole numbers": {
     cell: "  remembers tied[40] cell\n  signs = xor(door, whole(0..47))",
     step: "    tied[mod(age, 40)] = met\n    fear = (if tied[40 * skin] then 1 else 0) + signs[48 * skin] / 65536",

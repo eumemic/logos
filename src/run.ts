@@ -5,6 +5,7 @@
 //
 // One lane of the card does a whole cell. The cells lie one behind the other, new ones at the end, and every SORT steps they are sorted by where they are, so that those close to each other also lie close in memory: then a card has to fetch much
 // less. Neither the order of cells nor when they are sorted changes anything in the world.
+import { forApple } from "./apple.ts";
 import { compile } from "./compile.ts";
 import type { Compiled } from "./compile.ts";
 import { ENTRY, Family, GENERATIONS, generationsIn } from "./births.ts";
@@ -87,7 +88,10 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     { about } = compiled,
     n = about.cells,
     squares = about.side ** 2,
-    luck = (seed ?? state.seed ?? Math.floor(2 ** 32 * Math.random())) >>> 0;
+    luck = (seed ?? state.seed ?? Math.floor(2 ** 32 * Math.random())) >>> 0,
+    vendor = device.adapterInfo?.vendor,
+    /** A program as this card gets it. (A browser that doesn't say whose card it is may well run on one of Apple's) */
+    shader = (code: string) => device.createShaderModule({ code: !vendor || /apple/i.test(vendor) ? forApple(code) : code });
 
   // --- memory
   const settingsOf = (its: Compiled) => {
@@ -194,7 +198,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       old = (file: string) => before?.files[file] === files[file];
     for (const [name, code] of Object.entries(files)) {
       if (old(name)) continue;
-      const module = (modules[name] = device.createShaderModule({ code })),
+      const module = (modules[name] = shader(code)),
         said = (await module.getCompilationInfo()).messages.find((x) => x.type === "error");
       if (said) throw new Error(`This card's compiler doesn't take the program ${name}: ${said.message} (line ${said.lineNum})`);
     }
@@ -252,7 +256,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
             ...{ log, settings, list },
             pipeline: await device.createComputePipelineAsync({
               layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-              compute: { module: device.createShaderModule({ code: files.births }), entryPoint: "copy" },
+              compute: { module: shader(files.births), entryPoint: "copy" },
             }),
             group: device.createBindGroup({
               layout,

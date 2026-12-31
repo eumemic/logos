@@ -322,8 +322,6 @@ let at = s * EACH + TABLE + slot_of(word); if (atomicLoad(&soup[at]) >> 16u == w
 atomicOr(&soup[s * EACH], 0x20000u << h);
 }
 `;
-/** A place in a list, without any compiler knowing which one it is: `none` is always 0 (see `start`). */
-export const open = (place: string): string => `(${place}) | p.none`;
 /** How much there is of everything in the soup but `known` words. */
 export const strange = ({
   name,
@@ -335,7 +333,7 @@ export const strange = ({
   known: number;
 }): string => `fn ${name}(s: u32, words: ptr<function, array<u32, ${known}>>) -> f32 {
   var sum = 0u; for (var k = 1u; k <= ${places}u; k++) { let v = atomicLoad(&soup[s * EACH + k]); if (v == 0u) { break; } \
-var known = false; for (var e = 0u; e < ${known}u; e++) { if ((*words)[${open("e")}] == (v & 0xffffu)) { known = true; } } \
+var known = false; for (var e = 0u; e < ${known}u; e++) { if ((*words)[e] == (v & 0xffffu)) { known = true; } } \
 if (!known) { sum += v >> 16u; } } return f32(sum) * INV;
 }
 `;

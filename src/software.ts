@@ -953,6 +953,7 @@ export function device(way: Way = {}): GPUDevice {
   return {
     features: new Set(),
     limits: {},
+    adapterInfo: { vendor: "software" },
     queue: {
       writeBuffer(b: Memory, at: number, data: ArrayBufferView) {
         bytes(b, at, data.byteLength).set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));

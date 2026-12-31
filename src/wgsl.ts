@@ -790,10 +790,6 @@ const isUnborn: (n: Num) => boolean = fromBelow(
 const isOwnNow = (n: Num) => n.op === "here" && !n.args.length,
   nowName = (layout: Layout, water: Water) => `now_${layout.waters.get(water)!.index}`;
 const TYPES: Record<NumKind, string> = { f: "f32", i: "u32", b: "bool", c: "u32" };
-/** What stands in the brackets when a pass puts something into a list of its own, or fetches it. In lists of whole numbers no compiler may know which place that is.
- *  (Apple's, seen on an M4 with macOS 27.0, behaves as if a place that it knows, as in a loop that it has written out, were never the same as one that it doesn't know, once a list has no room in registers. So `a[3] = 77; b = a[k]` gave 0 for k = 3. Where it knows none of the places of a list, all is well; so it has to be all of them, not only those where something is put.
- *  Lists of other numbers can be hit, too, but far more rarely, and there the same cure would take up to a fifth of the speed.) */
-const inList = (kind: NumKind, place: string): string => (TYPES[kind] === "u32" ? texts.open(place) : place);
 
 /** Lines that belong somewhere else than where the pass is just now: what it says between begin() and end() is taken out again. */
 class Lines {
@@ -956,7 +952,7 @@ class Pass {
     if (row.op === "gene") return this.gene(row.kind, `${this.layout.genes.get(row.data)}u + ${at}`);
     if (row.op === "held") return `state[${this.layout.own(row.data[1])} + ${at}]`;
     if (row.op === "seen") return this.seen(row, ` + ${at}`);
-    return `${this.whole(row)}[${inList(row.kind, at)}]`;
+    return `${this.whole(row)}[${at}]`;
   }
 
   // --- taking and giving
@@ -1213,8 +1209,7 @@ class Alone extends Pass {
   }
   shift(n: Num): string {
     const [row, edge] = n.args;
-    const place = inList(row.kind, `(e + ${n.shape + n.data}u) % ${n.shape}u`);
-    return `select(${this.value(edge)}, ${this.whole(row)}[${place}], ${isThere("e", n)})`;
+    return `select(${this.value(edge)}, ${this.whole(row)}[(e + ${n.shape + n.data}u) % ${n.shape}u], ${isThere("e", n)})`;
   }
   override written(n: Num): string {
     return n.op === "shift" ? this.shift(n) : super.written(n);
@@ -1225,11 +1220,10 @@ class Alone extends Pass {
     if (this.arrays.has(row)) return;
     this.counts.rows++;
     if (isOwnNow(row)) return void this.arrays.set(row, nowName(this.layout, row.data)); // that is one already
-    const name = `row_${this.counts.rows}`,
-      one = `${name}[${inList(row.kind, "e")}]`;
-    this.loop(`var ${name}: array<${TYPES[row.kind]}, ${row.shape}>; `, row, (v) => `${one} = ${v};`);
+    const name = `row_${this.counts.rows}`;
+    this.loop(`var ${name}: array<${TYPES[row.kind]}, ${row.shape}>; `, row, (v) => `${name}[e] = ${v};`);
     this.arrays.set(row, name);
-    this.names.set(row, one);
+    this.names.set(row, `${name}[e]`);
   }
   /** The name of a row that has been worked out as a whole. */
   override whole(row: Num): string {
@@ -1253,12 +1247,7 @@ class Alone extends Pass {
       { strangers } = this.shared;
     if (!strangers.includes(words.shape)) strangers.push(words.shape);
     const after = ` let ${name} = ${strangeName(strangers.indexOf(words.shape), words.shape)}(${this.square(whereOf(n))}, &words_${name});`;
-    this.loop(
-      `var words_${name}: array<u32, ${words.shape}>; `,
-      words,
-      (v) => `words_${name}[${inList("i", "e")}] = ${v};`,
-      after,
-    );
+    this.loop(`var words_${name}: array<u32, ${words.shape}>; `, words, (v) => `words_${name}[e] = ${v};`, after);
   }
 
   // --- nets

@@ -27,6 +27,7 @@ A text goes through these files, in this order:
 | `laws.ts` | what it means. The rule is gone through once, with stand-ins for numbers; what comes out is a graph (`graph.ts`). `flows.ts`: arrows, `pairs.ts`: what cells do to each other as sums, `words.ts`: all functions, `look.ts`: colours, `facts.ts`: what can be said before a world lives |
 | `wgsl.ts` | programs for the card from the graph, with the parts in `texts.ts` that are the same for all worlds |
 | `exact.ts` | the same programs with exact numbers |
+| `apple.ts` | the same programs for Apple's cards, whose compiler has a fault |
 | `run.ts` | runs them, in a page as in Node. `state.ts` puts states in and takes them out |
 | `births.ts` | who comes from whom: with that a state needs only the genes of the first cells, and the card works out the others again |
 
