@@ -74,14 +74,15 @@ test("where there are no cells, it makes no difference how much memory there is,
     }
   }
 });
-test("cells that never divide or die: nothing has to be said about that", () => {
-  const { notes, ...bare } = small("cell\n  remembers way\n  each step\n    way = way + 0.1\n"),
-    other = small("cell\n  remembers way\n  each step\n    way = way + 0.1\n  divides when no\n  dies when no\n");
+test("cells that never divide or die: nothing has to be said about that, unless they do only one of the two", () => {
+  const WAY = "cell\n  remembers way\n  each step\n    way = way + 0.1\n",
+    { notes, ...bare } = small(WAY),
+    other = small(`${WAY}  divides when no\n  dies when no\n`),
+    [divide, die] = ["Cells never divide here: there is no `divides when`.", "Cells never die here: there is no `dies when`."];
   assert.deepEqual(bare.files, other.files);
-  assert.deepEqual(notes, [
-    "Cells never divide here: there is no `divides when`.",
-    "Cells never die here: there is no `dies when`.",
-  ]);
+  assert.deepEqual(notes, []);
+  assert.deepEqual(small(`${WAY}  dies when way > 9\n`).notes, [divide]);
+  assert.deepEqual(small(`${WAY}  divides when way > 9\n`).notes, [die]);
 });
 
 // --- states and recipes

@@ -3362,8 +3362,9 @@ export function read(
           what === "each step" ? "" : "Put the conditions together with `or`.",
         ),
       );
-  if (hasCells && !divides.length) notes.push("Cells never divide here: there is no `divides when`.");
-  if (hasCells && !dies.length) notes.push("Cells never die here: there is no `dies when`.");
+  // (Cells that neither divide nor die are meant to be so)
+  if (dies.length && !divides.length) notes.push("Cells never divide here: there is no `divides when`.");
+  if (divides.length && !dies.length) notes.push("Cells never die here: there is no `dies when`.");
   const rule = new Rule(),
     begin = asStored({ water: near, soup, strange }),
     sums = new Map<Num, number>();
