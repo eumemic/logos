@@ -45,6 +45,11 @@ alike(
   { cell: "  remembers seat direction", step: "    seat = speed\n    fear = seat.x" },
 );
 alike(
+  "a row written out, of which single places are read",
+  { step: "    three = [grass, 2 * energy, teeth]\n    three[1] = age\n    fear = three[0] + three[1] * three[2]" },
+  { step: "    fear = grass + age * teeth" },
+);
+alike(
   "one place of a row, after all of it has been set to one thing",
   {
     cell: "  remembers tied[4] cell\n  remembers habit[4]",

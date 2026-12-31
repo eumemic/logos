@@ -370,6 +370,16 @@ export const listed = (all: Num[]): Num =>
   all.every((x) => x.constant)
     ? num(all.map((x) => Number(x.data)))
     : all.slice(0, -1).reduceRight((rest, x, k) => where(calc("==", each(all.length), k), x, rest), all.at(-1)!);
+/** The number k of a row. One that has been put together out of single things, [a, b, c], or of which single places have been set, needn't be worked out for that. */
+export function pick(row: Num, k: number): Num {
+  while (row.op === "where" && row.shape > 1) {
+    const [{ op, args }, yes, no] = row.args;
+    if (op !== "==" || args[0].op !== "index" || !args[1].constant) break;
+    row = Number(args[1].data) === k ? yes : no;
+  }
+  if (row.shape === 1) return row;
+  return row.op === "table" ? num(row.data[k]) : row.op === "index" ? num(k) : node("pick", [row], 1, row.kind, k);
+}
 /** All numbers of a row together. (Words count as numbers here, as in all that follow.) */
 export function sum(row: Value): Num;
 export function sum(row: Two): Num | XY;

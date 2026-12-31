@@ -23,6 +23,7 @@ import {
   Net,
   nobody,
   node,
+  pick,
   Num,
   num,
   overSquares,
@@ -2024,7 +2025,7 @@ export function read(
     if (!Number.isInteger(j) || j < 0 || j >= v.shape)
       fail(`\`${src(n.of.at)}\` has the places 0 to ${v.shape - 1}, not ${j}.`, n.k.at);
     if (v.kind === "c") return picked(v, j);
-    return v.op === "table" ? num(v.data[j]) : v.op === "index" ? num(j) : node("pick", [v], 1, v.kind, j);
+    return pick(v, j);
   }
   function dotted(n: Extract<Expr, { t: "dot" }>, env: Env): Num | XY {
     const who = who_(n);
