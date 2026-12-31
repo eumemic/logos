@@ -36,6 +36,8 @@ export type Expr = { at: At; inside?: boolean } & (
   | { t: "if"; c: Expr; yes: Expr; no: Expr }
   | { t: "row"; items: Expr[] }
   | { t: "index"; of: Expr; k: Expr }
+  /** A row in which this place gets another value. */
+  | { t: "placed"; of: Expr; k: Expr; value: Expr }
   | { t: "dot"; of: Expr; name: string; nameAt: At }
   | { t: "call"; f: Expr; args: Expr[] }
 );
@@ -883,12 +885,22 @@ function statement(line: Line, where: Where, mistakes: Mistake[]): Statement {
     }
     return alone(arrow(r, label));
   }
-  if (r.now.kind === "name" && b === "." && deep) {
-    const target = after(r);
-    r.want("=");
-    const value = expression(r);
+  if (r.now.kind === "name" && (b === "." || b === "[") && deep && !KEYWORDS.has(a)) {
+    // child.fear = 0, or one place of a row: habit[2] = 1, child.tied[0] = me
+    let target = after(r);
+    r.want("=", b === "[" ? HELP[where] : "");
+    let value = expression(r);
     r.done();
-    return alone({ t: "set other", target, value, at: span(first, value.at) });
+    const at = span(first, value.at);
+    if (target.t === "index") {
+      value = { t: "placed", of: target.of, k: target.k, value, at: value.at };
+      target = target.of;
+    }
+    return alone(
+      target.t === "name"
+        ? { t: "set", name: target.name, nameAt: target.at, params: null, value, at }
+        : { t: "set other", target, value, at },
+    );
   }
   if (r.now.kind === "name" && (b === "=" || b === "(") && !KEYWORDS.has(a)) return alone(formula(r, HELP[where]));
   if (["colour", "color"].includes(a)) r.fail("Which colours there are is not the world's business.", HELP.show);

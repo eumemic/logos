@@ -126,6 +126,8 @@ cell
 
 **Rows** are calculated as a whole: `taste * food` multiplies place by place, `sum(taste * food)` adds up. `0..3` is the row 0, 1, 2, 3, and `[0.1, 0.5, 2]` one that you write out: `-> scent at 0.1 * fit(skin, (0..3) / 4)` puts down something of each of four scents. `if 0..3 = kind then 1 else 0` is 1 at the place of my kind. A place that depends on something, `food[kind]`, is made a whole number that lies in the row. `food.next` is the same row one place further, `food.before` one place back: `food -> food.next at 10% * food` makes food 1 out of food 0, food 2 out of food 1, and what the last one gives is lost.
 
+What a cell remembers as a row is set as a whole, `habit = 0`, or in one place, `habit[kind] = 1`.
+
 Two rows in round brackets are a row of directions: `sum(taste * ([1, 0, -1, 0], [0, 1, 0, -1]))`.
 
 The names of places belong to their row: with `has food[red, blue]` and `has store[red, blue]` there are `food[red]` and `store[red]`. Without such a row in front, as in `work[red]` with `work = share(taste)`, a name can only be used if it is the same place in all rows. `food[0..2]` is a part of a row, and an arrow between parts stands for one arrow for each place: `food[0..2] -> 90% food[1..3] + energy at 0.1 * food[0..2]`.
@@ -190,9 +192,17 @@ cell
     child inherits 50% from met                   # so many of her genes come from there, the others from her mother
 ```
 
-With `front = met` a cell holds on to somebody else, and with `front = nobody` it lets go. (It also does if it meets nobody, so ask `if met` before.) Whom that one remembers is known, too: `front.back`, and `front = front.front` hands a tie on. If that is the cell itself, or somebody more than 8 squares away from it, it is nobody. So `if front.back` asks whether there is a third one.
+With `front = met` a cell holds on to somebody else, and with `front = nobody` it lets go. (It also does if it meets nobody, so ask `if met` before.) It is only one cell, so amounts and conditions can be anything here. All that is known of it is as it was at the beginning of the step, and 0 if there is nobody: `met.energy < 1` is true for all who are alone, `met and met.energy < 1` isn't. If several take from the same one, each gets its share; an arrow without `at` takes everything. Whoever has died or is more than 8 squares away is forgotten. Of a crowd only two meet in a step, so for what many do at once there is `other`.
 
-It is only one cell, so amounts and conditions can be anything here. All that is known of it is as it was at the beginning of the step, and 0 if there is nobody: `met.energy < 1` is true for all who are alone, `met and met.energy < 1` isn't. If several take from the same one, each gets its share; an arrow without `at` takes everything. Whoever has died or is more than 8 squares away is forgotten. Of a crowd only two meet in a step, so for what many do at once there is `other`.
+Whom that one remembers is known, too: `front.back` is another cell, and `front = front.front` hands a tie on. It is nobody if it is the cell itself that asks, or somebody more than 8 squares away from it. So `if front.back` asks whether there is a third one.
+
+Whoever holds on to several remembers a row of them, `remembers tied[4] cell`. That is a row like any other: `tied[0]` is one of them, `tied.energy` what each of them has, and what is said of one cell can be said of all at once, `sum(tie(tied))`. `count(tied)` is how many there are. An arrow takes from each of them: `tied.energy -> energy at 5% * tied.energy`.
+
+```
+    tied = if distance(tied) > 2 then nobody else tied              # lets go of those who are too far away
+    if met and count(tied) < 4
+      tied[best(if tied then 0 else 1)] = met                       # the first free place
+```
 
 `child inherits` deals out whole genes, of a table each row by itself, of a net each unit with all that it hears; mistakes happen as always. From somebody who has died in this step nothing is inherited.
 

@@ -701,8 +701,8 @@ const WRITTEN: Record<string, Written> = {
   met: () => "met_",
   me: () => "(i + 1u)",
   born: () => `((child + 1u) | ${FRESH}u)`,
-  tied: (p, n) => `u32(state[${p.layout.own(n.data)}])`,
-  seen: (p, n) => p.seen(n, inTurn(n)),
+  tied: (p, n) => `u32(state[${p.layout.own(n.data)}${inTurn(n)}])`,
+  seen: (p, n) => p.seen(n, inTurn(n.data)), // (if it is a row because there are several of whom it is asked, each says one number)
   wanted: (p, n) => texts.given(`${p.layout.wanted}u + i * ${p.layout.singles!.wanted}u + ${n.data}u`),
   stand: (p, n) => `here.${n.data}`,
   around: call("around"),
@@ -940,24 +940,38 @@ class Pass {
   }
 }
 
-/** Rows of what lies between squares that more than one loop needs. For each of their numbers four squares have to be fetched, so they are worked out once and kept. */
+/** Whether something in a row depends on what several other cells say: tied.energy. */
+const ofSeveral: (n: Num) => boolean = fromBelow((n) => (n.op === "seen" && n.args[0].shape > 1) || n.args.some(ofSeveral));
+/** Rows of what lies between squares, or of what several other cells say, that more than one loop needs. For each of their numbers four squares have to be fetched, or much about another cell, so they are worked out once and kept. */
 function oftenLooked(ends: Num[]): Set<Num> {
   const all = need(ends),
     times = new Map<Num, number>(),
+    loops: Num[] = [],
     /** One loop goes through a row, with all that only it needs. */
     count = (row: Num) => {
       const seen = new Set<Num>(),
         visit = (n: Num) => {
           if (n.shape === 1 || seen.has(n)) return;
           seen.add(n);
-          if (n.op === "look") times.set(n, (times.get(n) ?? 0) + 1);
-          else n.args.forEach(visit);
+          if (n.op === "look" || ofSeveral(n)) times.set(n, (times.get(n) ?? 0) + 1);
+          if (n.op !== "look") n.args.forEach(visit);
         };
+      loops.push(row);
       visit(row);
     };
   for (const n of all) if (n.shape === 1) n.args.filter((a) => a.shape > 1).forEach(count);
   ends.filter((n) => n.shape > 1).forEach(count);
-  return new Set([...times].filter(([n, many]) => many > 1 && n.shape >= KEPT).map(([n]) => n));
+  const kept = new Set([...times].filter(([n, many]) => many > 1 && n.op === "look" && n.shape >= KEPT).map(([n]) => n)),
+    gone = new Set<Num>(),
+    /** Of what several say, only the last that is the same for them: it is made of the rest. */
+    last = (n: Num) => {
+      if (gone.has(n) || !ofSeveral(n) || n.shape === 1) return;
+      gone.add(n);
+      if (times.get(n)! > 1) kept.add(n);
+      else n.args.forEach(last);
+    };
+  loops.forEach(last);
+  return kept;
 }
 /** Shorter rows are worked out anew: a list in memory isn't worth it. */
 const KEPT = 8;
@@ -1544,7 +1558,11 @@ function askAlone(layout: Layout, rule: Rule, round: Round, k: number, shared: S
     { singles } = layout,
     ends = asked(rule, round);
   if (singles && !k) {
-    for (const tie of singles.ties) ask.say(`state[${layout.own(tie)}] = tended(u32(state[${layout.own(tie)}]), here);`);
+    for (const tie of singles.ties) {
+      const at = `state[${layout.own(tie)}${tie.n > 1 ? " + e" : ""}]`,
+        line = `${at} = tended(u32(${at}), here);`;
+      ask.say(tie.n > 1 ? `for (var e = 0u; e < ${tie.n}u; e++) { ${line} }` : line);
+    }
     if (singles.gone >= 0) ask.say(`atomicStore(&${ofMine(layout, singles.gone)}, 0u);`);
     if (singles.meets) ask.say("draw(own, pt.alive);");
   }
@@ -1675,14 +1693,15 @@ function birth(pass: Alone, layout: Layout, { rule, away, mine, child }: Divided
   const all = [...mine.values(), ...child.values()],
     gifts = new Lines(pass);
   pass.run([...pair(away), ...all, ...given(rule), ...rule.pours.flatMap(([, word, much]) => [word, much])]);
-  for (const v of all) if (v.shape > 1) pass.keep(v);
+  // (In a row with the daughter herself, everything else is worked out now, and she comes in when she has her place)
+  for (const v of all) if (v.shape > 1) (isUnborn(v) ? rowsIn(early([v])) : [v]).forEach((row) => pass.keep(row));
   gifts.begin();
   giveAll(pass, layout, rule);
   rule.pours.forEach(([, word, much], k) =>
     pass.say(`pour(own, ${pass.value(word)}, ${pass.value(much)}, chance(${8000 + k}u));`),
   );
   // Now she has her place. (Cases may lead to the same one in many ways, so each gets a name)
-  for (const n of need(all, pass.names)) if (n.op === "where" && isUnborn(n)) pass.define(n);
+  for (const n of need(all, pass.names)) if (n.op === "where" && n.shape === 1 && isUnborn(n)) pass.define(n);
   return [...gifts.end(), ...storeAll(pass, layout, mine, child)];
 }
 /** What the world says about births. */
@@ -1693,18 +1712,26 @@ function divided(world: WorldRule): Divided {
     throw new Error("When a cell divides, it can't take anything from places or from others: only while it lives.");
   return split;
 }
+const rowsIn = (all: Num[]): Num[] => all.filter((n) => n.shape > 1 && !n.constant);
 /** The lines that store what a mother and her daughter get. */
 function storeAll(pass: Alone, layout: Layout, mine: Map<string, Num>, child: Map<string, Num>): string[] {
-  const lines = (who: string, sets: Map<string, Num>) => [...sets].map(([name, v]) => store(layout, who, name, pass.value(v)));
+  const one = (who: string, name: string, v: Num): string => {
+      if (v.shape === 1 || !isUnborn(v)) return store(layout, who, name, pass.value(v));
+      const before = new Lines(pass);
+      before.begin();
+      const value = pass.row(v);
+      return store(layout, who, name, value, before.end().join(" ").trim());
+    },
+    lines = (who: string, sets: Map<string, Num>) => [...sets].map(([name, v]) => one(who, name, v));
   return [...lines("i", mine), ...lines("child", child)];
 }
-/** `who`: i is the mother. */
-function store(layout: Layout, who: string, name: string, value: string): string {
+/** `who`: i is the mother. `before`: what has to be worked out for each number of a row. */
+function store(layout: Layout, who: string, name: string, value: string, before = ""): string {
   if (name === "energy") return `  ${who === "i" ? "pt" : "c"}.energy = ${value};`;
   const part = layout.parts.get(name) as Gene | Carried,
     row = part.n > 1,
     e = row ? " + e" : "",
-    all = (line: string) => (row ? `for (var e = 0u; e < ${part.n}u; e++) { ${line} }` : line);
+    all = (line: string) => (row ? `for (var e = 0u; e < ${part.n}u; e++) { ${before ? `${before} ` : ""}${line} }` : line);
   if (part instanceof Carried) return `  ${all(`state[${layout.own(part, who)}${e}] = ${value};`)}`;
   return `  ${all(`${setGene(part)}(born, ${layout.genes.get(part)}u${e}, ${value});`)}`;
 }
@@ -1905,7 +1932,7 @@ const amongOf = (layout: Layout) => Math.max(...[...layout.waters.keys()].map((w
 /** Cells are counted, and sorted unless they stay where they are. */
 function orderFile(layout: Layout, heads: Heads): string {
   const { side, cells, room, state, words, still, singles, listed: moved } = layout,
-    ties = (singles?.ties ?? []).map((tie) => layout.carried.get(tie)!),
+    ties = (singles?.ties ?? []).flatMap((tie) => Array.from({ length: tie.n }, (_, k) => layout.carried.get(tie)! + k)),
     sorting = still ? "" : texts.sorting({ side, blocks: blocksOf(layout), state, words, ties, moved });
   return heads.start + texts.counting({ cells, room, row: ROW, still }) + sorting;
 }

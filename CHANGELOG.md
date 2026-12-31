@@ -8,6 +8,9 @@ All worlds at [logos.garden](https://logos.garden) come out as before, to the la
 
 **30 of the 49 functions are now said in Logos itself.** The [guide](guide/laws.md) has their lines, and says which functions are the core of the language. A few things work now that were refused:
 
+- **Whom another cell remembers:** `front.back` is another cell, and `front = front.front` hands a tie on. It is nobody if it is the cell itself that asks, or somebody more than 8 squares away from it.
+- **Rows of cells:** `remembers tied[4] cell`. `tied.energy` is what each of them has, `sum(tie(tied))` adds up a function over all of them, `count(tied)` is how many there are, and `tied.energy -> energy at ...` takes from each.
+- **One place of a row can be set:** `habit[kind] = 1`, `tied[0] = met`, `child.tied[0] = me`.
 - `(a, b)` can be made of two rows: a row of directions, as `direction(taste)` is one already.
 - Functions can take a soup, or what has an angle: `rest(s, w) = sum(s) - s[w]`.
 - `near(r)`, `there within r` and `0..n` can use what a function gets, or a name of a number, as long as it is known.

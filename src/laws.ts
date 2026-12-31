@@ -606,18 +606,18 @@ export function read(
           ? `a row of ${v.x.shape} directions`
           : "a direction"
         : v.shape > 1
-          ? `a row of ${v.shape} ${v.kind === "b" ? "times true or false" : "numbers"}`
+          ? `a row of ${v.shape} ${v.kind === "b" ? "times true or false" : v.kind === "c" ? "cells" : "numbers"}`
           : v.kind === "b"
             ? "true or false"
             : v.kind === "c"
               ? "a cell"
               : "a number",
-    /** The same, if it is a cell. */
+    /** The same, if it is a cell, or a row of them. */
     asCell = (v: Num | XY): Num | null => (v instanceof Num && v.kind === "c" ? v : null);
   const number = (v: Num | XY, at?: At, what = "a number"): Num =>
     asCell(v)
       ? fail(
-          `Here should be ${what}, and this is a cell.`,
+          `Here should be ${what}, and this is ${kind(v)}.`,
           at,
           `What is known of it are its numbers, for example ${at && /^\w+$/.test(src(at)) ? src(at) : "front"}.energy, and \`if ${at && /^\w+$/.test(src(at)) ? src(at) : "front"}\` is true if there is one.`,
         )
@@ -843,6 +843,8 @@ export function read(
         return fail("`within` belongs into a sum over the squares around.", n.at, "sum(grass(there), there within 5)");
       case "index":
         return indexed(n, env);
+      case "placed":
+        return placedIn(n, env);
       case "dot":
         return dotted(n, env);
       case "call":
@@ -1231,6 +1233,7 @@ export function read(
       const params = new Map(f.params.map((p, k) => [p.name, { ast: n.args[k], env }]));
       return aCell(f.value, { ...env, vars: new Names(), params }, [...under, f]);
     }
+    if (n.t === "index") return aCell(n.of, env, under); // tied[2]
     if (n.t !== "name" && n.t !== "dot") return false;
     const e = names.get(n.name),
       remembers = () =>
@@ -1310,6 +1313,12 @@ export function read(
         );
       return seen(who, x);
     };
+    if (who.shape > 1 && (v instanceof XY ? v.x : v).shape > 1)
+      fail(
+        `\`${whose}\` is a row of ${who.shape} cells, and each has ${kind(v)} here: a row in a row.`,
+        n.at,
+        `One of them: ${whose}[0].${n.name}. Or something that is a single number for each, by a formula of the cell: first = ${n.name}[0], and then ${whose}.first`,
+      );
     if (v instanceof XY) return new XY(note(v.x), note(v.y));
     return asCell(v) ? third(note(v)) : note(v);
   }
@@ -1581,7 +1590,7 @@ export function read(
         return v instanceof Num || w.pairs
           ? v instanceof XY
             ? v
-            : number(v, x.at)
+            : number(w.truths && asCell(v) ? isSomebody(v) : v, x.at)
           : fail(`${f}() is for numbers, and this is ${kind(v)}.`, x.at, w.like);
       });
     if (adds && isOfOthers(v[0])) return overOthers(v[0], n, env);
@@ -1825,7 +1834,7 @@ export function read(
     rowIn = (n: Expr, env?: Env): { n: number; names?: string[] } | undefined =>
       n.t === "index" ? tableIn(n.of, env) : (tableIn(n, env)?.rows ?? entryIn(n, env));
   /** Within the square brackets behind a row the names of its own places count. */
-  function inside({ of: row, k }: Extract<Expr, { t: "index" }>, env: Env): Env {
+  function inside({ of: row, k }: { of: Expr; k: Expr }, env: Env): Env {
     const own = rowIn(row, env)?.names;
     return own
       ? {
@@ -1853,11 +1862,44 @@ export function read(
     const places = n.of.t === "dot" ? num(Array.from({ length: table.n }, (_, k) => k)) : each(table.n);
     return node("choose", [all, add(mul(inRow(k, n), table.n), places)], table.n, all.kind);
   }
+  /** habit[kind] = 1: the row as it is now, in which this place has another value. A daughter's is that of her mother before it is set. */
+  function placedIn(n: Extract<Expr, { t: "placed" }>, env: Env): Num | XY {
+    const { of } = n,
+      her = of.t === "dot" && who_(of) === "child" && !names.has("child") ? names.get(of.name) : undefined;
+    if (her?.what === "gene")
+      fail(
+        `\`${src(of.at)}\` can only be set as a whole.`,
+        of.at,
+        `What is set is copied without mistakes, so say that of all of it: ${src(of.at)} = if 0..${her.n - 1} = 2 then 1 else ${her.name}`,
+      );
+    const row = her?.what === "memory" && !env.child?.has(her.name) ? remembered(her) : ev(of, env),
+      { shape } = row instanceof XY ? row.x : row,
+      v = ev(n.value, env),
+      k = single(ev(n.k, inside(n, env)), n.k.at, "the number of a place");
+    if (shape === 1) fail(`\`${src(of.at)}\` is no row, so it has no places [ ].`, of.at);
+    if (k.constant && !(Number.isInteger(k.data) && k.data >= 0 && k.data < shape))
+      fail(`\`${src(of.at)}\` has the places 0 to ${shape - 1}, not ${k.data}.`, n.k.at);
+    if ((v instanceof XY ? v.x : v).shape > 1) fail(`One place of a row gets one thing, and this is ${kind(v)}.`, n.value.at);
+    if (!asCell(row) !== !asCell(v))
+      fail(
+        `\`${src(of.at)}\` is ${kind(row)}, and this is ${kind(v)}.`,
+        n.value.at,
+        asCell(row) ? `${src(of.at)}[0] = met, or ${src(of.at)}[0] = nobody` : "",
+      );
+    return either(calc("==", each(shape), k.constant ? k : wholeWithin(k, shape)), v, row, n.value, of);
+  }
   function chosen(v: Num, k: Num, n: Extract<Expr, { t: "index" }>): Num {
-    if (!k.constant) return node("choose", [v, k], k.shape, v.kind);
+    if (!k.constant) {
+      if (!isDaughter(v)) return node("choose", [v, k], k.shape, v.kind);
+      // Where she will lie isn't known yet, so such a row can't be put together before
+      const at = wholeWithin(k, v.shape),
+        all = Array.from({ length: v.shape }, (_, j) => picked(v, j));
+      return all.reduceRight((rest, x, j) => where(calc("==", at, j), x, rest));
+    }
     const j = Number(k.data);
     if (!Number.isInteger(j) || j < 0 || j >= v.shape)
       fail(`\`${src(n.of.at)}\` has the places 0 to ${v.shape - 1}, not ${j}.`, n.k.at);
+    if (v.kind === "c") return picked(v, j);
     return v.op === "table" ? num(v.data[j]) : v.op === "index" ? num(j) : node("pick", [v], 1, v.kind, j);
   }
   function dotted(n: Extract<Expr, { t: "dot" }>, env: Env): Num | XY {
@@ -2204,12 +2246,6 @@ export function read(
           if (angle) fail("To remember an angle: remembers coat angle", d.at);
           const kinds = ["word", "angle", "flag", "direction", "cell"].filter((k) => p[k]);
           if (kinds.length > 1) fail(`What a cell remembers is one of these: ${kinds.join(" or ")}.`, p[kinds[1]].at);
-          if (p.cell && n > 1)
-            fail(
-              "Each cell that is remembered needs a name of its own.",
-              d.at,
-              `For example: remembers left cell, and below it: remembers right cell`,
-            );
           const type = p.word ? "word" : p.direction ? "pair" : p.flag ? "truth" : p.cell ? "cell" : "number",
             make = (name: string) => {
               const c = new Carried({ name, n });
@@ -2261,7 +2297,7 @@ export function read(
           : e.type === "word"
             ? whole(stored(e.carried))
             : e.type === "cell"
-              ? node("tied", [], 1, "c", e.carried)
+              ? node("tied", [], e.n, "c", e.carried)
               : stored(e.carried),
     cell = (what: string): Num =>
       what === "age" ? node("real", [node("cell", [], null, "i", "age")]) : node("cell", [], null, "f", what);
@@ -2470,10 +2506,12 @@ export function read(
   /** A place in a row, as a whole number that surely lies in it. Reading does the same (`choose`): otherwise what goes to a place that there isn't would be lost. */
   function inRow(k: Num, { of: row }: Extract<Expr, { t: "index" }>): Num {
     const e = rowIn(row);
-    if (k.constant || !e) return k;
+    return k.constant || !e ? k : wholeWithin(k, e.n);
+  }
+  function wholeWithin(k: Num, n: number): Num {
     let v = k.kind === "i" || ["floor", "real", "index"].includes(k.op) ? k : calc("floor", k);
     if (!(bounds(v)[0] >= 0)) v = max(v, 0);
-    if (!(bounds(v)[1] <= e.n - 1)) v = calc("min", v, e.n - 1);
+    if (!(bounds(v)[1] <= n - 1)) v = calc("min", v, n - 1);
     return v;
   }
   /** An arrow as flows.ts wants to have it. */
@@ -2483,7 +2521,8 @@ export function read(
       to = s.to.map((x) => side(x, env, true)),
       much = s.much && ev(s.much, { ...env, other: hunts ? "arrow" : false }),
       label = s.label?.name ?? null,
-      part = [...from, ...to].find((x) => x.pick?.part);
+      part = [...from, ...to].find((x) => x.pick?.part),
+      several = from.find((f) => f.who && f.who.shape > 1); // tied.energy -> energy: so much from each of them
     if (much instanceof XY) fail("How much an arrow moves is a number, and this is a direction.", s.much?.at);
     if (hunts && much && squaresIn(much).some((off) => squareOf(off) !== squareOf(from[0].off)))
       fail(
@@ -2494,23 +2533,26 @@ export function read(
     if (label && (names.has(label) || taken(label) || given_(label)))
       fail(`There is already something called \`${label}\`.`, s.label!.at);
     let flow: Num;
-    if (!part) flow = moves(s, { from, to, much, label }, env);
+    if (!part && !several) flow = moves(s, { from, to, much, label }, env);
     else {
-      // Between parts of rows it is as if it stood there once for each of their places
-      const { length } = part.pick!.part!,
+      // Between parts of rows it is as if it stood there once for each of their places, and from a row of cells once for each of them
+      const { at: whole_ } = (part ?? several)!,
+        length = part ? part.pick!.part!.length : several!.who!.shape,
         same = (many: number, at: At, what = "") =>
           many === length ||
           fail(
-            `\`${src(part.at)}\` has ${length} places, and \`${src(at)}\` has ${many}${what}.`,
+            `\`${src(whole_)}\` has ${length} places, and \`${src(at)}\` has ${many}${what}.`,
             at,
-            "An arrow between parts of rows stands for one arrow for each of their places, so they have to be of the same length.",
+            "An arrow between parts of rows, or from a row of cells, stands for one arrow for each of them, so they have to be of the same length.",
           ),
         one = (x: PartSide, k: number): Side => {
           const row = x.entry && x.entry.n > 1 && !x.pick && !x.turn;
           if (x.pick?.by) fail("`.next` and `.before` belong to whole rows.", x.at, "Say which part it is: food[1..3]");
           if (row || x.pick?.part) same(x.pick?.part?.length ?? x.entry!.n, x.at);
+          if (x.who && x.who.shape > 1) same(x.who.shape, x.at);
           return {
             ...x,
+            who: x.who && picked(x.who, k),
             share: x.share && picked(x.share, k),
             pick: x.pick?.part ? { k: num(x.pick.part[k]) } : row ? { k: num(k) } : x.pick,
           };
@@ -2841,7 +2883,7 @@ export function read(
         who = asCell(v),
         share = single(ev(s.share, env), s.share.at),
         like = "child inherits 50% from met";
-      if (!who) return fail(`Here should be another cell, and this is ${kind(v)}.`, s.who.at, like);
+      if (!who || who.shape > 1) return fail(`Here should be another cell, and this is ${kind(v)}.`, s.who.at, like);
       if (isDaughter(who) || isItself(who))
         fail("What isn't from somebody else she inherits from her mother anyway.", s.who.at, like);
       if (env.dealt.length) fail("She can inherit from her mother and one other cell.", s.at);
@@ -2887,14 +2929,18 @@ export function read(
     const type = e.what === "gene" ? (e.gene.kind === "bits" ? "word" : "number") : e.type;
     if (type === "pair") return direction(v, at, `\`${e.name}\` is a direction`);
     if (type === "truth") return truth(v, at);
-    if (type === "cell")
-      return asCell(v)
-        ? v
+    if (type === "cell") {
+      const who = asCell(v);
+      return who && (who.shape === 1 || who.shape === e.n)
+        ? who
         : fail(
-            `\`${e.name}\` is a cell, and this is ${kind(v)}.`,
+            `\`${e.name}\` is ${e.n > 1 ? `a row of ${e.n} cells` : "a cell"}, and this is ${kind(v)}.`,
             at,
-            `${e.name} = met remembers whom one meets, and ${e.name} = nobody lets go.`,
+            e.n > 1
+              ? `${e.name}[0] = met remembers whom one meets, and ${e.name} = nobody lets all of them go.`
+              : `${e.name} = met remembers whom one meets, and ${e.name} = nobody lets go.`,
           );
+    }
     if (asCell(v))
       fail(
         `\`${e.name}\` is ${e.n > 1 ? "a row" : "a number"}, and this is a cell.`,

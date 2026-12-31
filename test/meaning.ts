@@ -222,16 +222,17 @@ const SPECIAL: Record<string, (s: Step, n: Num) => Value> = {
   },
   // single other cells: their numbers, or 0
   met: (s) => s.met.get(s.cell.n) ?? 0,
-  tied: (s, n) => s.cell.has.get(n.data)![0],
+  tied: (s, n) => row(n, (e) => s.cell.has.get(n.data)![e]),
   me: (s) => s.cell.n,
   born: (s) => s.daughter,
   seen(s, n) {
-    const who = s.number(n.args[0]);
-    return who ? s.saysOf(who, n.data) : row(n, () => (n.kind === "b" ? false : 0));
+    const says = (who: number): Value => (who ? s.saysOf(who, n.data) : row(n.data, () => (n.kind === "b" ? false : 0))),
+      who = s.value(n.args[0]);
+    return Array.isArray(who) ? who.map((w) => says(Number(w)) as number) : says(Number(who));
   },
   wanted: (s, n) => s.wanted[n.data][s.cell.n - 1] / ONE,
   stand: (s, n) => s.place[n.data as "x" | "y"],
-  around: (s, n) => s.around(s.number(n.args[0])),
+  around: (s, n) => row(n, (e) => s.around(of(s.value(n.args[0]), e))),
   // sums over the squares around
   way: (s, n) => n.data[0][n.data[1]][s.turn],
   squares: (s, n) => s.overSquares(n),
@@ -326,7 +327,12 @@ export class Step {
     const now = new Map(all.map((cell, k) => [cell.n, k + 1]));
     all.forEach((cell, k) => {
       cell.n = k + 1;
-      for (const [part, v] of cell.has) if (isTie(part)) cell.has.set(part, [now.get(v[0]) ?? 0]);
+      for (const [part, v] of cell.has)
+        if (isTie(part))
+          cell.has.set(
+            part,
+            v.map((who) => now.get(who) ?? 0),
+          );
     });
     return { side, seed, soup: stirred, time: this.time, water: this.water, cells: all };
   }
@@ -500,10 +506,13 @@ export class Step {
   /** Whoever is more than 8 squares away is forgotten. */
   forget(cells: Cell[]): void {
     for (const { x, y, has } of cells)
-      for (const [part, [who]] of has) {
-        if (!isTie(part) || !who) continue;
-        const it = cells[who - 1];
-        if (Math.hypot(this.around(it.x - x), this.around(it.y - y)) > 8) has.set(part, [0]);
+      for (const [part, all] of has) {
+        if (!isTie(part)) continue;
+        const far = (who: number) => Math.hypot(this.around(cells[who - 1].x - x), this.around(cells[who - 1].y - y)) > 8;
+        has.set(
+          part,
+          all.map((who) => (who && far(who) ? 0 : who)),
+        );
       }
   }
   /** Two cells of each square meet, whoever has the highest lot and whoever has the lowest; nobody does if two of them have the same. */
@@ -762,7 +771,11 @@ export function differences(a: Moment, b: Moment): string[] {
   cells("speed", (x, y) => Math.max(Math.abs(x.speed.x - y.speed.x), Math.abs(x.speed.y - y.speed.y)) < 2e-3);
   for (const part of a.cells[0]?.has.keys() ?? []) {
     if (isTie(part)) {
-      const key = ({ cells }: Moment, cell: Cell) => cells[cell.has.get(part)![0] - 1]?.key;
+      const key = ({ cells }: Moment, cell: Cell) =>
+        cell.has
+          .get(part)!
+          .map((who) => cells[who - 1]?.key)
+          .join();
       cells(part.name, (x, y) => key(a, x) === key(b, y));
       continue;
     }

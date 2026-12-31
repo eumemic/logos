@@ -291,14 +291,16 @@ export const nobody = (): Num => node("const", [], null, "c", 0);
 export const isThere = (who: Num): Num => (who.constant ? num(who.data !== 0) : calc("!=", who, nobody()));
 /** What lies in memory as it is, and doesn't change before all have said what they want. */
 export const isStored = (v: Num): boolean => ["cell", "held", "gene"].includes(v.op);
-/** What another cell says about itself: v, worked out by that one from what there is at the beginning of a step. 0 if there is nobody. */
+/** What another cell says about itself: v, worked out by that one from what there is at the beginning of a step. 0 if there is nobody. Of a row of cells it is what each of them says. */
 export function seen(who: Num, v: Num): Num {
-  if (v.constant || v.op === "table") return where(isThere(who), v, v.kind === "b" ? false : v.kind === "i" ? whole(0) : 0);
+  if (v.constant || v.op === "table")
+    return where(isThere(who), v, v.kind === "b" ? false : v.kind === "i" ? whole(0) : v.kind === "c" ? nobody() : 0);
+  const shape = Math.max(who.shape, v.shape);
   // What only makes another kind of number out of something that is stored, everybody can do by himself
   const [a, b] = v.args;
-  if (["real", "whole", "floor"].includes(v.op) && isStored(a)) return node(v.op, [seen(who, a)], v.shape, v.kind, v.data);
+  if (["real", "whole", "floor"].includes(v.op) && isStored(a)) return node(v.op, [seen(who, a)], shape, v.kind, v.data);
   if (v.op === ">" && isStored(a) && b.constant) return calc(">", seen(who, a), b);
-  return node("seen", [who], v.shape, v.kind, v);
+  return node("seen", [who], shape, v.kind, v);
 }
 /** The way to another cell, in squares: from where one is now to where the other one was at the beginning of the step. */
 export function wayTo(who: Num): XY {

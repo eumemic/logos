@@ -50,8 +50,9 @@ export interface Word {
   check?: (v: any[], c: Call) => void;
   /** What it does. Without it that stands in prelude.ts, or laws.ts knows what to do. */
   f?: (v: any[], c: Call) => Num | XY;
-  /** It also takes directions. */
+  /** It also takes directions, or conditions, and whoever is somebody is one. */
   pairs?: boolean;
+  truths?: boolean;
   /** It is about things that lie at places, about soups, about what others have taken, or about how many there are around. */
   lies?: boolean;
   soup?: boolean;
@@ -218,8 +219,9 @@ export const functions: Record<string, Word> = table({
   },
   count: {
     args: [1, 1],
+    truths: true,
     check: ([v], c) => {
-      if (isRow(v, c, "count").kind !== "b")
+      if (!["b", "c"].includes(isRow(v, c, "count").kind))
         c.fail(`count() says for how many of a row something is true, and this is ${c.kind(v)}.`);
     },
     like: "count(taste > 0)",

@@ -255,6 +255,13 @@ const PARTS: Record<string, Parts> = {
   "a slope of something calculated": { step: "    speed = tanh(slope(sum(taste * food), 2))" },
   "a slope of what was worked out before": { step: "    all = sum(food)\n    speed = toward(all)" },
   "a formula at another place": { place: "  rich = grass / (1 + grass)", step: "    fear = rich(1, 0)" },
+  "several others in a row": {
+    cell: "  remembers tied[4] cell\n  remembers front cell\n  remembers habit[food]\n  remembers name word\n  has hoard\n  pull(who) = if who then 0.2 * (distance(who) - 1) * toward(who) else (0, 0)\n  first = if tied[0] then tied[0] else front\n  rich = energy > 1",
+    step: "    tied = if distance(tied) > 2 + teeth then nobody else tied\n    if met and count(tied) < 4 and max(if tied.name = met.name then 1 else 0) = 0\n      tied[best(if tied then 0 else 1)] = met\n    front = tied[3 * skin]\n    habit[floor(4 * random())] = 1\n    habit[2] = habit[1] / 2\n    tied.energy -> energy at 2% * (if tied.rich then 1 else [1, 0.5, 0, 0.25]) * tied.energy\n    fear = sum(tied.first.energy) + sum(tied.age) / 100 + (if tied[1].rich then 1 else 0) + sum(habit) + sum(grass(there) * max(tied.energy - length(there) * tied.teeth), there within 1)\n    speed = limit(sum(pull(tied)), 1) + 0.1 * jitter()",
+    divides:
+      "    child.tied[1] = me\n    child.name = whole(65535 * random())\n    child.habit[0] = 5\n    if not tied[2]\n      tied[2] = child\n    tied[3] = if tied[0] then tied[0].first else child",
+    dies: "energy = 0 or count(tied.rich) > 3",
+  },
   "whom another one remembers": {
     cell: "  remembers front cell\n  remembers back cell\n  remembers boss cell\n  remembers awake flag\n  has hoard\n  nearest = if front then front else back\n  far = distance(front.front)",
     step: "    if front and front.back\n      boss = front.back\n    else\n      boss = boss.boss\n    if met.front and chance(50%)\n      back = met.nearest\n    front = if front.front.front.energy > 1 then front.front else (if met then met else front)\n    front.boss.energy -> energy at 5% * front.boss.energy\n    fear = 0.1 * boss.boss.teeth + front.far + distance(back.nearest) + (if boss.front.awake then 1 else 0)\n    awake = not back.back\n    energy -> hoard at 0.01\n    speed = 0.2 * toward(front.front) + 0.1 * jitter()",

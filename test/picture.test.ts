@@ -81,6 +81,7 @@ const LOOKS = {
   "words, and what lies there of one": "cells by door, 4 * soup[door]\n  places by besides(soup, 5) / 4\n  glow by smooth(grass)",
   "what lies around": "cells by slope(grass)\n  places by slope(grass, 2).x, grass(1, -1), crumbs(-2, 0)",
   "a row, and somebody else": "cells by taste, friend\n  places by crumbs, 3 * nest[0.3]",
+  "several others": "cells by count(friends) / 3, friends\n  places by crumbs, sum(soup) / 9",
   "rows, moved and chosen":
     "cells by crumbs.next * softmax(taste), best(taste, 2) = 2\n  places by crumbs[best(crumbs)], max(crumbs)",
   "the squares around":
@@ -108,6 +109,7 @@ cell
   inherits door word
   inherits luck_ within 0 to 1
   remembers friend cell
+  remembers friends[3] cell
   each step
     grass -> energy   at 0.2 * grass
     crumbs -> energy  at 0.1 * crumbs * share(sigmoid(taste))
@@ -115,6 +117,8 @@ cell
     -> nest[hue]      at 0.1
     -> soup[door]     at 0.1
     friend = if friend then friend else met
+    if met and chance(20%)
+      friends[floor(3 * random())] = met
     speed = 0.3 * jitter()
   divides when energy > 0.6
     child.luck_ = mix(luck_, random(), 50%)

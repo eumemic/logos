@@ -35,6 +35,7 @@ const PLACE = Object.fromEntries(
     taste: "  inherits taste[food]",
     way: "  remembers way",
     home: "  remembers home direction",
+    tied: "  remembers tied[4] cell",
     awake: "  remembers awake flag",
     ready: "  remembers ready",
     bites: "  bites = sigmoid(teeth)",

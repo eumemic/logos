@@ -303,7 +303,8 @@ wrong(
 wrong("how many are near when dividing", { divides: "    child.fear = near(2)" }, "only counted while a cell lives", "near(2)");
 
 // --- single other cells
-const BOSS = "  remembers boss cell";
+const BOSS = "  remembers boss cell",
+  TIED = "  remembers tied[4] cell";
 for (const [what, parts, words, at] of [
   [
     "whom a cell meets, at places",
@@ -410,7 +411,39 @@ for (const [what, parts, words, at] of [
     "Nothing is known of the daughter yet",
     "boss.energy",
   ],
-  ["rows of cells", { cell: "  remembers hands[4] cell" }, "needs a name of its own", "hands"],
+  [
+    "a place that a row of cells doesn't have",
+    { cell: TIED, step: "    tied[7] = met" },
+    "`tied` has the places 0 to 3, not 7",
+    "tied[7]",
+  ],
+  [
+    "a number in a row of cells",
+    { cell: TIED, step: "    tied[0] = 5" },
+    "`tied` is a row of 4 cells, and this is a number",
+    "= 5",
+  ],
+  [
+    "a row of cells for one",
+    { cell: BOSS + "\n" + TIED, step: "    boss = tied" },
+    "`boss` is a cell, and this is a row of 4 cells",
+    "= tied",
+  ],
+  ["a row of each of a row of cells", { cell: TIED, step: "    fear = sum(tied.taste)" }, "a row in a row", "tied.taste"],
+  [
+    "a row from each of a row of cells",
+    { cell: TIED + "\n  has store[2]", step: "    tied.store -> store at 0.1" },
+    "a row in a row",
+    "tied.store",
+  ],
+  ["one place of an amount, set", { step: "    food[0] = 1" }, "amounts only change by arrows", "food[0] ="],
+  ["one place of a single number, set", { step: "    fear[0] = 1" }, "`fear` is no row", "fear[0]"],
+  [
+    "one place of a daughter's genes, set",
+    { divides: "    child.taste[0] = 1" },
+    "`child.taste` can only be set as a whole",
+    "child.taste[0]",
+  ],
   ["a cell and a flag", { cell: "  remembers boss cell flag" }, "one of these: flag or cell", "boss"],
   [
     "how far away something is that is no cell",

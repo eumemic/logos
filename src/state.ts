@@ -574,10 +574,12 @@ function allMisfits(compiled: Compiled, state: State, effort: number): string[] 
       continue;
     }
     if (f.upTo) {
-      const odd = l.data.findIndex((v: number, i: number) => v > state.cells || v === i + 1);
+      const row = size(shape.slice(1)),
+        whose = (i: number) => Math.floor(i / row),
+        odd = l.data.findIndex((v: number, i: number) => v > state.cells || v === whose(i) + 1);
       if (odd >= 0)
         wrong.push(
-          `\`${f.name}\`: cell ${odd} remembers ${l.data[odd] === odd + 1 ? "itself" : `the cell with the number ${l.data[odd]}, and there are ${state.cells}`}. (They are counted from 1 there, and 0 is nobody.)`,
+          `\`${f.name}\`: cell ${whose(odd)} remembers ${l.data[odd] === whose(odd) + 1 ? "itself" : `the cell with the number ${l.data[odd]}, and there are ${state.cells}`}. (They are counted from 1 there, and 0 is nobody.)`,
         );
       continue;
     }
@@ -651,7 +653,7 @@ function placesOf(
     return lies.of === "units"
       ? { carried: row(carried.get(lies.net)!, n) }
       : { genes: weights(lies.net, nets.get(lies.net)!, lies.of) };
-  if ("tie" in lies) return { carried: row(carried.get(lies.tie)!, 1) };
+  if ("tie" in lies) return { carried: row(carried.get(lies.tie)!, n) };
   if (!("carried" in lies)) throw new Error("These don't belong to cells.");
   const { second } = lies,
     at = carried.get(lies.carried)!;
@@ -714,7 +716,11 @@ export function toCard(compiled: Compiled, state: State, seed: number): Arrival 
     const [own, many] = "carried" in where ? [where.carried, about.state] : [where.cell, 8],
       row = own.length;
     if ("tie" in lies) {
-      for (let i = 0; i < n; i++) carried[at[i] * many + own[0]] = data[i] ? (at[data[i] - 1] + 1) | FRESH : 0;
+      for (let i = 0; i < n; i++)
+        for (let k = 0; k < row; k++) {
+          const v = data[i * row + k];
+          carried[at[i] * many + own[k]] = v ? (at[v - 1] + 1) | FRESH : 0;
+        }
       continue;
     }
     for (let i = 0; i < n; i++)
@@ -798,11 +804,13 @@ export function fromCard(
         for (let k = 0; k < live.length; k++) numbers[live[k]] = k + 1;
       }
       // Whoever has died in the last step is remembered by nobody any more, and neither is somebody who has taken its place since
-      for (const w of live) {
-        const v = carried[w * about.state + places.carried.get(lies.tie)!],
-          p = (v & (FRESH - 1)) - 1;
-        data[to++] = v && cells[8 * p + 6] && (v >= FRESH || cells[8 * p + 5]) ? numbers[p] : 0;
-      }
+      const { carried: own } = where as { carried: number[] };
+      for (const w of live)
+        for (const k of own) {
+          const v = carried[w * about.state + k],
+            p = (v & (FRESH - 1)) - 1;
+          data[to++] = v && cells[8 * p + 6] && (v >= FRESH || cells[8 * p + 5]) ? numbers[p] : 0;
+        }
       continue;
     }
     if ("genes" in where) {
