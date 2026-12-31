@@ -311,15 +311,16 @@ export class Step {
     this.soup = before.soup;
     this.given = new Map([...before.water].map(([w, all]) => [w, new Float64Array(all.length)]));
   }
-  /** What the world is like after it, except for the soup. */
-  go(): Moment {
-    const { side, seed, soup } = this,
+  /** What the world is like after it, except for the soup. `stirred`: that is the soup by then, which places see already. */
+  go(stirred: Word[][]): Moment {
+    const { side, seed } = this,
       cells = (this.first = this.before.cells.map(copy));
     this.forget(cells);
     this.meet(cells);
     this.ask(cells);
     const all = this.divide(this.live(cells));
     this.time++;
+    this.soup = stirred;
     this.flow();
     // They are counted anew, and whoever has died is remembered by nobody
     const now = new Map(all.map((cell, k) => [cell.n, k + 1]));
@@ -327,7 +328,7 @@ export class Step {
       cell.n = k + 1;
       for (const [part, v] of cell.has) if (isTie(part)) cell.has.set(part, [now.get(v[0]) ?? 0]);
     });
-    return { side, seed, soup, time: this.time, water: this.water, cells: all };
+    return { side, seed, soup: stirred, time: this.time, water: this.water, cells: all };
   }
 
   // --- what a Num is worth for the cell or the square whose turn it is

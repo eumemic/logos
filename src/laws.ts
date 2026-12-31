@@ -60,7 +60,10 @@ import { Misfits } from "./state.ts";
 import type { Field, Kind } from "./state.ts";
 import type { CompileOptions, Thing } from "./compile.ts";
 import { apart, bounds, depends, picked, rebuilt } from "./pairs.ts";
+import { meanings } from "./prelude.ts";
+import type { Meaning } from "./prelude.ts";
 import { ELSEWHERE, functions, LATER, left, power, TURN, values } from "./words.ts";
+import type { Call } from "./words.ts";
 import { cellColour, placeColour } from "./look.ts";
 import { facts, fixed } from "./facts.ts";
 
@@ -425,13 +428,17 @@ export function read(
     looking = ENOUGH, // so much may still be looked at only to find what is hardly meant. Whoever writes more than that isn't told everything, but isn't refused either
     within = 0, // so many are just being worked out, each a part of the one before
     here: At | undefined, // the last one of these
+    wordAt: At | null = null, // where the word stands whose meaning is just worked out (prelude.ts): whatever is wrong there is told about the word
     lineNow: Line | null = null, // the line of `each step` that is gone through
     deepest = { depth: 0, at: here }; // where most has been built on one another
   const fail: Fail = (text, at, hint = "") => {
-      throw new Mistake(text, at ?? { line: 0, from: 0, to: 1 }, hint);
+      throw new Mistake(text, wordAt ?? at ?? { line: 0, from: 0, to: 1 }, hint);
     },
     written = text.split("\n"),
-    src = (at: At) => written[at.line].slice(at.from, at.to);
+    src = (at: At) => {
+      const { line, from, to } = wordAt ?? at;
+      return written[line].slice(from, to);
+    };
   const noted = new Set<string>();
   /** Something that isn't wrong, but hardly meant: once for each line. */
   const note = (at: At, text: string): void => {
@@ -644,8 +651,9 @@ export function read(
             : "For example: energy > 1",
         );
   };
-  const constant = (n: Expr, what = "This"): number => {
-    const v = ev(n, base("top", {}));
+  /** A number that is known before the world runs. `env`: where it stands; what a function has got, and what has a name there, can be known, too. */
+  const constant = (n: Expr, what = "This", env?: Env): number => {
+    const v = ev(n, base("top", {}, env && { params: env.params, vars: env.vars }));
     if (!(v instanceof Num) || !v.constant)
       return fail(`${what} has to be known before the world runs.`, n.at, "It can be made of numbers and knobs.");
     if ([v.data].flat().some((x) => typeof x === "number" && !(Math.abs(x) < 1e29)))
@@ -723,8 +731,9 @@ export function read(
   /** Counts how much has been worked out, and stops if that is too much. */
   function charge(many: number, at: At): void {
     if (worked >= ENOUGH) throw new Skip(); // that has been said
-    worked += many;
     pay(60 * many);
+    if (wordAt) return; // a word counts as one expression, however much its meaning says
+    worked += many;
     if (worked >= ENOUGH) fail(TOO_MUCH[0], at, TOO_MUCH[1]);
   }
   /** Counts how much has been worked out, and how deep a part of something else it is. (Whoever calls this takes one off `within` afterwards.) */
@@ -742,7 +751,7 @@ export function read(
     deeper(n.at);
     if (env.there) charge(Math.ceil(env.there / 16), n.at); // (what only depends on the way there is worked out for each square)
     const before = here;
-    here = n.at;
+    here = wordAt ?? n.at;
     const v = worth(n, env),
       depth = v instanceof XY ? Math.max(v.x.depth, v.y.depth) : v.depth;
     for (const x of v instanceof XY ? [v.x, v.y] : [v])
@@ -767,8 +776,13 @@ export function read(
         return named(n, env);
       case "nothing":
         return fail("`nothing` only stands behind an arrow.", n.at);
-      case "pair":
-        return new XY(single(ev(n.x, env), n.x.at), single(ev(n.y, env), n.y.at));
+      case "pair": {
+        const [x, y] = [number(ev(n.x, env), n.x.at), number(ev(n.y, env), n.y.at)],
+          /** Beside a row a single number stands for as many. */
+          wide = (v: Num, { shape }: Num) => (v.shape < shape ? add(v, num(Array<number>(shape).fill(0))) : v);
+        alike(x, y, n.x, n.y);
+        return new XY(wide(x, y), wide(y, x));
+      }
       case "minus": {
         const v = ev(n.a, env);
         return v instanceof XY ? does("*", v, -1) : mul(-1, number(v, n.a.at));
@@ -820,7 +834,7 @@ export function read(
         return listed(v);
       }
       case "range": {
-        const [a, b] = [constant(n.a), constant(n.b)];
+        const [a, b] = [constant(n.a, "Where a range begins", env), constant(n.b, "Where a range ends", env)];
         if (!Number.isInteger(a) || !Number.isInteger(b) || b <= a || b - a > 127)
           fail("A range goes from a whole number to a larger one: 0..7", n.at);
         return add(each(b - a + 1), a);
@@ -902,13 +916,12 @@ export function read(
     }
     return Object.entries(n).some(([k, x]) => k !== "at" && k !== "nameAt" && byKnob(x, env, seen));
   }
+  /** Beside a direction 0 is none: if awake then v else 0. */
+  const besideWay = (v: Num | XY, other: Num | XY): Num | XY =>
+    other instanceof XY && v instanceof Num && v.constant && Number(v.data) === 0 ? new XY(0, 0) : v;
   const either = (c: Num, a: Num | XY, b: Num | XY, na: Here, nb: Here): Num | XY => {
-    if (a instanceof XY !== b instanceof XY) {
-      const zero = (v: Num | XY) => v instanceof Num && v.constant && Number(v.data) === 0;
-      if (zero(a)) a = new XY(0, 0);
-      else if (zero(b)) b = new XY(0, 0);
-      else fail(`In one case this is ${kind(a)}, in the other ${kind(b)}.`, nb.at);
-    }
+    [a, b] = [besideWay(a, b), besideWay(b, a)];
+    if (a instanceof XY !== b instanceof XY) fail(`In one case this is ${kind(a)}, in the other ${kind(b)}.`, nb.at);
     if (!asCell(a) !== !asCell(b)) fail(`In one case this is ${kind(a)}, in the other ${kind(b)}.`, nb.at);
     if (a instanceof Num && b instanceof Num && (a.kind === "b") !== (b.kind === "b")) {
       a = number(a, na.at);
@@ -918,10 +931,11 @@ export function read(
     return where(c, a, b);
   };
   function calculated(n: Extract<Expr, { t: "calc" | "compare" | "logic" }>, env: Env): Num | XY {
-    const a = ev(n.a, env),
-      b = ev(n.b, env),
-      { op } = n;
+    let a = ev(n.a, env),
+      b = ev(n.b, env);
+    const { op } = n;
     alike(a, b, n.a, n.b);
+    if (op === "+" || op === "-") [a, b] = [besideWay(a, b), besideWay(b, a)];
     if (["&", "|", "<<", ">>"].includes(op)) {
       if ([a, b].some((v) => v instanceof Num && v.kind === "b"))
         fail(`${op} is for the bits of words.`, n.at, `For conditions write \`${op === "&" ? "and" : "or"}\`.`);
@@ -1289,6 +1303,17 @@ export function read(
     };
     return v instanceof XY ? new XY(note(v.x), note(v.y)) : note(v);
   }
+  /** Something that lies at places, and how far away. */
+  type Lying<E> = { e: E; off: () => XY | null };
+  /** What lies at places under this name, soup or soup(1, 0), also if a function has got it and calls it something else. */
+  const lyingIn = (n: Expr, env: Env): Lying<AtPlaces | InSoup> | null => {
+    const name = n.t === "name" ? n : n.t === "call" && n.f.t === "name" ? n.f : null;
+    if (!name) return null;
+    const got = env.params?.get(name.name),
+      e = got || env.vars.has(name.name) ? undefined : names.get(name.name),
+      its = got ? got.ast && lyingIn(got.ast, got.env!) : (e?.what === "water" || e?.what === "soup") && { e, off: () => null };
+    return its ? { e: its.e, off: () => together(n.t === "call" ? offset(n.args, env, n.at) : null, its.off()) } : null;
+  };
   // --- what lies at places with an angle: nest[angle]. Of each square three numbers are known: how much of what lies there fits to no turn, to a third of one, and to two thirds.
   // That is enough to say how much there is that fits to any angle, how much there is in all, and where it points
   const whichAngle = (n: string, at: At): never =>
@@ -1297,16 +1322,15 @@ export function read(
         at,
         `${n}[skin] is how much there is that fits to skin, sum(${n}) is all of it, and heading(${n}) says where it points.`,
       ),
-    /** nest, or nest(1, 0), if it is something of this kind: the entry, and how far away. */
-    turningIn = (n: Expr): { e: AtPlaces; away: Expr[] | null } | null => {
-      const name = n.t === "name" ? n : n.t === "call" && n.f.t === "name" ? n.f : null,
-        e = name && names.get(name.name);
-      return e?.what === "water" && e.turns ? { e, away: n.t === "call" ? n.args : null } : null;
+    /** nest, or nest(1, 0), if it is something of this kind. */
+    turningIn = (n: Expr, env: Env): Lying<AtPlaces> | null => {
+      const its = lyingIn(n, env);
+      return its?.e.what === "water" && its.e.turns ? (its as Lying<AtPlaces>) : null;
     };
   /** What is known of it on a square: how much there is, times 3/2, and where it points, times 3/4. */
-  function turning({ e, away }: { e: AtPlaces; away: Expr[] | null }, env: Env, at: At): { all: Num; to: XY } {
+  function turning({ e, off }: Lying<AtPlaces>, env: Env, at: At): { all: Num; to: XY } {
     used.add(e.name);
-    const row = look(e, away && offset(away, env, at), env, at),
+    const row = look(e, off(), env, at),
       [a, b, c] = [0, 1, 2].map((k) => node("pick", [row], 1, "f", k));
     return { all: add(a, add(b, c)), to: new XY(sub(a, mul(0.5, add(b, c))), mul(Math.sqrt(3) / 2, sub(b, c))) };
   }
@@ -1359,8 +1383,8 @@ export function read(
   /** Whether a function may get to know through these which square it is. */
   const handsOn = (n: Expr[], env: Env): boolean => [...(env.params?.keys() ?? [])].some((name) => spokenIn(n).has(name));
   /** The squares that are no farther away than this. */
-  function within_(n: Expr): Squares {
-    const far = constant(n, "How far");
+  function within_(n: Expr, env: Env): Squares {
+    const far = constant(n, "How far", env);
     if (!(far >= 0 && far <= REACH)) fail(`Nobody looks farther than ${REACH} squares.`, n.at);
     return squaresWithin(far);
   }
@@ -1504,7 +1528,7 @@ export function read(
       used.add(e.name);
       return node("flow", [], e.n, "f", `lost ${e.name}`);
     }
-    const turns = w.turns || f === "sum" ? turningIn(n.args[0]) : null;
+    const turns = w.turns || f === "sum" ? turningIn(n.args[0], env) : null;
     if (turns) {
       const { all, to } = turning(turns, env, n.args[0].at);
       return f === "sum" ? mul(2 / 3, all) : mul(4 / 3, to);
@@ -1517,7 +1541,7 @@ export function read(
       );
     if (w.counts) {
       others(env.shift, env, n.at); // (says so if they can't be counted here)
-      const { x, y } = within_(n.args[0]),
+      const { x, y } = within_(n.args[0], env),
         key = `${x.length} ${env.shift?.x.id} ${env.shift?.y.id}`;
       if (!crowds.has(key)) {
         charge(x.length, n.at);
@@ -1529,31 +1553,32 @@ export function read(
       }
       return crowds.get(key)!;
     }
-    if (w.soup) {
-      const [of] = n.args,
-        name = of.t === "call" ? of.f : of,
-        s = name.t === "name" ? names.get(name.name) : undefined;
-      if (s?.what !== "soup") return fail(`${f} is used like this: ${w.like}`, n.at, w.says);
-      used.add(s.name);
-      const off = together(of.t === "call" ? offset(of.args, env, of.at) : null, env.shift),
-        words = whole(number(ev(n.args[1], env), n.args[1].at));
+    const soup = w.soup || f === "sum" ? lyingIn(n.args[0], env) : null;
+    if (soup?.e.what === "soup") {
+      used.add(soup.e.name);
+      const off = together(soup.off(), env.shift),
+        words = f === "sum" ? whole(0) : whole(number(ev(n.args[1], env), n.args[1].at)); // (the word 0 is none, so all are others)
       return env.state.strange
-        ? env.state.strange(s, words, off && reach(off, n.at))
+        ? env.state.strange(soup.e, words, off && reach(off, n.at))
         : fail("What lies at places isn't known here.", n.at);
     }
-    const adds = f === "sum" && (!env.other || env.other === "around"); // over all others, if it is about them
-    const v = n.args.map((x): Num | XY => {
-      const v = ev(x, adds ? { ...env, other: "sum" } : env);
-      return v instanceof Num || w.pairs
-        ? v instanceof XY
-          ? v
-          : number(v, x.at)
-        : fail(`${f}() is for numbers, and this is ${kind(v)}.`, x.at, w.like);
-    });
+    if (w.soup) return fail(`${f} is used like this: ${w.like}`, n.at, w.says);
+    const adds = f === "sum" && (!env.other || env.other === "around"), // over all others, if it is about them
+      got: (Num | XY)[] = [],
+      v = n.args.map((x): Num | XY => {
+        const v = ev(x, adds ? { ...env, other: "sum" } : env);
+        got.push(v);
+        return v instanceof Num || w.pairs
+          ? v instanceof XY
+            ? v
+            : number(v, x.at)
+          : fail(`${f}() is for numbers, and this is ${kind(v)}.`, x.at, w.like);
+      });
     if (adds && isOfOthers(v[0])) return overOthers(v[0], n, env);
-    for (let k = 1; k < v.length; k++) alike(v[k - 1], v[k], n.args[k - 1], n.args[k]);
+    const row = v.findIndex((v) => (v instanceof XY ? v.x : v).shape > 1);
+    for (let k = row + 1; k < v.length; k++) if (row >= 0) alike(v[row], v[k], n.args[row], n.args[k]);
     let k = 0;
-    return w.f!(v, {
+    const call: Call = {
       fail: (t, hint = w.like) => fail(t, n.at, hint),
       kind,
       luck: (shape) => luck(n, env, k++, shape),
@@ -1563,7 +1588,27 @@ export function read(
       },
       note: (text) => note(n.at, text),
       charge: (many) => charge(many, n.at),
-    });
+    };
+    w.check?.(got, call);
+    return w.f ? w.f(v, call) : meant(meanings().get(f)!, got, n, env);
+  }
+  /** What a word means that is said with others (prelude.ts), for these values. */
+  function meant({ params, value }: Meaning, got: (Num | XY)[], n: Expr, env: Env): Num | XY {
+    if (!ids.has(n)) ids.set(n, ++idCount);
+    const before = wordAt;
+    wordAt ??= n.at;
+    try {
+      // `other`: whatever is added up there are the numbers of a row, also if each of the others has such a one
+      return ev(value, {
+        ...env,
+        vars: new Names(),
+        params: new Map(params.map((name, k) => [name, { value: got[k] }])),
+        other: "sum",
+        path: `${env.path}/${ids.get(n)}`,
+      });
+    } finally {
+      wordAt = before;
+    }
   }
   /** Whether this is something for each of the others. */
   const isOfOthers = (v: Num | XY): boolean => (v instanceof XY ? [v.x, v.y] : [v]).some((x) => depends(x) & 2);
@@ -1618,7 +1663,7 @@ export function read(
         "Let cells remember the inner sum, or put it down at places, and add that up in the next step. If it is the same for all squares, give it a name before.",
       );
     firstAround ??= n.at;
-    const squares = within_(where_.b),
+    const squares = within_(where_.b, env),
       there = wayThere(squares),
       inner: Env = {
         ...env,
@@ -1734,15 +1779,16 @@ export function read(
     };
 
   function indexed(n: Extract<Expr, { t: "index" }>, env: Env): Num {
-    const soupOf = who_(n),
-      s = soupOf ? names.get(soupOf) : undefined;
-    if (soupOf && s?.what === "soup") {
-      used.add(soupOf);
+    const soup = lyingIn(n.of, env);
+    if (soup?.e.what === "soup") {
+      used.add(soup.e.name);
       const w = whole(number(ev(n.k, env), n.k.at)),
-        off = together(n.of.t === "call" ? offset(n.of.args, env, n.of.at) : null, env.shift);
-      return env.state.soup ? env.state.soup(s, w, off && reach(off, n.at)) : fail("What lies at places isn't known here.", n.at);
+        off = together(soup.off(), env.shift);
+      return env.state.soup
+        ? env.state.soup(soup.e, w, off && reach(off, n.at))
+        : fail("What lies at places isn't known here.", n.at);
     }
-    const turns = turningIn(n.of);
+    const turns = turningIn(n.of, env);
     if (turns) return fitsTo(turning(turns, env, n.of.at), number(ev(n.k, env), n.k.at));
     const table = tableIn(n.of, env);
     if (table) return rowOf(table, n, env);
@@ -2255,7 +2301,7 @@ export function read(
     if (n.t === "index") {
       const k = number(ev(n.k, inside(n, env)), n.k.at);
       if (names.get(who_(n) ?? "")?.what === "soup") word = whole(k);
-      else if (turningIn(n.of)) turn = inThree(single(k, n.k.at, "one angle"));
+      else if (turningIn(n.of, env)) turn = inThree(single(k, n.k.at, "one angle"));
       else {
         if (pick) fail("`.next` and `.before` belong to whole rows.", n.at, "Say which place it is: food[1], or food[1..3].");
         pick = k.shape > 1 ? { part: partOf(k, n), at: n.k.at } : { k: inRow(k, n), at: n.k.at };
@@ -3044,6 +3090,7 @@ export function read(
           {
             water: (e, off, smooth) => (off || smooth ? near(e, off, smooth) : own_.get(e)!),
             soup,
+            strange,
             spot: (k, off) => {
               const s = node("spot", [], 1, "f", k);
               return off ? spotAt(s, k === "x" ? off.x : off.y, dish) : s;
@@ -3365,7 +3412,7 @@ export function read(
     rebuilt(v, (x) => {
       if (
         (x.op === "here" && (x.data !== e.water || x.args.length)) ||
-        ["look", "luck", "much", "square"].includes(x.op) ||
+        ["look", "luck", "much", "square", "strange"].includes(x.op) ||
         (e.n > 1 && (x.op === "spot" || ["pick", "choose", "sum", "shift", "most", "which", "table"].includes(x.op)))
       )
         ok = false;

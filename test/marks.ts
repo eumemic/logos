@@ -1,7 +1,7 @@
 // marks.json: checksums of what comes out of all texts after a few steps, on every device, to the last bit. They only change when Logos changes what laws mean.
 // So they are the test that finds nearly every mistake, and a quick one: as long as they stay the same, everything that has ever been proven about these texts still holds (proofs.ts). Only a text whose marks are new has to be proven again, and --note does that.
 // usage: node test/marks.ts          does this computer's card compute what stands there?
-//        node test/marks.ts --note   writes down what is new or different, once it is proven
+//        node test/marks.ts --note   writes down what is new or different, once it is proven. With names behind it only these are looked at
 import { readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { compile } from "../src/compile.ts";
@@ -58,10 +58,12 @@ export async function marksOf(
   w.close();
   return out;
 }
-/** Which texts come out differently from what is written down, or are new. Only the last mark of each is looked at: whatever is different once stays so. */
-export async function news(old: Marks, which: "worlds" | "texts" | "all" = "all"): Promise<string[]> {
-  const found: string[] = [];
-  await each([...(which === "texts" ? [] : worlds), ...(which === "worlds" ? [] : TEXTS)], async (one) => {
+/** Which texts come out differently from what is written down, or are new. Only the last mark of each is looked at: whatever is different once stays so. `only`: not all, but these. */
+export async function news(old: Marks, which: "worlds" | "texts" | "all" = "all", only: string[] = []): Promise<string[]> {
+  const found: string[] = [],
+    all = [...(which === "texts" ? [] : worlds), ...(which === "worlds" ? [] : TEXTS)],
+    wanted = all.filter((one) => !only.length || only.includes(Array.isArray(one) ? one[0] : one.name));
+  await each(wanted, async (one) => {
     const [name, last, now] = Array.isArray(one)
       ? [one[0], old.texts?.[one[0]]?.at(-1), await marksOf(one[1], { steps: STEPS.slice(-1) })]
       : [one.name, old.worlds[one.name]?.at(-1), (await noted([one], device, LATE))[one.name]];
@@ -73,9 +75,10 @@ export async function news(old: Marks, which: "worlds" | "texts" | "all" = "all"
 if (import.meta.main) {
   const began = performance.now(),
     old = marks(),
-    other = await news(old),
+    only = process.argv.slice(2).filter((a) => !a.startsWith("--")),
+    other = await news(old, "all", only),
     seconds = () => `${((performance.now() - began) / 1000).toFixed(1)} s`;
-  if (!other.length) console.log(`all ${worlds.length + TEXTS.size} texts come out as they should, ${seconds()}`);
+  if (!other.length) console.log(`all ${only.length || worlds.length + TEXTS.size} texts come out as they should, ${seconds()}`);
   else if (!process.argv.includes("--note")) {
     console.log(`${other.length} come out differently, or are new: ${other.join("; ")}`);
     process.exitCode = 1;

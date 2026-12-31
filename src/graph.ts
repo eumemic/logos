@@ -282,8 +282,6 @@ export const unit = (v: XY, least = 1e-6): XY => {
   const n = length(v);
   return where(calc(">", n, least), div(v, max(n, least)), 0) as XY;
 };
-/** The direction of an angle, in radians. */
-export const turned = (angle: Value): XY => new XY(calc("cos", angle), calc("sin", angle));
 
 // --- single other cells
 

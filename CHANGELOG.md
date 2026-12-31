@@ -2,6 +2,26 @@
 
 What is different for those who use Logos. If the same laws, state and seed come out differently than before, it is said here, and the version of the laws (`logos --version`) goes up. Only for a fault that no world at [logos.garden](https://logos.garden) depends on it doesn't: a new version refuses all states with births from the one before.
 
+## 0.3.0, not yet released
+
+All worlds at [logos.garden](https://logos.garden) come out as before, to the last bit.
+
+**30 of the 49 functions are now said in Logos itself.** The [guide](guide/laws.md) has their lines, and says which functions are the core of the language. A few things work now that were refused:
+
+- `(a, b)` can be made of two rows: a row of directions, as `direction(taste)` is one already.
+- Functions can take a soup, or what has an angle: `rest(s, w) = sum(s) - s[w]`.
+- `near(r)`, `there within r` and `0..n` can use what a function gets, or a name of a number, as long as it is known.
+- `sum(soup)` is all that is in a soup. It can be used at places, and so can `besides`.
+- 0 beside a direction is none in sums, too: `way + 0`.
+
+And three things are refused that meant nothing, or something else than it seemed:
+
+- `count(taste)`, for a row of numbers: that added them up. `count(taste > 0)` is right.
+- `mix(speed, 1, 10%)`, between a direction and a number.
+- `limit(v, w)` and `mix(v, w, u)` with a direction in the place of the last number.
+
+The bits of words, `door & mask`, `|`, `<<` and `>>`, stand in the guide now.
+
 ## 0.2.1, December 2026
 
 All worlds come out as before, to the last bit.

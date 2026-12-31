@@ -5,14 +5,11 @@ import {
   add,
   best,
   calc,
-  clamp,
   div,
-  dot,
   fromBelow,
   length,
   min,
   max,
-  mix,
   most,
   mul,
   node,
@@ -22,8 +19,6 @@ import {
   softmax,
   sub,
   sum,
-  turned,
-  unit,
   where,
   whole,
   XY,
@@ -51,7 +46,9 @@ export interface Word {
   /** How one writes it, and what it is. */
   like: string;
   says: string;
-  /** Without it laws.ts knows what to do. */
+  /** Says so if something is wrong with what it gets. */
+  check?: (v: any[], c: Call) => void;
+  /** What it does. Without it that stands in prelude.ts, or laws.ts knows what to do. */
   f?: (v: any[], c: Call) => Num | XY;
   /** It also takes directions. */
   pairs?: boolean;
@@ -171,11 +168,10 @@ export const functions: Record<string, Word> = table({
   max: { ...many(max, "max"), like: "max(a, b, ...)", says: "the largest; of a single row its largest number" },
   clamp: {
     args: [3, 3],
-    f: ([x, a, b], c) => {
+    check: (_, c) => {
       const [low, high] = [c.known(1), c.known(2)];
       if (low !== null && high !== null && low > high)
         c.fail(`Nothing lies between ${low} and ${high}: the lower number comes first.`);
-      return clamp(x, a, b);
     },
     like: "clamp(x, low, high)",
     says: "x, but not below low and not above high",
@@ -183,12 +179,11 @@ export const functions: Record<string, Word> = table({
   mix: {
     args: [3, 3],
     pairs: true,
-    f: ([a, b, t]) => mix(a, b, t),
     like: "mix(a, b, t)",
     says: "a if t is 0, b if t is 1, and in between; numbers or directions",
   },
   abs: { ...one("abs"), like: "abs(x)", says: "x without its sign" },
-  sqrt: { ...one("sqrt"), like: "sqrt(x)", says: "the square root, 0 for x below 0" },
+  sqrt: { args: [1, 1], like: "sqrt(x)", says: "the square root, 0 for x below 0" },
   exp: { args: [1, 1], f: ([x]) => exp(x), like: "exp(x)", says: "e to the power of x" },
   log: { ...one("log"), like: "log(x)", says: "the natural logarithm" },
   sin: { ...one("sin"), like: "sin(x)", says: "x in radians" },
@@ -206,19 +201,14 @@ export const functions: Record<string, Word> = table({
   },
   sigmoid: { ...one("sigmoid"), like: "sigmoid(x)", says: "from 0 to 1, for any x; 0.5 at 0" },
   floor: { ...one("floor"), like: "floor(x)", says: "the next whole number below" },
-  round: { args: [1, 1], f: ([x]) => calc("floor", add(x, 0.5)), like: "round(x)", says: "the nearest whole number" },
+  round: { args: [1, 1], like: "round(x)", says: "the nearest whole number" },
   mod: {
     args: [2, 2],
     f: ([a, b], c) => left(a, b, c.charge),
     like: "mod(a, b)",
     says: "what is left when a is divided by b",
   },
-  sign: {
-    args: [1, 1],
-    f: ([x]) => where(calc(">", x, 0), 1, where(calc("<", x, 0), -1, 0)),
-    like: "sign(x)",
-    says: "1, -1 or 0",
-  },
+  sign: { args: [1, 1], like: "sign(x)", says: "1, -1 or 0" },
   sum: {
     args: [1, 2],
     pairs: true,
@@ -228,7 +218,10 @@ export const functions: Record<string, Word> = table({
   },
   count: {
     args: [1, 1],
-    f: ([v], c) => sum(isRow(v, c, "count")),
+    check: ([v], c) => {
+      if (isRow(v, c, "count").kind !== "b")
+        c.fail(`count() says for how many of a row something is true, and this is ${c.kind(v)}.`);
+    },
     like: "count(taste > 0)",
     says: "for how many of a row it is true",
   },
@@ -247,10 +240,7 @@ export const functions: Record<string, Word> = table({
   },
   share: {
     args: [1, 1],
-    f: ([v], c) => {
-      isRow(v, c, "share");
-      return div(v, max(sum(v), 1e-9));
-    },
+    check: ([v], c) => void isRow(v, c, "share"),
     like: "share(row)",
     says: "each number as a share of all together",
   },
@@ -263,48 +253,52 @@ export const functions: Record<string, Word> = table({
   length: {
     args: [1, 1],
     pairs: true,
-    f: ([v], c) => (v instanceof XY ? length(v) : c.fail(`length() is for directions, and this is ${c.kind(v)}.`)),
+    check: ([v], c) => {
+      if (!(v instanceof XY)) c.fail(`length() is for directions, and this is ${c.kind(v)}.`);
+    },
     like: "length(v)",
     says: "how long a direction is",
   },
   limit: {
     args: [2, 2],
     pairs: true,
-    f: ([v, m], c) =>
-      v instanceof XY
-        ? mul(v, min(1, div(m, max(length(v), 1e-9))))
-        : c.fail(`limit() is for directions, and this is ${c.kind(v)}.`, "For numbers there is clamp(x, low, high)."),
+    check: ([v], c) => {
+      if (!(v instanceof XY))
+        c.fail(`limit() is for directions, and this is ${c.kind(v)}.`, "For numbers there is clamp(x, low, high).");
+    },
     like: "limit(v, most)",
     says: "the same direction, but not longer than most",
   },
   unit: {
     args: [1, 1],
     pairs: true,
-    f: ([v], c) => (v instanceof XY ? unit(v) : c.fail(`unit() is for directions, and this is ${c.kind(v)}.`)),
+    check: ([v], c) => {
+      if (!(v instanceof XY)) c.fail(`unit() is for directions, and this is ${c.kind(v)}.`);
+    },
     like: "unit(v)",
     says: "the same direction with the length 1 (or none, if it has none)",
   },
   dot: {
     args: [2, 2],
     pairs: true,
-    f: ([a, b], c) => (a instanceof XY && b instanceof XY ? dot(a, b) : c.fail("dot() is for two directions.")),
+    check: ([a, b], c) => {
+      if (!(a instanceof XY && b instanceof XY)) c.fail("dot() is for two directions.");
+    },
     like: "dot(v, w)",
     says: "how far one goes along the other; dot(v, v) is the length squared",
   },
   cross: {
     args: [2, 2],
     pairs: true,
-    f: ([a, b], c) =>
-      a instanceof XY && b instanceof XY ? sub(mul(a.x, b.y), mul(a.y, b.x)) : c.fail("cross() is for two directions."),
+    check: ([a, b], c) => {
+      if (!(a instanceof XY && b instanceof XY)) c.fail("cross() is for two directions.");
+    },
     like: "cross(v, w)",
     says: "above 0 if w lies to the one side of v, below if to the other",
   },
   direction: {
     args: [1, 1],
-    f: ([a], c) => {
-      inTurns(c, 0);
-      return turned(mul(TURN, a));
-    },
+    check: (_, c) => inTurns(c, 0),
     like: "direction(angle)",
     says: "of length 1; angles go from 0 to 1 for a full turn",
   },
@@ -318,11 +312,9 @@ export const functions: Record<string, Word> = table({
   turned: {
     args: [2, 2],
     pairs: true,
-    f: ([v, a], c) => {
+    check: ([v], c) => {
       if (!(v instanceof XY)) c.fail("turned() is for directions: turned(speed, 0.25)");
       inTurns(c, 1);
-      const t = turned(mul(TURN, a));
-      return new XY(sub(mul(v.x, t.x), mul(v.y, t.y)), add(mul(v.x, t.y), mul(v.y, t.x)));
     },
     like: "turned(v, angle)",
     says: "a direction, turned by an angle (0.25: a quarter)",
@@ -379,26 +371,19 @@ export const functions: Record<string, Word> = table({
   },
   bell: {
     args: [0, 0],
-    f: (_, c) => mul(calc("sqrt", mul(-2, calc("log", sub(1, c.luck(1))))), calc("cos", mul(TURN, c.luck(1)))),
     like: "bell()",
     says: "a random number around 0, mostly between -1 and 1 (normally distributed)",
   },
   jitter: {
     args: [0, 0],
-    f: (_, c) => {
-      const r = calc("sqrt", mul(-2, calc("log", sub(1, c.luck(1))))),
-        a = mul(TURN, c.luck(1));
-      return new XY(mul(r, calc("cos", a)), mul(r, calc("sin", a)));
-    },
     like: "jitter()",
     says: "a random direction, mostly shorter than 2",
   },
   fit: {
     args: [2, 2],
-    f: ([a, b], c) => {
+    check: (_, c) => {
       inTurns(c, 0);
       inTurns(c, 1);
-      return add(0.5, mul(0.5, calc("cos", mul(TURN, sub(a, b)))));
     },
     like: "fit(a, b)",
     says: "how well two angles fit: 1 if they are the same, 0 if they are opposite",

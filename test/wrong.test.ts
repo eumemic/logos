@@ -242,6 +242,14 @@ for (const [what, step, words] of [
   ["a row of four and a half", "fear = sum(random(4.5))", "random(4) is a row of 4"],
   ["a bit that a word doesn't have", "fear = ones(bit(20))", "the places 0 to 15"],
   ["bounds in the wrong order", "fear = clamp(energy, 2, 1)", "Nothing lies between 2 and 1"],
+  ["rows of different lengths", "fear = sum(clamp(taste, 0, [1, 2, 3]))", "`taste` has 4 numbers, `[1, 2, 3]` has 3"],
+  ["a direction out of rows of different lengths", "speed = sum((taste, [1, 2]))", "`taste` has 4 numbers, `[1, 2]` has 2"],
+  [
+    "how many there are of numbers",
+    "fear = count(taste)",
+    "for how many of a row something is true, and this is a row of 4 numbers",
+  ],
+  ["something between a direction and a number", "speed = mix(speed, 1, 10%)", "A direction and a number can't be"],
   ["divided by 0", "fear = energy / 0", "divided by 0"],
   ["divided by the way to one's own square", "fear = sum(grass(there) / length(there), there within 2)", "On one's own square"],
   [
@@ -286,6 +294,12 @@ wrong(
 );
 wrong("how many are near, too far away", { step: "    fear = near(9)" }, "Nobody looks farther than 8 squares", "near(9)");
 wrong("how many are near, depending on something", { step: "    fear = near(fear)" }, "before the world runs", "near(fear)");
+wrong(
+  "how many are near, depending on what a function gets",
+  { cell: "  close(r) = near(r)", step: "    fear = close(fear)" },
+  "How far has to be known before the world runs",
+  "close(r) = near(r)",
+);
 wrong("how many are near when dividing", { divides: "    child.fear = near(2)" }, "only counted while a cell lives", "near(2)");
 
 // --- single other cells

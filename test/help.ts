@@ -1,7 +1,9 @@
 // What the tests share: the worlds that come with this repository, small cases, and states to begin with.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { compile } from "../src/compile.ts";
 import type { Compiled } from "../src/compile.ts";
+import { openSlowly } from "../src/software.ts";
 import { start } from "../src/start.ts";
 import type { Amount, Recipe } from "../src/start.ts";
 import type { State } from "../src/state.ts";
@@ -57,6 +59,27 @@ export function anything(compiled: Compiled, cells: number, seed = 1): State {
   }
   return start(compiled, { cells, seed, knobs: compiled.knobs, place, cell });
 }
+/** So large are the worlds of `after`. */
+export const SIDE = 32;
+/** What becomes of a world after so many steps, from a first state in which there is something of everything. */
+export async function after(laws: string, steps: number[], cells = 300, change = (_: State): void => {}): Promise<State[]> {
+  const compiled = compile(laws, { side: SIDE }),
+    state = anything(compiled, cells),
+    out: State[] = [];
+  change(state);
+  const w = await openSlowly({ compiled, state, seed: 7 });
+  for (const step of steps) {
+    w.step(step - w.time);
+    out.push(await w.state({ genes: true }));
+  }
+  return out;
+}
+/** In which lists the numbers differ, whatever their shapes are. */
+export const different = (a: State, b: State): string[] =>
+  Object.keys(a.lists).filter((name) => {
+    const [x, y] = [a.lists[name].data, b.lists[name].data];
+    return x.length !== y.length || x.some((v, k) => v !== y[k]);
+  });
 /** A recipe for places that weren't left alone first. */
 export const withoutRest = ({ rest: _, ...recipe }: Recipe & { rest?: number }): Recipe => recipe;
 /** A first state for one of these. A world begins as it always does, but with many cells on little ground, so that much happens. */

@@ -87,7 +87,8 @@ function whole(example: string): string {
   }
   return `${place}\n${cell(indented(example.replace(/^ {4}/gm, ""), "    "))}`;
 }
-for (const example of blocks(read("laws")))
+// (What the functions made of others mean is no example: their names are taken)
+for (const example of blocks(read("laws").split("<!-- words -->")[0]))
   test(`laws.md: ${example.trim().split("\n")[0]} ...`, () => {
     const text = whole(example);
     try {

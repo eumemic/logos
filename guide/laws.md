@@ -112,7 +112,7 @@ cell
   remembers coat angle                          # a number like any other; only `show` treats it as an angle
   remembers front cell                          # one particular other cell
   hunter = sigmoid(4 * teeth)                   # a formula: can be used everywhere in `cell` and `show`
-  nice(d) = sum(taste * food(d))                # a function
+  nice(d) = sum(taste * food(d))                # a function. What it gets can be anything, also what lies at places: rich(g) = g + g(1, 0)
 
   each step
     ...
@@ -125,6 +125,8 @@ cell
 **Sums over the squares around**, for cells and for places: `sum(grass(there), there within 5)` adds up what lies on all squares that are no more than 5 away, the own one among them. `there` is the way to the one whose turn it is, so squares can count differently: `exp(-length(there)) * grass(there)`, `if cross(speed, there) > 0 then others(there) else 0`, or `there * grass(there)`, which points to where more is. How far has to be known before, 8 at most. It takes time: within 2 there are 13 squares, within 5 there are 81, within 8 there are 197.
 
 **Rows** are calculated as a whole: `taste * food` multiplies place by place, `sum(taste * food)` adds up. `0..3` is the row 0, 1, 2, 3, and `[0.1, 0.5, 2]` one that you write out: `-> scent at 0.1 * fit(skin, (0..3) / 4)` puts down something of each of four scents. `if 0..3 = kind then 1 else 0` is 1 at the place of my kind. A place that depends on something, `food[kind]`, is made a whole number that lies in the row. `food.next` is the same row one place further, `food.before` one place back: `food -> food.next at 10% * food` makes food 1 out of food 0, food 2 out of food 1, and what the last one gives is lost.
+
+Two rows in round brackets are a row of directions: `sum(taste * ([1, 0, -1, 0], [0, 1, 0, -1]))`.
 
 The names of places belong to their row: with `has food[red, blue]` and `has store[red, blue]` there are `food[red]` and `store[red]`. Without such a row in front, as in `work[red]` with `work = share(taste)`, a name can only be used if it is the same place in all rows. `food[0..2]` is a part of a row, and an arrow between parts stands for one arrow for each place: `food[0..2] -> 90% food[1..3] + energy at 0.1 * food[0..2]`.
 
@@ -210,7 +212,7 @@ With `front = met` a cell holds on to somebody else, and with `front = nobody` i
 
 Below `place`, `every 10 steps` comes for all squares at once. Cells that are to do something together ask `if mod(time, 10) = 0`.
 
-`and`, `or`, `not`, `<`, `<=`, `=` (or `==`), `!=`, `yes`, `no`. True counts as 1 where a number is wanted. Powers are written `x^2`.
+`and`, `or`, `not`, `<`, `<=`, `=` (or `==`), `!=`, `yes`, `no`. True counts as 1 where a number is wanted. Powers are written `x^2`. For the bits of words there are `door & mask`, `door | mask`, `door << 2` and `door >> 2`.
 
 ## A small net that decides
 
@@ -237,7 +239,7 @@ cell
     energy -> soup[door]                                   at 0.01
 ```
 
-On a square there is room for 15 different words (or `holds 7`, `holds 31`), and what doesn't fit any more is lost. The word 0 is none. `soup[door]` is how much there is of one word; one word at a time. Only cells can make and use up words, places can't; what comes from outside needs an amount of its own. What has just been put in fades, too, so with `fades 100%` there is never anything.
+On a square there is room for 15 different words (or `holds 7`, `holds 31`), and what doesn't fit any more is lost. The word 0 is none. `soup[door]` is how much there is of one word, and `sum(soup)` of all together. An arrow takes or makes one word at a time. Only cells can make and use up words, places can't; what comes from outside needs an amount of its own. What has just been put in fades, too, so with `fades 100%` there is never anything. Below `place` a soup is seen as it is once all have taken and put in, and it has spread.
 
 ## What has an angle
 
@@ -326,58 +328,6 @@ The worlds that there are stay far below: they need 40 milliseconds, 260,000 cha
 ## Words
 
 <!-- words -->
-| Function | |
-| --- | --- |
-| `min(a, b, ...)` | the smallest; of a single row its smallest number |
-| `max(a, b, ...)` | the largest; of a single row its largest number |
-| `clamp(x, low, high)` | x, but not below low and not above high |
-| `mix(a, b, t)` | a if t is 0, b if t is 1, and in between; numbers or directions |
-| `abs(x)` | x without its sign |
-| `sqrt(x)` | the square root, 0 for x below 0 |
-| `exp(x)` | e to the power of x |
-| `log(x)` | the natural logarithm |
-| `sin(x)` | x in radians |
-| `cos(x)` | x in radians |
-| `tanh(x)` | from -1 to 1, for any x; of a direction: the same direction, never longer than 1 |
-| `sigmoid(x)` | from 0 to 1, for any x; 0.5 at 0 |
-| `floor(x)` | the next whole number below |
-| `round(x)` | the nearest whole number |
-| `mod(a, b)` | what is left when a is divided by b |
-| `sign(x)` | 1, -1 or 0 |
-| `sum(row)` | all numbers of a row together; sum(other.energy): of all other cells on the square; sum(grass(there), there within 5): over the squares around |
-| `count(taste > 0)` | for how many of a row it is true |
-| `best(row)` | the place of the largest number in a row; best(row, 5): 5 if none is above 0 (without that, 0) |
-| `share(row)` | each number as a share of all together |
-| `softmax(row)` | shares that are 1 together, the larger the larger a number is |
-| `length(v)` | how long a direction is |
-| `limit(v, most)` | the same direction, but not longer than most |
-| `unit(v)` | the same direction with the length 1 (or none, if it has none) |
-| `dot(v, w)` | how far one goes along the other; dot(v, v) is the length squared |
-| `cross(v, w)` | above 0 if w lies to the one side of v, below if to the other |
-| `direction(angle)` | of length 1; angles go from 0 to 1 for a full turn |
-| `angle(v)` | the angle of a direction, from 0 to 1 |
-| `turned(v, angle)` | a direction, turned by an angle (0.25: a quarter) |
-| `slope(grass)` | the direction in which there is more of it, the longer the steeper; for anything that depends on places. slope(grass, 3) compares places 3 squares away |
-| `toward(grass)` | the same with the length 1; toward(front): the direction in which a single other cell is |
-| `distance(front)` | how far away a single other cell is, in squares; 0 if there is nobody. (Between two directions it is length(v - w).) |
-| `smooth(grass)` | what lies at places, worked out from the four nearest squares instead of only one; slope and toward do that by themselves |
-| `random()` | a number from 0 to 1, each time another one; random(4): a row of 4 |
-| `chance(10%)` | true in so many cases |
-| `bell()` | a random number around 0, mostly between -1 and 1 (normally distributed) |
-| `jitter()` | a random direction, mostly shorter than 2 |
-| `fit(a, b)` | how well two angles fit: 1 if they are the same, 0 if they are opposite |
-| `whole(x)` | x as a word of bits, what is behind the point is cut off |
-| `ones(word)` | how many of its bits are set |
-| `lowest(word)` | the place of the lowest bit that is set (0 to 15; 32 if there is none) |
-| `highest(word)` | the place of the highest bit that is set (32 if there is none) |
-| `bit(k)` | the word in which only the bit at place k is set (0 to 15) |
-| `xor(word, word)` | the bits in which two words differ; xor(w, bit(k)) turns one over |
-| `without(word, bits)` | a word without these bits |
-| `heading(wind)` | for what lies at places with an angle, wind[angle]: where all of it together points, the longer the more there is of it and the more it agrees |
-| `lost(energy)` | how much of it others have taken from the cell in this step |
-| `near(2)` | how many other cells there are on one's own square and on those around it that are no farther away than 2 (8 at most) |
-| `besides(soup, words)` | how much there is of everything in a soup except these words; besides(soup(1, 0), words): one square to the right |
-
 | Always there | |
 | --- | --- |
 | `speed` | how a cell moves: a direction, squares a step (at most 8); it is kept until something else is said |
@@ -393,4 +343,105 @@ The worlds that there are stay far below: they need 40 milliseconds, 260,000 cha
 | `nobody` | no cell: front = nobody |
 | `me` | the cell itself, for a daughter who is to remember her mother: child.front = me |
 | `there` | in a sum over the squares around: the way to the one whose turn it is; sum(grass(there), there within 5) |
+
+| Core functions | |
+| --- | --- |
+| `min(a, b, ...)` | the smallest; of a single row its smallest number |
+| `max(a, b, ...)` | the largest; of a single row its largest number |
+| `exp(x)` | e to the power of x |
+| `log(x)` | the natural logarithm |
+| `sin(x)` | x in radians |
+| `cos(x)` | x in radians |
+| `tanh(x)` | from -1 to 1, for any x; of a direction: the same direction, never longer than 1 |
+| `floor(x)` | the next whole number below |
+| `mod(a, b)` | what is left when a is divided by b |
+| `sum(row)` | all numbers of a row together; sum(other.energy): of all other cells on the square; sum(grass(there), there within 5): over the squares around |
+| `best(row)` | the place of the largest number in a row; best(row, 5): 5 if none is above 0 (without that, 0) |
+| `angle(v)` | the angle of a direction, from 0 to 1 |
+| `distance(front)` | how far away a single other cell is, in squares; 0 if there is nobody. (Between two directions it is length(v - w).) |
+| `smooth(grass)` | what lies at places, worked out from the four nearest squares instead of only one; slope and toward do that by themselves |
+| `random()` | a number from 0 to 1, each time another one; random(4): a row of 4 |
+| `whole(x)` | x as a word of bits, what is behind the point is cut off |
+| `ones(word)` | how many of its bits are set |
+| `heading(wind)` | for what lies at places with an angle, wind[angle]: where all of it together points, the longer the more there is of it and the more it agrees |
+| `lost(energy)` | how much of it others have taken from the cell in this step |
+
+| Functions made of others | |
+| --- | --- |
+| `clamp(x, low, high)` | x, but not below low and not above high |
+| `mix(a, b, t)` | a if t is 0, b if t is 1, and in between; numbers or directions |
+| `abs(x)` | x without its sign |
+| `sqrt(x)` | the square root, 0 for x below 0 |
+| `sigmoid(x)` | from 0 to 1, for any x; 0.5 at 0 |
+| `round(x)` | the nearest whole number |
+| `sign(x)` | 1, -1 or 0 |
+| `count(taste > 0)` | for how many of a row it is true |
+| `share(row)` | each number as a share of all together |
+| `softmax(row)` | shares that are 1 together, the larger the larger a number is |
+| `length(v)` | how long a direction is |
+| `limit(v, most)` | the same direction, but not longer than most |
+| `unit(v)` | the same direction with the length 1 (or none, if it has none) |
+| `dot(v, w)` | how far one goes along the other; dot(v, v) is the length squared |
+| `cross(v, w)` | above 0 if w lies to the one side of v, below if to the other |
+| `direction(angle)` | of length 1; angles go from 0 to 1 for a full turn |
+| `turned(v, angle)` | a direction, turned by an angle (0.25: a quarter) |
+| `slope(grass)` | the direction in which there is more of it, the longer the steeper; for anything that depends on places. slope(grass, 3) compares places 3 squares away |
+| `toward(grass)` | the same with the length 1; toward(front): the direction in which a single other cell is |
+| `chance(10%)` | true in so many cases |
+| `bell()` | a random number around 0, mostly between -1 and 1 (normally distributed) |
+| `jitter()` | a random direction, mostly shorter than 2 |
+| `fit(a, b)` | how well two angles fit: 1 if they are the same, 0 if they are opposite |
+| `lowest(word)` | the place of the lowest bit that is set (0 to 15; 32 if there is none) |
+| `highest(word)` | the place of the highest bit that is set (32 if there is none) |
+| `bit(k)` | the word in which only the bit at place k is set (0 to 15) |
+| `xor(word, word)` | the bits in which two words differ; xor(w, bit(k)) turns one over |
+| `without(word, bits)` | a word without these bits |
+| `near(2)` | how many other cells there are on one's own square and on those around it that are no farther away than 2 (8 at most) |
+| `besides(soup, words)` | how much there is of everything in a soup except these words; besides(soup(1, 0), words): one square to the right |
+
+This is what the functions made of others mean, in Logos. Whoever wants one that is a little different takes its line and gives it another name.
+
+```
+# Numbers
+clamp(x, low, high) = min(max(x, low), high)
+mix(a, b, t) = a + (b - a) * t
+abs(x) = max(x, -x)
+sign(x) = if x > 0 then 1 else if x < 0 then -1 else 0
+round(x) = floor(x + 0.5)
+sqrt(x) = x^0.5
+sigmoid(x) = 1 / (1 + exp(-x))
+
+# Rows
+count(row) = sum(if row then 1 else 0)
+share(row) = row / max(sum(row), 0.000000001)
+softmax(row) = share(exp(row - max(row)))
+
+# Directions
+dot(v, w) = v.x * w.x + v.y * w.y
+cross(v, w) = v.x * w.y - v.y * w.x
+length(v) = sqrt(dot(v, v))
+unit(v) = if length(v) > 0.000001 then v / max(length(v), 0.000001) else (0, 0)
+limit(v, most) = v * min(1, most / max(length(v), 0.000000001))
+direction(angle) = (cos(2 * pi * angle), sin(2 * pi * angle))
+turned(v, angle) = (v.x * direction(angle).x - v.y * direction(angle).y, v.x * direction(angle).y + v.y * direction(angle).x)
+fit(a, b) = 0.5 + 0.5 * cos(2 * pi * (a - b))
+
+# What lies around
+slope(grass, far) = ((smooth(grass(far, 0)) - smooth(grass(-far, 0))) / (2 * far), (smooth(grass(0, far)) - smooth(grass(0, -far))) / (2 * far))    # slope(grass) is slope(grass, 1)
+toward(grass, far) = unit(slope(grass, far))    # toward(grass) is toward(grass, 1), and it finds what is a thousand times less steep, too. toward(front), to a single other cell, is core
+near(r) = sum(others(there), there within r)
+besides(soup, word) = sum(soup) - soup[word]    # or several words
+
+# Luck
+chance(p) = random() < p    # in a row each number has its own luck
+bell() = sqrt(-2 * log(1 - random())) * cos(2 * pi * random())
+jitter() = sqrt(-2 * log(1 - random())) * direction(random())
+
+# Words of bits
+bit(k) = 1 << k
+without(word, bits) = word & xor(bits, 0xffff)
+xor(a, b) = whole(a + b - 2 * (a & b))
+lowest(word) = if word = 0 then 32 else ones(xor(word, whole(word - 1))) - 1
+highest(word) = if word = 0 then 32 else count(word >= (1 << (0..15))) - 1
+```
 <!-- end of words -->

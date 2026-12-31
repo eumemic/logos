@@ -242,6 +242,15 @@ const PARTS: Record<string, Parts> = {
     cell: "  nice(d) = sum(taste * food(d))",
     step: "    speed = (nice((1, 0)) - nice((-1, 0))) * direction(skin)",
   },
+  "what functions can get": {
+    place: "  has nest[angle]  worth 0, fades 5%, spreads 40%\n  -> food[3] at min(0.001 * sum(soup), 0.02)",
+    cell: "  close(r) = sum(others(there), there within r) - near(r - 1)\n  steps(n) = sum(0..n)\n  rest(s, w) = sum(s) - s[w]\n  odd(n, a) = sum(n(0, 1)) - n[a]",
+    step: "    energy -> soup[door] at 0.02\n    -> nest[skin] at 0.1\n    far = 2\n    fear = close(far) + steps(3) + rest(soup, door) + rest(soup(1, 0), 5) / 10 + odd(nest, skin)",
+  },
+  "directions out of rows, and 0 beside a direction": {
+    cell: "  remembers way direction",
+    step: "    ways = (taste, taste.next) * food + (0, taste)\n    way = 0.1 * sum(ways) - 0 + mix(way, 0, 90%)\n    speed = limit(way, 1)",
+  },
   "two amounts": { cell: "  has hunger", step: "    energy -> hunger at 0.01" },
   "a slope of something calculated": { step: "    speed = tanh(slope(sum(taste * food), 2))" },
   "a slope of what was worked out before": { step: "    all = sum(food)\n    speed = toward(all)" },

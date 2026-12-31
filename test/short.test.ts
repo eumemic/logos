@@ -5,30 +5,10 @@ import { compile } from "../src/compile.ts";
 import { openSlowly } from "../src/software.ts";
 import { start } from "../src/start.ts";
 import type { State } from "../src/state.ts";
-import { anything } from "./help.ts";
+import { after, anything, different, SIDE } from "./help.ts";
 import { world } from "./right.ts";
 import type { Parts } from "./right.ts";
 
-const SIDE = 32;
-/** What becomes of a world after so many steps, from a first state in which there is something of everything. */
-async function after(laws: string, steps: number[], cells = 300, change = (_: State): void => {}): Promise<State[]> {
-  const compiled = compile(laws, { side: SIDE }),
-    state = anything(compiled, cells),
-    out: State[] = [];
-  change(state);
-  const w = await openSlowly({ compiled, state, seed: 7 });
-  for (const step of steps) {
-    w.step(step - w.time);
-    out.push(await w.state({ genes: true }));
-  }
-  return out;
-}
-/** In which lists the numbers differ, whatever their shapes are. */
-const different = (a: State, b: State): string[] =>
-  Object.keys(a.lists).filter((name) => {
-    const [x, y] = [a.lists[name].data, b.lists[name].data];
-    return x.length !== y.length || x.some((v, k) => v !== y[k]);
-  });
 /** Two texts that lead to the same, number by number. */
 function same(what: string, short: string, long: string): void {
   test(what, async () => {

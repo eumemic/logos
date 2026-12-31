@@ -32,10 +32,11 @@ async function meaning(name: string, laws: string): Promise<void> {
   for (const many of [0, 1, 5]) {
     programs.step(many);
     const before = check(compiled, await programs.state({ genes: true })), // what comes out of a world has to be a state of it
-      step = new Step(world, moment(form, before)),
-      meant = step.go();
+      step = new Step(world, moment(form, before));
     programs.step(1);
-    const odd = differences(meant, moment(form, await programs.state({ genes: true })));
+    const after = moment(form, await programs.state({ genes: true })),
+      meant = step.go(after.soup),
+      odd = differences(meant, after);
     assert.deepEqual(odd, [], `${name}, step ${meant.time}: the programs don't do what the laws mean`);
   }
 }
