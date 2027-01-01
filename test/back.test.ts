@@ -193,6 +193,10 @@ for (const [where, opens] of WAYS)
       w.back(kept);
       assert.deepEqual(await Promise.all(turns), [false, false]);
       assert.deepEqual(await Promise.all([0.5, 0.8].map((pace) => w.turn(lawsWith({ pace }, still)))), [false, true]);
+      // Nor does one that nobody wants any more once it is ready
+      const before = await w.state({ genes: true });
+      assert.equal(await w.turn(lawsWith({ pace: 0.2 }, still), () => false), false);
+      assert.deepEqual((await w.state({ genes: true })).knobs, before.knobs);
       w.back(kept);
       w.step(10);
       right.step(15);

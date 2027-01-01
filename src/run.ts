@@ -52,8 +52,8 @@ export interface World {
   state(options?: { genes?: boolean }): Promise<State>;
   /** Only some lists of the state, by their names, and the cells in any order: for those who look often. That is no state that a world could go on from. */
   lists(names: string[]): Promise<Pick<State, "side" | "cells" | "time" | "lists">>;
-  /** Goes on with other laws, or with knobs that stand elsewhere, from the step after the last one, as if it had been opened anew from its state; but the world runs on until the programs are ready, and nothing has to be copied. That works as long as places, cells and genes stay what they are. Otherwise this is refused, and nothing changes. Says whether it goes on with these: not if somebody has turned it again, or has put it back, before they were ready. */
-  turn(compiled: Compiled): Promise<boolean>;
+  /** Goes on with other laws, or with knobs that stand elsewhere, from the step after the last one, as if it had been opened anew from its state; but the world runs on until the programs are ready, and nothing has to be copied. That works as long as places, cells and genes stay what they are. Otherwise this is refused, and nothing changes. Says whether it goes on with these: not if somebody has turned it again, or has put it back, before they were ready. `still`: is asked when they are ready; if it says no, nothing changes either. */
+  turn(compiled: Compiled, still?: () => boolean): Promise<boolean>;
   /** Keeps what is there now, without making anybody wait. */
   keep(): Kept;
   /** The world goes on from there, as if nothing had happened since. Nobody has to wait for that either. As often as one likes, in any order; only to what this same world has kept. Whoever doesn't wait for `there` before that hears from `count` and `state` if it wasn't. */
@@ -686,7 +686,7 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
   }
 
   let turns = 0; // whoever turns a world twice at once gets the last one
-  async function turn(to: Compiled): Promise<boolean> {
+  async function turn(to: Compiled, still = () => true): Promise<boolean> {
     const other = different(compiled, to, B.given.size);
     if (other)
       throw new Error(
@@ -694,7 +694,7 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
       );
     const mine = ++turns,
       next = await ready(to, programs);
-    if (mine !== turns) return false;
+    if (mine !== turns || !still()) return false;
     // The births so far have happened under other laws. If genes are copied in another way now, they are taken over before the next ones come; no step lies in between
     if (family && !family.lost && !copiesAlike(compiled, to)) {
       const now = { logos: VERSION, ...noted(to), seed: luck },
