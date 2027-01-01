@@ -297,8 +297,11 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     }
     for (const { settings, list } of pasts) for (const b of [settings, list]) b.destroy();
   }
-  const pool: GPUBuffer[] = [];
-  let since = 0, // so many steps have gone since births were read
+  /** Buffers that notes of births are read with, until the next ones need them. */
+  const pool: GPUBuffer[] = [],
+    SPARE = 3;
+  let closed = false,
+    since = 0, // so many steps have gone since births were read
     reading: Promise<unknown> = Promise.resolve();
   /** What somebody has seen who looked how many cells there are: when that was (the step, and how much had been sent by then), how many lived and how many places were in use, by how much they become more with each step, and how many are born in one. */
   interface Look {
@@ -351,7 +354,8 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
         its.often = steps < its.often ? Math.min(its.often, often) : often;
         looked(all, now);
         b.unmap();
-        pool.push(b);
+        if (closed || pool.length >= SPARE) b.destroy();
+        else pool.push(b);
       });
     };
   }
@@ -510,17 +514,19 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     [waterIn(side), 4 * about.floats],
     ...(about.soup ? [[B.soup, about.sizes.soup] as [GPUBuffer, number]] : []),
   ];
-  /** What lies there at one moment, up to where the cells end. That is counted first, to fetch no more than there is. But if the world goes on meanwhile, everything is fetched, together with a count of the same moment: behind the last cell lie others that have been there before, and they still look alive. */
+  /** What lies there when somebody asks, whatever the world does in the meantime: up to where the cells end, for behind the last one lie others that have been there before, and they still look alive. Only the card knows where that is. So as many are fetched as one can expect, and if there are more, all of them once more (from a world that has gone on by then that is a later moment, and its `time` says so). */
   async function moment(names: ("cells" | "state" | "genes")[], places = true) {
-    const before = sent;
-    let end = (await counts())[1];
-    const waits = sent === before,
-      wanted = all(names, waits ? end : n).slice(0, places ? undefined : names.length),
-      [at, its, whole] = [time, compiled, sure], // (as they are at this moment: the world may go on, and somebody may turn a knob)
-      [list, ...got] = await fetched([[B.list, waits ? 0 : 24], ...wanted]);
-    await whole;
-    if (!waits) end = right(new Uint32Array(list))[1];
-    return { got, its, end, time: at };
+    for (let most = expected(); ; most = n) {
+      const now = { time, sent },
+        [its, whole] = [compiled, sure], // (somebody may turn a knob)
+        wanted = all(names, most).slice(0, places ? undefined : names.length),
+        [head, ...got] = await fetched([[B.list, 24], ...wanted]),
+        list = new Uint32Array(head);
+      await whole;
+      looked(list, now);
+      const end = right(list)[1];
+      if (end <= most) return { got, its, end, time: now.time };
+    }
   }
   const inMemory = ([cells, carried, water, soup]: ArrayBuffer[], genes?: ArrayBuffer) => ({
     cells: new Uint32Array(cells),
@@ -681,13 +687,13 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
 
   let turns = 0; // whoever turns a world twice at once gets the last one
   async function turn(to: Compiled): Promise<boolean> {
-    const mine = ++turns,
-      other = different(compiled, to, B.given.size);
+    const other = different(compiled, to, B.given.size);
     if (other)
       throw new Error(
         `These laws can't take over a world that runs, because they change ${other}. Open a new one with them, from its state.`,
       );
-    const next = await ready(to, programs);
+    const mine = ++turns,
+      next = await ready(to, programs);
     if (mine !== turns) return false;
     // The births so far have happened under other laws. If genes are copied in another way now, they are taken over before the next ones come; no step lies in between
     if (family && !family.lost && !copiesAlike(compiled, to)) {
@@ -853,8 +859,9 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
       return watch.parts;
     },
     close() {
+      closed = true;
       for (const kept of [...copies]) kept.drop();
-      for (const b of [...Object.values(B), drawn]) b.destroy();
+      for (const b of [...Object.values(B), drawn, ...pool.splice(0)]) b.destroy();
     },
   };
 }

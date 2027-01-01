@@ -5,6 +5,8 @@ What is different for those who use Logos. If the same laws, state and seed come
 ## Not released yet
 
 - **A running world can go back:** `const kept = world.keep()` keeps what is there on the card, without a stop, and `world.back(kept)` lets the world go on from there, to the last bit, as often as one likes. And `world.turn` says whether the world goes on with the new laws.
+- `world.state()` gives back what was there when it was asked for, also if the world goes on meanwhile. Until now it could be a few steps later.
+- A `world.turn` that is refused leaves an earlier one alone that is still being prepared.
 
 ## 0.3.1, December 2026
 

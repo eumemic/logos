@@ -436,7 +436,7 @@ test("some lists of a running world are the same as in its whole state", async (
   await assert.rejects(w.lists(["cell.nothing"]), /isn't in the laws/);
   w.close();
 });
-test("who asks while the world goes on gets one moment of it, and nobody who has died comes back", async () => {
+test("who asks while the world goes on gets what was there then, and nobody who has died comes back", async () => {
   // Fewer and fewer cells live here. Those who are gone still lie in memory behind the others
   const compiled = compile(
       `place
@@ -455,10 +455,11 @@ cell
     [goes, waits] = await Promise.all([1, 2].map(() => openSlowly({ compiled, state })));
   goes.step(30);
   for (let k = 0; k < 3; k++) {
-    const asked = [goes.state(), goes.lists(["cell.place"])] as const;
+    const when = goes.time,
+      asked = [goes.state(), goes.lists(["cell.place"])] as const;
     goes.step(20);
     const [all, some] = await Promise.all(asked);
-    assert.equal(all.time, goes.time);
+    assert.deepEqual([all.time, some.time], [when, when]);
     waits.step(all.time - waits.time);
     const right = await waits.state();
     assert.ok(right.cells > 0 && right.cells < 300);

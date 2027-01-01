@@ -68,6 +68,30 @@ const lawsWith = (other: Record<string, string | number> = {}, still = false, te
   };
 
 for (const [where, opens] of WAYS)
+  for (const still of [false, true])
+    test(`what somebody asks for is what was there then, wherever the world has gone since (${where}, cells ${still ? "stay where they are" : "are sorted"})`, async () => {
+      const compiled = lawsWith({}, still),
+        state = anything(compiled, 80),
+        [w, right] = [await opens({ compiled, state, seed: 5 }), await opens({ compiled, state, seed: 5 })];
+      w.step(20);
+      const kept = w.keep();
+      w.step(21);
+      right.step(41);
+      const asked = [w.state(), w.state({ genes: true }), w.lists(["cell.energy"])] as const;
+      w.back(kept);
+      w.step(3);
+      const [births, genes, some] = await Promise.all(asked);
+      assert.deepEqual([births.time, genes.time, some.time, w.time], [41, 41, 41, 23]);
+      assert.equal(await mark(births), await mark(await right.state()));
+      assert.equal(await mark(genes), await mark(await right.state({ genes: true })));
+      assert.equal(some.cells, births.cells);
+      // A turn that is refused leaves the one alone that is still being prepared
+      const turns = w.turn(lawsWith({ eats: 0.3 }, still));
+      await assert.rejects(w.turn(lawsWith({ eats: 0.9 }, still, LAWS, 64)), /how large the world is/);
+      assert.equal(await turns, true);
+      over(w, right);
+    });
+for (const [where, opens] of WAYS)
   for (const still of [false, true]) {
     const named = (what: string) => `${what} (${where}, cells ${still ? "stay where they are" : "are sorted"})`;
     test(named("from wherever a world goes on, it comes out as before"), async () => {
