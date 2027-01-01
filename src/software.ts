@@ -968,6 +968,9 @@ export function device(way: Way = {}): GPUDevice {
       module: compute.module,
     }),
     createCommandEncoder: encoder,
+    // Whatever goes wrong here stops the program
+    pushErrorScope() {},
+    popErrorScope: async () => null,
     createBindGroupLayout: (l: Layout) => l,
     createPipelineLayout: (l: unknown) => l,
     createBindGroup: (g: Group) => g,

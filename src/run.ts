@@ -28,6 +28,18 @@ export interface View {
   /** 1: the world fills the picture, 2: half of it. */
   zoom: number;
 }
+/** Everything that is there at one moment, kept beside the world, on the card. */
+export interface Kept {
+  readonly time: number;
+  /** The laws under which it goes on, with the knobs as they stand there. */
+  readonly compiled: Compiled;
+  /** So much memory it takes, on the card and beside it. What it takes beside it is known once `there` is. */
+  readonly bytes: number;
+  /** Whether it is there. Not if the card had no room for it, or if there were suddenly many more cells than room had been made for: then it is gone already, and the world runs on. */
+  readonly there: Promise<boolean>;
+  /** Gives back its memory. */
+  drop(): void;
+}
 export interface World {
   /** How many steps the world has made. */
   readonly time: number;
@@ -40,8 +52,12 @@ export interface World {
   state(options?: { genes?: boolean }): Promise<State>;
   /** Only some lists of the state, by their names, and the cells in any order: for those who look often. That is no state that a world could go on from. */
   lists(names: string[]): Promise<Pick<State, "side" | "cells" | "time" | "lists">>;
-  /** Goes on with other laws, or with knobs that stand elsewhere, from the step after the last one, as if it had been opened anew from its state; but the world runs on until the programs are ready, and nothing has to be copied. That works as long as places, cells and genes stay what they are. Otherwise this is refused, and nothing changes. */
-  turn(compiled: Compiled): Promise<void>;
+  /** Goes on with other laws, or with knobs that stand elsewhere, from the step after the last one, as if it had been opened anew from its state; but the world runs on until the programs are ready, and nothing has to be copied. That works as long as places, cells and genes stay what they are. Otherwise this is refused, and nothing changes. Says whether it goes on with these: not if somebody has turned it again, or has put it back, before they were ready. */
+  turn(compiled: Compiled): Promise<boolean>;
+  /** Keeps what is there now, without making anybody wait. */
+  keep(): Kept;
+  /** The world goes on from there, as if nothing had happened since. Nobody has to wait for that either. As often as one likes, in any order; only to what this same world has kept. Whoever doesn't wait for `there` before that hears from `count` and `state` if it wasn't. */
+  back(to: Kept): void;
   /** Draws the world. Only if it was opened with a `format`. */
   draw(view: View): void;
   /** How many milliseconds each part of a step takes on the average, if the card can tell. */
@@ -114,12 +130,12 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     { still } = about,
     alive = "live" in about.passes, // are there cells?
     TWO = still ? [] : ["cells", "state", "genes"], // cells are sorted from one room into another, unless they stay where they are
-    drawn = buffer(64, U.INDIRECT | U.COPY_DST | U.STORAGE); // how many places are to be drawn, and how many groups of lanes the passes over cells and over births need (see `order` in texts.ts)
+    drawn = buffer(64, U.INDIRECT | inUse); // how many places are to be drawn, and how many groups of lanes the passes over cells and over births need (see `order` in texts.ts)
   for (const name of TWO) B[name + "_"] = buffer(size(name), inUse);
   let room: 0 | 1 = 0, // in which of the two rooms the cells are
     side: 0 | 1 = 0, // in which of the two waters is what lies at places now: `water` or `next`
     time = state.time,
-    sent = 0;
+    sent = 0; // goes up with everything that changes what lies there
   const cellsIn = (r: 0 | 1, name: string) => B[r && !still ? name + "_" : name],
     waterIn = (s: 0 | 1) => (s ? B.next : B.water);
   const arrival = toCard(compiled, state, luck);
@@ -132,7 +148,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     q.writeBuffer(B.water, 0, water);
     q.writeBuffer(B.next, 0, water);
     if (soup) q.writeBuffer(B.soup, 0, soup);
-    q.writeBuffer(B.list, 0, new Uint32Array([0, top, many, 0, 0, 0, n - many]));
+    q.writeBuffer(B.list, 0, new Uint32Array([0, top, many, top, 0, 0, n - many]));
     if (still) {
       const free: number[] = []; // the lowest are at the end of the list, because that is where one begins to take them
       for (let p = n - 1; p >= 0; p--) if (p >= top || !cells[8 * p + 6]) free.push(p);
@@ -225,10 +241,10 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   let programs = await ready(compiled);
 
   // --- births: what cells inherit follows from them, so whoever wants to keep a state doesn't need all genes (births.ts)
-  const family =
+  let family =
     still && about.births && mutations
       ? new Family(arrival.births, arrival.at, { logos: VERSION, ...noted(compiled), seed: luck }, n)
-      : null;
+      : null; // (another one whenever the world goes back: what was noted before that is read later, and belongs to the one before)
   if (!family) state = { ...state, lists: {} }; // (nobody needs it any more)
   if (arrival.rounds.length) await workOut();
   /** Works out the genes of all cells again, birth after birth. */
@@ -283,14 +299,42 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   }
   const pool: GPUBuffer[] = [];
   let since = 0, // so many steps have gone since births were read
-    often = 16, // and after so many they are read again
     reading: Promise<unknown> = Promise.resolve();
+  /** What somebody has seen who looked how many cells there are: when that was (the step, and how much had been sent by then), how many lived and how many places were in use, by how much they become more with each step, and how many are born in one. */
+  interface Look {
+    time: number;
+    sent: number;
+    living: number;
+    top: number;
+    grows: number;
+    born: number;
+  }
+  let last: Look = { time, sent, living: arrival.at.length, top: arrival.top, grows: 1, born: 0 };
+  function looked(list: Uint32Array, { time, sent }: Pick<Look, "time" | "sent">, before = last): Look {
+    const [, top, living, sorted] = list,
+      steps = time - before.time,
+      look = {
+        ...{ time, sent, living, top },
+        grows: steps > 0 && before.living ? Math.max((living / before.living) ** (1 / steps), 1) : before.grows,
+        born: !still && time % SORT ? (top - sorted) / (time % SORT) : before.born, // (since they were sorted, new ones have only been added)
+      };
+    if (sent >= last.sent) last = look;
+    return look;
+  }
+  /** For so many cells there has to be room in a copy. Only the card knows how many there are now, so this is what one can expect, and some more. */
+  function expected(): number {
+    const now = last.living * last.grows ** (time - last.time),
+      top = still ? Math.max(last.top, now) : now + last.born * (time % SORT);
+    return Math.min(n, Math.ceil(1.15 * top) + 2000);
+  }
   /** Copies what the card has noted about births, behind all steps so far. Gives back what is to be done once that has been sent: to read it, one after the other. */
   function note(enc: GPUCommandEncoder): () => void {
     const { log, logs } = still!,
       head = about.row,
       b = pool.pop() ?? buffer(4 * (head + ENTRY * logs), U.MAP_READ | U.COPY_DST),
-      steps = Math.max(since, 1);
+      steps = since,
+      its = family!,
+      now = { time, sent };
     enc.copyBufferToBuffer(B.list, 0, b, 0, 4 * head);
     enc.copyBufferToBuffer(B.list, 4 * log, b, 4 * head, 4 * ENTRY * logs);
     enc.clearBuffer(B.list, 4 * 7, 4); // the next ones begin at the front again
@@ -300,9 +344,12 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       then(there, () => {
         const all = new Uint32Array(b.getMappedRange()),
           many = all[7];
-        if (all[8] || many > logs) family!.lost = true;
-        if (!family!.lost) family!.take(all.subarray(head), many);
-        often = Math.min(Math.max(Math.floor(logs / 2 / (many / steps + 1)), 1), 64);
+        if (all[8] || many > logs) its.lost = true;
+        if (!its.lost) its.take(all.subarray(head), many);
+        // Whoever asks before it is time hears too little to wait longer from now on: perhaps nobody was born just then
+        const often = Math.min(Math.max(Math.floor(logs / 2 / (many / Math.max(steps, 1) + 1)), 1), 64);
+        its.often = steps < its.often ? Math.min(its.often, often) : often;
+        looked(all, now);
         b.unmap();
         pool.push(b);
       });
@@ -387,7 +434,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
   function step(many: number) {
     while (many > 0) {
       const enc = device.createCommandEncoder(),
-        some = Math.min(many, AHEAD, family ? often : AHEAD);
+        some = Math.min(many, AHEAD, family?.often ?? AHEAD);
       for (let k = 0; k <= some; k++) put(k, time + k);
       watch.begin();
       for (let k = 0; k < some; k++) {
@@ -399,7 +446,7 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       many -= some;
       since += some;
       sent++;
-      const read = family && !family.lost && since >= often ? note(enc) : null;
+      const read = family && !family.lost && since >= family.often ? note(enc) : null;
       q.submit([enc.finish()]);
       read?.();
       watch.read();
@@ -434,8 +481,15 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     q.submit([enc.finish()]);
     return read();
   }
+  /** Resolved once it is known that all was there to which the world has gone back. */
+  let sure: Promise<unknown> = Promise.resolve();
   /** How many divide, how many places are in use, how many cells live ... (see `counting` in texts.ts). */
-  const counts = async () => right(new Uint32Array((await fetched([[B.list, 24]]))[0]));
+  async function counts(): Promise<Uint32Array> {
+    const now = { time, sent },
+      list = new Uint32Array((await fetched([[B.list, 24]]))[0]);
+    looked(list, now);
+    return right(list);
+  }
   function right(all: Uint32Array): Uint32Array {
     if (all[5] && (still ? about.fits < about.most : n < 1.4 * about.room))
       throw new Error(
@@ -462,8 +516,9 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
     let end = (await counts())[1];
     const waits = sent === before,
       wanted = all(names, waits ? end : n).slice(0, places ? undefined : names.length),
-      [at, its] = [time, compiled], // (as they are at this moment: the world may go on, and somebody may turn a knob)
+      [at, its, whole] = [time, compiled, sure], // (as they are at this moment: the world may go on, and somebody may turn a knob)
       [list, ...got] = await fetched([[B.list, waits ? 0 : 24], ...wanted]);
+    await whole;
     if (!waits) end = right(new Uint32Array(list))[1];
     return { got, its, end, time: at };
   }
@@ -479,20 +534,19 @@ export async function open({ device, compiled, state, seed, mutations = true, fo
       const enc = device.createCommandEncoder(),
         read = note(enc),
         parts = copied(enc, [[B.list, 24], ...all(["cells", "state"], n)]),
-        at = time,
-        its = compiled; // (somebody may turn a knob before all of it is there)
+        [at, its, born, whole] = [time, compiled, family, sure]; // (somebody may turn a knob, or go back, before all of it is there)
       let made: State | null = null;
       q.submit([enc.finish()]);
       read();
       // Births that come later must not be taken over before this is done
-      await then(parts(), ([list, ...rest]) => {
-        right(new Uint32Array(list));
-        if (family.lost) return;
+      await then(Promise.all([parts(), whole]), ([[list, ...rest]]) => {
+        const [, end] = right(new Uint32Array(list)); // (behind it there can be cells of a time from which the world has gone back)
+        if (born.lost) return;
         made = fromCard(its, inMemory(rest), {
-          ...{ end: n, time: at, seed: luck },
-          since: { family, first: state, seed: luck },
+          ...{ end, time: at, seed: luck },
+          since: { family: born, first: state, seed: luck },
         });
-        if (generationsIn(birthsOf(made)) > GENERATIONS) [made, family.lost] = [null, true]; // from now on a state holds all genes
+        if (generationsIn(birthsOf(made)) > GENERATIONS) [made, born.lost] = [null, true]; // from now on a state holds all genes
       });
       if (made) return made;
     }
@@ -626,7 +680,7 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
   }
 
   let turns = 0; // whoever turns a world twice at once gets the last one
-  async function turn(to: Compiled): Promise<void> {
+  async function turn(to: Compiled): Promise<boolean> {
     const mine = ++turns,
       other = different(compiled, to, B.given.size);
     if (other)
@@ -634,16 +688,26 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
         `These laws can't take over a world that runs, because they change ${other}. Open a new one with them, from its state.`,
       );
     const next = await ready(to, programs);
-    if (mine !== turns) return;
+    if (mine !== turns) return false;
     // The births so far have happened under other laws. If genes are copied in another way now, they are taken over before the next ones come; no step lies in between
     if (family && !family.lost && !copiesAlike(compiled, to)) {
-      const enc = device.createCommandEncoder(),
-        read = note(enc),
-        now = { logos: VERSION, ...noted(to), seed: luck };
-      q.submit([enc.finish()]);
-      read();
-      then(Promise.resolve(), () => family.turn(now));
+      const now = { logos: VERSION, ...noted(to), seed: luck },
+        its = family;
+      noteNow();
+      then(Promise.resolve(), () => its.turn(now));
     }
+    goBy(to, next);
+    return true;
+  }
+  /** Has all births so far noted, behind all steps so far. */
+  function noteNow(): void {
+    const enc = device.createCommandEncoder(),
+      read = note(enc);
+    q.submit([enc.finish()]);
+    read();
+  }
+  /** From the next step on these laws hold. */
+  function goBy(its: Compiled, next: Programs): void {
     if (programs.empty !== next.empty) {
       // What squares have told each other last is still there, where the others may look for something else
       const enc = device.createCommandEncoder();
@@ -651,8 +715,117 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
       q.submit([enc.finish()]);
     }
     programs = next;
-    settings = settingsOf(to);
-    compiled = to;
+    settings = settingsOf(its);
+    compiled = its;
+  }
+
+  // --- going back
+  /** What the world needs to go on from something that it has kept. */
+  interface Inside {
+    /** What `lasting` says, for so many places; null once it has been dropped. */
+    copies: GPUBuffer[] | null;
+    places: number;
+    /** What was known about how many cells there are. */
+    look: Look;
+    programs: Programs;
+    family: Family | null;
+    /** Whether everything could be copied, also if somebody has dropped it since. */
+    whole: Promise<boolean>;
+  }
+  const inside = new WeakMap<Kept, Inside>(),
+    copies = new Set<Kept>();
+  /** Everything that lasts from one step to the next: in which buffer, from where on, and how many bytes. */
+  const lasting = (places: number): [buffer: GPUBuffer, at: number, bytes: number][] => {
+    const counts: [GPUBuffer, number, number][] = [
+      [B.list, 0, 4 * about.row],
+      ...(still ? [[B.list, 4 * still.free, 4 * n] as [GPUBuffer, number, number]] : []),
+      [drawn, 0, drawn.size],
+    ];
+    for (const [b, bytes] of all(["cells", "state", "genes"], places)) if (bytes) counts.push([b, 0, bytes]);
+    return counts;
+  };
+  function keep(): Kept {
+    const places = expected(), // (if there are more, `there` says so)
+      now = { time, sent },
+      its = family,
+      own = its && its.heir(),
+      before = sure;
+    // If the card has no room for this, nobody else has to hear of it. And nothing else may come to nothing with it, so it is sent by itself
+    device.pushErrorScope("out-of-memory");
+    device.pushErrorScope("validation");
+    if (its && !its.lost) noteNow(); // (then the log on the card is empty)
+    const born = own && then(Promise.resolve(), () => own.become(its!)),
+      enc = device.createCommandEncoder(),
+      what = lasting(places),
+      made = what.map(([b, at, bytes]) => {
+        const copy = buffer(bytes, U.COPY_SRC | U.COPY_DST);
+        enc.copyBufferToBuffer(b, at, copy, 0, bytes);
+        return copy;
+      }),
+      head = buffer(4 * about.row, U.MAP_READ | U.COPY_DST);
+    enc.copyBufferToBuffer(B.list, 0, head, 0, head.size);
+    q.submit([enc.finish()]);
+    const said = Promise.all([device.popErrorScope(), device.popErrorScope()]),
+      onCard = what.reduce((sum, [, , bytes]) => sum + bytes, 0),
+      it: Inside = { copies: made, places, look: last, programs, family: own, whole: isWhole() };
+    async function isWhole(): Promise<boolean> {
+      try {
+        if ((await said).some((error) => error)) return false;
+        await head.mapAsync(GPUMapMode.READ);
+        it.look = looked(new Uint32Array(head.getMappedRange()), now, it.look);
+        await Promise.all([born, before]);
+        return it.look.top <= places;
+      } catch {
+        return false; // somebody has closed the world in the meantime, or it had gone back to something that wasn't there
+      } finally {
+        head.destroy();
+      }
+    }
+    const kept: Kept = {
+      ...{ time, compiled },
+      get bytes() {
+        return it.copies ? onCard + (own?.bytes ?? 0) : 0;
+      },
+      there: it.whole.then((whole) => {
+        if (!whole) kept.drop();
+        return it.copies !== null;
+      }),
+      drop() {
+        it.copies?.forEach((b) => b.destroy());
+        [it.copies, it.family] = [null, null];
+        copies.delete(kept);
+      },
+    };
+    inside.set(kept, it);
+    copies.add(kept);
+    return kept;
+  }
+  function back(to: Kept): void {
+    const it = inside.get(to);
+    if (!it) throw new Error("A world can only go back to what it has kept itself.");
+    const { copies, places, look, whole, family: before } = it;
+    if (!copies) throw new Error(`What was kept at step ${to.time} isn't there any more, so the world can't go back to it.`);
+    const enc = device.createCommandEncoder();
+    lasting(places).forEach(([b, at, bytes], k) => enc.copyBufferToBuffer(copies[k], 0, b, at, bytes));
+    device.pushErrorScope("validation"); // (if the card had no room for it, `sure` says so)
+    q.submit([enc.finish()]);
+    device.popErrorScope().catch(() => {});
+    goBy(to.compiled, it.programs);
+    time = to.time;
+    since = 0;
+    sent++;
+    turns++;
+    last = { ...look, sent };
+    sure = whole.then((whole) => {
+      if (whole) return;
+      throw new Error(
+        `The world has gone back to what was kept at step ${to.time} before it was known whether that is there, and it isn't. So it can't go on from there, but it can still go back to something else.`,
+      );
+    });
+    sure.catch(() => {}); // (whoever asks for something hears of it)
+    if (!before) return;
+    const now = (family = before.heir());
+    then(Promise.resolve(), () => now.become(before));
   }
 
   return {
@@ -662,7 +835,14 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
     seed: luck,
     step,
     turn,
-    count: async () => (await counts())[2],
+    keep,
+    back,
+    async count() {
+      const whole = sure,
+        [, , living] = await counts();
+      await whole;
+      return living;
+    },
     state: now,
     lists: some,
     draw(view) {
@@ -673,6 +853,7 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
       return watch.parts;
     },
     close() {
+      for (const kept of [...copies]) kept.drop();
       for (const b of [...Object.values(B), drawn]) b.destroy();
     },
   };

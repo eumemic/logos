@@ -13,7 +13,7 @@ export { picture } from "./picture.ts";
 export type { PictureOptions } from "./picture.ts";
 export { TooMuch } from "./graph.ts";
 export { largestDisc, open } from "./run.ts";
-export type { Options, View, World } from "./run.ts";
+export type { Kept, Options, View, World } from "./run.ts";
 export { resized, start } from "./start.ts";
 export type { Amount, One, Recipe } from "./start.ts";
 export { VERSION } from "./version.ts";

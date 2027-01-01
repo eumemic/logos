@@ -135,8 +135,10 @@ export function plan(births: Births, room: number): { rounds: Round[]; places: U
 export class Family {
   /** How many cells there were at the beginning. */
   private first: Uint32Array;
-  private mother: number[];
-  private step: number[];
+  /** The births, `born` of them; behind these there can be room for more. */
+  private mother: Int32Array;
+  private step: Uint32Array;
+  private born: number;
   private past: Past[];
   /** Who lives at each place, or has lived there last; -1: nobody yet. */
   private at: Int32Array;
@@ -144,17 +146,44 @@ export class Family {
   private many = 200_000;
   /** Has a birth been missed, or have laws been changed too often? Then only the genes themselves can say what cells inherit. */
   lost = false;
+  /** After so many steps the card has to be asked again which births there were, before it has no room for more of them. */
+  often = 16;
   /** `before`: what is known already about the cells that are there at the beginning. `places`: where they lie. `room`: how many places there are. */
   constructor(before: Births, places: ArrayLike<number>, now: Omit<Past, "births">, room: number) {
     this.first = Uint32Array.from(before.first);
-    this.mother = Array.from(before.mother);
-    this.step = Array.from(before.step);
+    this.mother = Int32Array.from(before.mother);
+    this.step = Uint32Array.from(before.step);
+    this.born = before.mother.length;
     this.past = before.past.map((p) => ({ ...p }));
     this.at = new Int32Array(room).fill(-1);
     for (let i = 0; i < places.length; i++) this.at[places[i]] = before.who[i];
     const last = this.past.at(-1);
     if (!last || !isSame(last, now)) this.past.push({ ...now, births: 0 });
     if (this.past.length > PASTS) this.lost = true;
+  }
+  /** A new one that is to `become` this one, as soon as everything is known here that has happened so far. Until then it knows nobody, only how often the card has to be asked. */
+  heir(): Family {
+    const nobody: Births = { first: [], mother: [], step: [], who: [], past: [] },
+      heir = new Family(nobody, [], { logos: 0, laws: "", side: 0, seed: 0 }, 0);
+    [heir.lost, heir.often] = [this.lost, this.often];
+    return heir;
+  }
+  /** Forgets everything and takes over what another one knows at this moment. Whatever becomes of one of them later, the other has no part in it. */
+  become(other: Family): void {
+    [this.lost, this.often] = [other.lost, other.often];
+    if (other.lost) return;
+    other.tidy(); // (so that it takes no more memory than it has to)
+    const { first, mother, step, born, past, at, many } = other;
+    this.first = first; // (nobody ever changes these)
+    this.mother = mother.slice(0, born);
+    this.step = step.slice(0, born);
+    this.past = past.map((p) => ({ ...p }));
+    this.at = at.slice();
+    [this.born, this.many] = [born, many];
+  }
+  /** So much memory it takes. */
+  get bytes(): number {
+    return this.mother.byteLength + this.step.byteLength + this.at.byteLength;
   }
   /** From now on births happen under other laws, or with knobs that stand elsewhere. */
   turn(now: Omit<Past, "births">): void {
@@ -166,24 +195,31 @@ export class Family {
   }
   /** Takes over what the card has noted: `many` births, in the order of their steps. */
   take(log: Uint32Array, many: number): void {
-    const { at, mother, step } = this,
-      F = this.first.length,
-      before = mother.length;
+    const before = this.born,
+      F = this.first.length;
+    if (before + many > this.mother.length) {
+      const room = Math.max(2 * before, before + many),
+        [mother, step] = [new Int32Array(room), new Uint32Array(room)];
+      mother.set(this.mother.subarray(0, before));
+      step.set(this.step.subarray(0, before));
+      [this.mother, this.step] = [mother, step];
+    }
+    const { at, mother, step } = this;
     for (let k = 0; k < many; k++) {
       const child = log[ENTRY * k + 1];
       if (!child) continue;
-      mother.push(at[log[ENTRY * k]]);
-      step.push(log[ENTRY * k + 3]);
-      at[child - 1] = F + mother.length - 1;
+      mother[this.born] = at[log[ENTRY * k]];
+      step[this.born] = log[ENTRY * k + 3];
+      at[child - 1] = F + this.born++;
     }
-    this.past.at(-1)!.births += mother.length - before;
-    if (mother.length > this.many) this.tidy();
+    this.past.at(-1)!.births += this.born - before;
+    if (this.born > this.many) this.tidy();
   }
   /** Which numbers are needed for these: they themselves, and all whom they come from. */
   private needed(who: Iterable<number>): Uint8Array {
-    const { mother } = this,
+    const { mother, born } = this,
       F = this.first.length,
-      need = new Uint8Array(F + mother.length);
+      need = new Uint8Array(F + born);
     for (let n of who)
       while (n >= 0 && !need[n]) {
         need[n] = 1;
@@ -193,10 +229,10 @@ export class Family {
   }
   /** Forgets births that lead to nobody. */
   private tidy(): void {
-    const { at, mother, step } = this,
+    const { at, mother, step, born } = this,
       F = this.first.length,
       need = this.needed(at),
-      now = new Int32Array(F + mother.length);
+      now = new Int32Array(F + born);
     let kept = 0,
       k = 0;
     for (let f = 0; f < F; f++) now[f] = f;
@@ -210,17 +246,17 @@ export class Family {
       }
       p.births = kept - before;
     }
-    mother.length = step.length = kept;
+    this.born = kept;
     for (let i = 0; i < at.length; i++) if (at[i] >= 0) at[i] = now[at[i]];
     this.many = Math.max(200_000, 2 * kept);
   }
   /** Who the cells at these places come from, and nothing else. `from`: which of the first cells are among them. The same state always gives the same: the first cells keep their order, births are sorted by their steps, and those of the same step by their mothers. */
   of(places: ArrayLike<number>): Births & { from: number[] } {
-    const { at, mother, step } = this,
+    const { at, mother, step, born } = this,
       F = this.first.length,
       living = Array.from(places, (p) => at[p]),
       need = this.needed(living),
-      now = new Int32Array(F + mother.length).fill(-1),
+      now = new Int32Array(F + born).fill(-1),
       from: number[] = [],
       mothers: number[] = [],
       steps: number[] = [],

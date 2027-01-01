@@ -166,6 +166,7 @@ The remarks in `dist/*.d.ts` say what all functions take and give. What else the
 - `compile(laws, { memory: 500e6 })`: the world takes so many bytes at most, for phones. It stays the same world.
 - `compile(laws, state)`, or `compile(laws, recipe)`, for laws that have knobs: it takes from there how large the world is, and where they stand. `compiled.ranges` says between which numbers each can stand, and what it does.
 - `await world.turn(compile(laws, { side, knobs: { ...state.knobs, NAME: 0.2 } }))` turns a knob while the world runs, for sliders. It goes on without a stop, and comes out as if it had been opened anew from its state.
+- `const kept = world.keep()` keeps everything that is there, on the card, and `world.back(kept)` lets the world go on from there, as if nothing had happened since. Neither makes anybody wait. `await kept.there` says whether the card had room for it, and `kept.drop()` gives the memory back.
 - `change(laws, { lines: [["OLD", "NEW"]] })` gives the same laws with something changed, and `differences(old, now)` says what is different between two texts.
 
 For pages one doesn't need the package `webgpu`, which is large: `npm install --omit=optional` leaves it out. TypeScript before version 6 needs `@webgpu/types`; later ones know WebGPU by themselves.
