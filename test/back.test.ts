@@ -323,6 +323,26 @@ for (const [where, opens] of WAYS)
       await same(w, right, "gone back to 15");
       over(w, right);
     });
+for (const [where, opens] of WAYS)
+  for (const still of [false, true])
+    test(`what is kept of a world that has no room for all its cells any more is no good (${where}, ${still})`, async () => {
+      const laws = MORE.replace("room = 4", "room = 1").replace("age = 3", "age > 1"),
+        // On a device with just enough memory for some of them
+        compiled = Array.from({ length: 100 }, (_, k) => compile(laws, { side: 64, still, memory: 3e5 + 2e4 * k })).find(
+          ({ about }) => about.fits > 2500,
+        )!,
+        w = await opens({ compiled, state: start(compiled, { cells: 1000, cell: { energy: 1 } }), seed: 5 });
+      assert.ok(compiled.about.fits < 4000);
+      w.step(1);
+      const good = w.keep();
+      w.step(8);
+      await assert.rejects(w.count(), /there is memory for/);
+      const bad = w.keep();
+      assert.deepEqual([await good.there, await bad.there], [true, false]);
+      w.back(good);
+      assert.equal(await w.count(), 1000);
+      over(w);
+    });
 /** Watches a device: which buffers it has, and what goes wrong there without anybody having asked. As soon as it is `full`, whatever it makes is good for nothing, and so is everything that uses that, as the standard has it. */
 function watched(d: GPUDevice, real: boolean) {
   const made = new Map<GPUBuffer, number>(),

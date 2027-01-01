@@ -35,7 +35,7 @@ export interface Kept {
   readonly compiled: Compiled;
   /** So much memory it takes, on the card and beside it. What it takes beside it is known once `there` is. */
   readonly bytes: number;
-  /** Whether it is there. Not if the card had no room for it, or if there were suddenly many more cells than room had been made for: then it is gone already, and the world runs on. */
+  /** Whether it is there. Not if the card had no room for it, or if there were suddenly many more cells than room had been made for: then it is gone already, and the world runs on. Nor if the world had no room for all its cells any more: to that nobody wants to go back. */
   readonly there: Promise<boolean>;
   /** Gives back its memory. */
   drop(): void;
@@ -778,9 +778,11 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f };
       try {
         if ((await said).some((error) => error)) return false;
         await head.mapAsync(GPUMapMode.READ);
-        it.look = looked(new Uint32Array(head.getMappedRange()), now, it.look);
+        const list = new Uint32Array(head.getMappedRange()),
+          lost = list[5]; // births that found no place
+        it.look = looked(list, now, it.look);
         await Promise.all([born, before]);
-        return it.look.top <= places;
+        return it.look.top <= places && !lost;
       } catch {
         return false; // somebody has closed the world in the meantime, or it had gone back to something that wasn't there
       } finally {
